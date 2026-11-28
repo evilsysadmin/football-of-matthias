@@ -852,15 +852,6 @@ func _initialize() -> void:
 	for _frame in range(4):
 		await process_frame
 	await _save_capture(match_node, "menu", "VISUAL_CAPTURE_MENU")
-	match_node._open_pause_lineups()
-	for _frame in range(4):
-		await process_frame
-	await _save_capture(match_node, "lineup-own", "VISUAL_CAPTURE_LINEUP_OWN")
-	match_node._show_pause_lineup(1)
-	for _frame in range(4):
-		await process_frame
-	await _save_capture(match_node, "lineup-rival", "VISUAL_CAPTURE_LINEUP_RIVAL")
-	match_node._close_pause_lineups()
 
 	# Full source atlases are review evidence too: every animation and every
 	# authored frame must remain inspectable instead of trusting one runtime pose.
@@ -900,6 +891,28 @@ func _initialize() -> void:
 		"atlas-directional-run",
 		"VISUAL_CAPTURE_ATLAS_DIRECTIONAL_RUN",
 	)
+	# Inspect the actual eleven-player match, not a five-a-side stand-in.
+	root.remove_child(match_node)
+	match_node.queue_free()
+	await process_frame
+	var xi_match = packed.instantiate()
+	xi_match.match_team_size = 11
+	root.add_child(xi_match)
+	for _frame in range(4):
+		await process_frame
+		await physics_frame
+	assert(xi_match.debug_team_counts() == [11, 11])
+	xi_match.debug_toggle_pause_menu()
+	xi_match._open_pause_lineups()
+	assert(xi_match._pause_lineup_rows(0).size() == 11)
+	for _frame in range(4):
+		await process_frame
+	await _save_capture(xi_match, "lineup-own", "VISUAL_CAPTURE_LINEUP_OWN")
+	xi_match._show_pause_lineup(1)
+	assert(xi_match._pause_lineup_rows(1).size() == 11)
+	for _frame in range(4):
+		await process_frame
+	await _save_capture(xi_match, "lineup-rival", "VISUAL_CAPTURE_LINEUP_RIVAL")
 	quit(0)
 
 
