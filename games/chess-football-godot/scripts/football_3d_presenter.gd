@@ -4108,12 +4108,33 @@ static func normalized_body_scale(pixel_height: float) -> float:
 
 func _canonical_body_scale(sprite: AnimatedSprite3D, role: String = "", team_id: int = -1) -> float:
 	var current_name := String(sprite.animation)
+	var view := "side"
+	for prefix in ["run_", "sprint_", "idle_"]:
+		if current_name.begins_with(prefix):
+			view = current_name.trim_prefix(prefix)
+			break
+	var reference_name := ChessFootballRunDirection.animation_for(&"run", view)
+	# Dense's temporary idle is literally the FIRST texture of its run.
+	# Use the same cycle reference for that identical artwork instead of
+	# normalizing the stopped pose differently from the running pose.
+	var shared_dense_idle := false
+	if (
+		_dense_live_outfield_installed and match_node.match_team_size == 11
+		and role != "keeper" and (current_name == "idle" or current_name.begins_with("idle_"))
+		and sprite.sprite_frames.get_frame_count(sprite.animation) == 1
+		and sprite.sprite_frames.has_animation(reference_name)
+		and sprite.sprite_frames.get_frame_count(reference_name) > 0
+	):
+		shared_dense_idle = (
+			sprite.sprite_frames.get_frame_texture(sprite.animation, 0)
+			== sprite.sprite_frames.get_frame_texture(reference_name, 0)
+		)
 	# In XI a verified animated R2 idle has eight breathing frames. Measuring
 	# the CURRENT frame changes sprite scale each time the body moves, making
 	# otherwise stationary players visibly swell/shrink. Use one stable
 	# silhouette reference for the whole authored loop (no atlas edits).
 	# One-frame historical idles and the legacy 5v5 retain their old path.
-	if current_name == "idle" or current_name.begins_with("idle_"):
+	if not shared_dense_idle and (current_name == "idle" or current_name.begins_with("idle_")):
 		var idle_frames := sprite.sprite_frames
 		var idle_count := idle_frames.get_frame_count(sprite.animation)
 		if match_node.match_team_size == 11 and idle_count > 1:
@@ -4141,12 +4162,6 @@ func _canonical_body_scale(sprite: AnimatedSprite3D, role: String = "", team_id:
 		var height := ChessFootballSpriteBank.frame_height(stance)
 		if height >= 60.0:
 			return normalized_body_scale(height)
-	var view := "side"
-	if current_name.begins_with("run_"):
-		view = current_name.trim_prefix("run_")
-	elif current_name.begins_with("sprint_"):
-		view = current_name.trim_prefix("sprint_")
-	var reference_name := ChessFootballRunDirection.animation_for(&"run", view)
 	# The ball carrier sometimes uses an older, separately painted 8-pose
 	# carry/dribble atlas instead of the 12-pose v3 running row. Measuring
 	# its height from v3 'run' makes the player pop in size on possession.
