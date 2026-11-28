@@ -424,6 +424,24 @@ func _check_dense_positional_arrival(game: Node2D, stage: ChessFootball3DPresent
 		var runner: Footballer = game.teams[club][6]
 		var key: int = runner.get_instance_id()
 		var driver: AnimatedSprite3D = stage.player_sprites[key]
+		# Model the real Dense bank's single-frame idle using its already
+		# verified diagonal gait, then compare the exact same texture.
+		var original_bank: SpriteFrames = driver.sprite_frames
+		var previous_animation: StringName = driver.animation
+		var fixture: SpriteFrames = original_bank.duplicate() as SpriteFrames
+		fixture.clear(&"idle_front_diagonal")
+		fixture.add_frame(&"idle_front_diagonal", fixture.get_frame_texture(&"run_front_diagonal", 0))
+		driver.sprite_frames = fixture
+		driver.play(&"idle_front_diagonal")
+		driver.pause()
+		var idle_scale: float = stage._canonical_body_scale(driver, runner.role, club)
+		driver.play(&"run_front_diagonal")
+		driver.pause()
+		var run_scale: float = stage._canonical_body_scale(driver, runner.role, club)
+		assert(is_equal_approx(idle_scale, run_scale), "Identical Dense art must not change scale at idle/run boundary")
+		driver.sprite_frames = original_bank
+		driver.play(previous_animation)
+		driver.pause()
 		var target: Vector2 = centre + Vector2(240.0, 0.0)
 		game._select_player(game.teams[1 - club][1])
 		runner.global_position = centre
