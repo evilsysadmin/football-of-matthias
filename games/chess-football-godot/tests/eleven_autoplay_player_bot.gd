@@ -736,7 +736,7 @@ func _play(trial_seed: int, difficulty: String) -> Dictionary:
 	# #338 fixed a 284.6-unit contact snap. Exact same seeds now measured
 	# 30.0/30.1 units, including the 24-unit legal contact push. Leave ample
 	# headroom for ordinary collision separation; never clamp real movement.
-	assert(max_open_actor_step <= 80.0,
+	assert(max_open_actor_step <= game.PERFORMANCE_ACTOR_LARGE_STEP,
 		"Unexpected open-play XI physical displacement: " + JSON.stringify(max_open_actor_event))
 	var record: Dictionary = {
 		"seed": trial_seed,
