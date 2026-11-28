@@ -414,12 +414,34 @@ func _dense_diagonal_live(game: Node2D, stage: ChessFootball3DPresenter) -> void
 # No fake displacement, target changes or manual velocity during the run.
 func _check_dense_positional_arrival(game: Node2D, stage: ChessFootball3DPresenter) -> void:
 	const DT := 1.0 / 60.0
+	assert(stage.xi_outfield_motion_animation(Vector2(13, 0), false, &"idle_front") == &"idle")
+	assert(stage.xi_outfield_motion_animation(Vector2(13, 0), false, &"run_back") == &"run")
+	assert(stage.xi_outfield_motion_animation(Vector2(19, 0), false, &"idle") == &"run")
+	assert(stage.xi_outfield_motion_animation(Vector2(7, 0), false, &"run") == &"idle")
 	stage._dense_live_outfield_installed = true
 	var centre: Vector2 = game.match_pitch.get_center()
 	for club in range(2):
 		var runner: Footballer = game.teams[club][6]
 		var key: int = runner.get_instance_id()
 		var driver: AnimatedSprite3D = stage.player_sprites[key]
+		# Model the real Dense bank's single-frame idle using its already
+		# verified diagonal gait, then compare the exact same texture.
+		var original_bank: SpriteFrames = driver.sprite_frames
+		var previous_animation: StringName = driver.animation
+		var fixture: SpriteFrames = original_bank.duplicate() as SpriteFrames
+		fixture.clear(&"idle_front_diagonal")
+		fixture.add_frame(&"idle_front_diagonal", fixture.get_frame_texture(&"run_front_diagonal", 0))
+		driver.sprite_frames = fixture
+		driver.play(&"idle_front_diagonal")
+		driver.pause()
+		var idle_scale: float = stage._canonical_body_scale(driver, runner.role, club)
+		driver.play(&"run_front_diagonal")
+		driver.pause()
+		var run_scale: float = stage._canonical_body_scale(driver, runner.role, club)
+		assert(is_equal_approx(idle_scale, run_scale), "Identical Dense art must not change scale at idle/run boundary")
+		driver.sprite_frames = original_bank
+		driver.play(previous_animation)
+		driver.pause()
 		var target: Vector2 = centre + Vector2(240.0, 0.0)
 		game._select_player(game.teams[1 - club][1])
 		runner.global_position = centre
@@ -451,9 +473,9 @@ func _check_dense_positional_arrival(game: Node2D, stage: ChessFootball3DPresent
 		# A moving tactical target can alternate around a settled actor every
 		# physics tick. It must not restart the gait for these tiny shifts.
 		assert(runner.xi_positional_settled)
-		for tick in range(24):
+		for tick in range(60):
 			await physics_frame
-			var jitter := Vector2(12.0 if tick % 2 == 0 else -12.0, 0.0)
+			var jitter := Vector2(32.0 if tick % 2 == 0 else -32.0, 0.0)
 			runner.move_ai(DT, settled + jitter, 0.83, true)
 			stage.sync_presentation(DT, "broadcast")
 			assert(runner.global_position.distance_to(settled) < 0.1)
