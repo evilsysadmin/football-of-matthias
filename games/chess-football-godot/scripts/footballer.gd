@@ -827,7 +827,7 @@ func receive_tackle_contact(push_direction: Vector2, duration: float = 0.30) -> 
 		contact_sway_sign = signf(push.x)
 	# Separate the bodies immediately so a clean tackle reads as contact,
 	# deflection and recovery instead of two sprites merging into one.
-	global_position = ChessFootballMath.clamp_to_pitch(global_position + push * 24.0)
+	global_position = ChessFootballMath.clamp_to_pitch(global_position + push * 24.0, match_pitch)
 	velocity = push * base_speed * 0.42
 
 
