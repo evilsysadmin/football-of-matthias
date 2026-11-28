@@ -12,6 +12,90 @@ const QUICK_MATCH_CLUBS := ["fc-matthias", "real-enroque"]
 const FIVE_ROLES := ["POR", "DEF", "MED", "MED", "DEL"]
 const ELEVEN_ROLES := ["POR", "DEF", "DEF", "DEF", "DEF", "MED", "MED", "MED", "DEL", "DEL", "DEL"]
 const ATTRIBUTES := ["pace", "stamina", "technique", "passing", "shooting", "tackling", "keeping"]
+# Authored fictional BASE ratings, derived from each player's established
+# character bio, not from live performance or a hidden progression score.
+# This quick-match extension is keyed by stable identity like shirt numbers.
+# Do not change the byte-pinned manager roster until its versioned migration.
+const BASE_VISION_BY_PLAYER_ID := {
+	# fc-matthias
+	"fc-matthias-por-1": 76,
+	"fc-matthias-def-1": 83,
+	"fc-matthias-med-1": 93,
+	"fc-matthias-med-2": 78,
+	"fc-matthias-del-1": 65,
+	"fc-matthias-por-2": 77,
+	"fc-matthias-def-2": 61,
+	"fc-matthias-med-3": 89,
+	"fc-matthias-del-2": 81,
+	"fc-matthias-def-3": 80,
+	"fc-matthias-def-4": 70,
+	"fc-matthias-del-3": 76,
+	# real-enroque
+	"real-enroque-por-1": 80,
+	"real-enroque-def-1": 84,
+	"real-enroque-med-1": 91,
+	"real-enroque-med-2": 86,
+	"real-enroque-del-1": 88,
+	"real-enroque-por-2": 68,
+	"real-enroque-def-2": 89,
+	"real-enroque-med-3": 90,
+	"real-enroque-del-2": 53,
+	"real-enroque-def-3": 78,
+	"real-enroque-def-4": 87,
+	"real-enroque-del-3": 74,
+	# atletico-torreon
+	"atletico-torreon-por-1": 73,
+	"atletico-torreon-def-1": 76,
+	"atletico-torreon-med-1": 83,
+	"atletico-torreon-med-2": 74,
+	"atletico-torreon-del-1": 65,
+	"atletico-torreon-por-2": 60,
+	"atletico-torreon-def-2": 77,
+	"atletico-torreon-med-3": 88,
+	"atletico-torreon-del-2": 70,
+	"atletico-torreon-def-3": 68,
+	"atletico-torreon-def-4": 75,
+	"atletico-torreon-del-3": 74,
+	# union-alfil
+	"union-alfil-por-1": 73,
+	"union-alfil-def-1": 76,
+	"union-alfil-med-1": 78,
+	"union-alfil-med-2": 75,
+	"union-alfil-del-1": 79,
+	"union-alfil-por-2": 74,
+	"union-alfil-def-2": 72,
+	"union-alfil-med-3": 77,
+	"union-alfil-del-2": 62,
+	"union-alfil-def-3": 65,
+	"union-alfil-def-4": 87,
+	"union-alfil-del-3": 69,
+	# deportivo-gambito
+	"deportivo-gambito-por-1": 57,
+	"deportivo-gambito-def-1": 61,
+	"deportivo-gambito-med-1": 49,
+	"deportivo-gambito-med-2": 74,
+	"deportivo-gambito-del-1": 58,
+	"deportivo-gambito-por-2": 64,
+	"deportivo-gambito-def-2": 52,
+	"deportivo-gambito-med-3": 54,
+	"deportivo-gambito-del-2": 77,
+	"deportivo-gambito-def-3": 68,
+	"deportivo-gambito-def-4": 47,
+	"deportivo-gambito-del-3": 72,
+	# peones-del-norte
+	"peones-del-norte-por-1": 80,
+	"peones-del-norte-def-1": 77,
+	"peones-del-norte-med-1": 82,
+	"peones-del-norte-med-2": 66,
+	"peones-del-norte-del-1": 74,
+	"peones-del-norte-por-2": 75,
+	"peones-del-norte-def-2": 59,
+	"peones-del-norte-med-3": 83,
+	"peones-del-norte-del-2": 72,
+	"peones-del-norte-def-3": 86,
+	"peones-del-norte-def-4": 78,
+	"peones-del-norte-del-3": 76,
+}
 
 static var _clubs: Dictionary = {}
 static var _eleven: Dictionary = {}
@@ -112,6 +196,7 @@ static func starter(team_id: int, squad_index: int, team_size: int = 5) -> Dicti
 			return {}
 	# Caller gets a resolved match profile without mutating shared source
 	# JSON, cached manager data or the snapshot's byte-integrity digest.
-	var resolved: Dictionary = player.duplicate()
+	var resolved: Dictionary = player.duplicate(true)
+	resolved["scouting"]["vision"] = int(BASE_VISION_BY_PLAYER_ID.get(String(player["id"]), 75))
 	resolved["shirtNumber"] = int(shirt_number)
 	return resolved
