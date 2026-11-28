@@ -29,7 +29,8 @@ func _initialize() -> void:
 		assert(own_rows[i]["name"] == own.scouting_player_name)
 		assert(own_rows[i]["stats"]["VEL"] == own.scouting_pace)
 		assert(own_rows[i]["stats"]["PAS"] == own.scouting_passing)
-		assert(own_rows[i]["stats"].size() == 7)
+		assert(own_rows[i]["stats"].size() == 8)
+		assert(own_rows[i]["stats"]["VIS"] == own.scouting_vision)
 		assert(rival_rows[i] == {"name": game.teams[1][i].scouting_player_name})
 	game._toggle_pause_menu()
 	game._open_pause_lineups()
@@ -1901,10 +1902,35 @@ func _vision_tactical_read(packed: PackedScene) -> void:
 	assert(Footballer.validated_vision(100) == 75)
 	assert(Footballer.validated_vision(32.5) == 75)
 	assert(Footballer.validated_vision("90") == 75)
+	var scouting = preload("res://scripts/football_match_scouting.gd")
+	var roster := JSON.parse_string(FileAccess.get_file_as_string(scouting.ROSTER_PATH)) as Dictionary
+	var expected_ids: Dictionary = {}
+	for club in roster["clubs"]:
+		for profile in roster["clubs"][club] + roster["eleven"][club]["extraPlayers"]:
+			var identity := String(profile["id"])
+			expected_ids[identity] = true
+			assert(scouting.BASE_VISION_BY_PLAYER_ID.has(identity))
+			assert(Footballer.validated_vision(scouting.BASE_VISION_BY_PLAYER_ID[identity]) == scouting.BASE_VISION_BY_PLAYER_ID[identity])
+	assert(expected_ids.size() == 72 and scouting.BASE_VISION_BY_PLAYER_ID.size() == 72)
+	for club in range(2):
+		var ratings: Dictionary = {}
+		for slot in range(11):
+			var profile: Dictionary = scouting.starter(club, slot, 11)
+			var actor: Footballer = game.teams[club][slot]
+			assert(actor.scouting_vision == scouting.BASE_VISION_BY_PLAYER_ID[actor.scouting_player_id])
+			assert(profile["scouting"]["vision"] == actor.scouting_vision)
+			ratings[actor.scouting_vision] = true
+		assert(ratings.size() >= 6)
+		var five: Dictionary = scouting.starter(club, 2, 5)
+		assert(five["scouting"]["vision"] == scouting.BASE_VISION_BY_PLAYER_ID[five["id"]])
+		five["scouting"]["vision"] = -1
+		assert(scouting.starter(club, 2, 5)["scouting"]["vision"] != -1)
 	for club in range(2):
 		var low: Footballer = game.teams[club][5]
 		var high: Footballer = game.teams[club][6]
-		assert(low.scouting_vision == 75 and high.scouting_vision == 75)
+		assert(low.scouting_vision != high.scouting_vision)
+		assert(low.scouting_vision >= 1 and low.scouting_vision <= 99)
+		assert(high.scouting_vision >= 1 and high.scouting_vision <= 99)
 		low.scouting_vision = 20
 		high.scouting_vision = 95
 		var centre: Vector2 = game.match_pitch.get_center()
@@ -1931,5 +1957,5 @@ func _vision_tactical_read(packed: PackedScene) -> void:
 		low.scouting_vision = 75
 		assert(is_equal_approx(low.vision_decision_multiplier(), 1.0))
 		assert(low.xi_vision_read_target(centre, 0.0, true, 789) == centre)
-	print("FOOTBALL_XI_VISION_READ_OK clubs=2 neutral_legacy=true bounded=true critical_roles_unfiltered=true")
+	print("FOOTBALL_XI_VISION_READ_OK clubs=2 identity_catalog=true neutral_fallback=true bounded=true critical_roles_unfiltered=true")
 	game.queue_free()
