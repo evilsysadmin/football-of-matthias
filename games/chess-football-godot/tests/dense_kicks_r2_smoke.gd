@@ -328,6 +328,24 @@ func _check_dense_broadcast_size(game: Node2D, stage: ChessFootball3DPresenter) 
 		assert(absf(height / heights[0] - 1.0) < 0.10,
 			"Live Dense touchline sprite must not shrink with lens: " + str(heights))
 	print("FOOTBALL_DENSE_TOUCHLINE_SIZE_OK heights=", heights, " fovs=", fovs)
+	# The previous fixture stopped 110 units short of each line and only
+	# measured a centre-X stationary body. Check the exact perspective
+	# envelope right at both edges, also away from the camera's X centre.
+	var exact_errors: Array[float] = []
+	for lane in [game.match_pitch.position.y + 8.0, game.match_pitch.position.y + 24.0,
+		game.match_pitch.end.y - 24.0, game.match_pitch.end.y - 8.0]:
+		game.ball.global_position = Vector2(middle.x, lane)
+		for tick in range(24):
+			stage.sync_presentation(0.25, "broadcast")
+		for x_offset in [-440.0, 0.0, 440.0]:
+			var ground := stage.world_to_stage(Vector2(middle.x + x_offset, lane), 0.02)
+			var scale := ChessFootball3DPresenter.xi_dense_vertical_body_scale(stage.camera, ground, reference)
+			var head := ground + Vector3.UP * 1.48 * scale
+			var projected := absf(stage.camera.unproject_position(head).y - stage.camera.unproject_position(ground).y)
+			var error := absf(projected / reference - 1.0)
+			exact_errors.append(error)
+			assert(error < 0.025, "Exact Dense edge projection outside tolerance: " + str([lane, x_offset, scale, projected, reference]))
+	print("FOOTBALL_DENSE_EDGE_VERTICAL_OK samples=12 errors=", exact_errors)
 	stage._dense_broadcast_size_mix = 0.0
 
 
