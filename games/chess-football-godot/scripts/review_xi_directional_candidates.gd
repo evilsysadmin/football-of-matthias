@@ -164,5 +164,27 @@ func _initialize() -> void:
 			if capture.save_png(args[2].path_join("%s-%s-%02d.png" % ["mixed-v5" if compare_v5 else "dense", mode, tick])) != OK:
 				quit(1)
 				return
+	# Strict Dense edge review: real runners at 8/24 units from the line,
+	# both clubs and several horizontal offsets; no changes to art/physics.
+	if not compare_v5:
+		stage._dense_live_outfield_installed = true
+		for edge in range(2):
+			var lane: float = game.match_pitch.position.y + 24.0 if edge == 0 else game.match_pitch.end.y - 24.0
+			game.ball.global_position = Vector2(centre.x, lane)
+			for club in range(2):
+				for i in range(VIEWS.size()):
+					var athlete: Footballer = game.teams[club][i + 1]
+					athlete.global_position = Vector2(centre.x + (i - 2) * 135.0 + (club * 2 - 1) * 34.0, lane + (1.0 if edge == 0 else -1.0) * (0.0 if club == 0 else 105.0))
+					athlete.velocity = MOVES[i].normalized() * athlete.base_speed
+			game._select_player(game.teams[0][3])
+			for tick in range(24):
+				stage.sync_presentation(0.25, "broadcast")
+			for tick in range(2):
+				stage.sync_presentation(0.08, "broadcast")
+				await process_frame
+				await RenderingServer.frame_post_draw
+				var edge_capture := game.get_viewport().get_texture().get_image()
+				assert(edge_capture.save_png(args[2].path_join("edge-%d-%d.png" % [edge, tick])) == OK)
+		print("FOOTBALL_DENSE_EDGE_VISUAL_OK clubs=2 lines=2 captures=4")
 	print("FOOTBALL_XI_CANDIDATE_PREVIEW_OK clubs=2 views=5 captures=48 review_only=true mixed_v5_front=" + str(compare_v5))
 	quit(0)
