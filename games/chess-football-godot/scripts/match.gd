@@ -553,6 +553,8 @@ var pause_sfx_button: Button
 var pause_menu_center: CenterContainer
 var pause_lineup_panel: VBoxContainer
 var pause_lineup_list: VBoxContainer
+var pause_lineup_tabs: Array[Button] = []
+var pause_lineup_heading: Label
 
 func _ready() -> void:
 	# CI keeps the loopback-only probe. The staging preview additionally
@@ -1029,8 +1031,15 @@ func _create_pause_menu(hud: CanvasLayer) -> void:
 	for team_id in range(2):
 		var tab := _menu_button("TU EQUIPO" if team_id == 0 else "RIVAL")
 		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.toggle_mode = true
 		tab.pressed.connect(_show_pause_lineup.bind(team_id))
+		pause_lineup_tabs.append(tab)
 		toolbar.add_child(tab)
+	pause_lineup_heading = Label.new()
+	pause_lineup_heading.add_theme_font_size_override("font_size", 18)
+	pause_lineup_heading.add_theme_color_override("font_color", Color(1.0, 0.82, 0.28))
+	pause_lineup_heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pause_lineup_panel.add_child(pause_lineup_heading)
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -1063,6 +1072,11 @@ func _pause_lineup_rows(team_id: int) -> Array[Dictionary]:
 
 
 func _show_pause_lineup(team_id: int) -> void:
+	if team_id not in [0, 1]:
+		return
+	for i in range(pause_lineup_tabs.size()):
+		pause_lineup_tabs[i].set_pressed_no_signal(i == team_id)
+	pause_lineup_heading.text = ("TU EQUIPO" if team_id == 0 else "RIVAL") + " · %d TITULARES" % teams[team_id].size()
 	for child in pause_lineup_list.get_children():
 		pause_lineup_list.remove_child(child)
 		child.queue_free()
@@ -1080,6 +1094,7 @@ func _show_pause_lineup(team_id: int) -> void:
 		if team_id == 0:
 			var stats_label := Label.new()
 			stats_label.add_theme_font_size_override("font_size", 16)
+			stats_label.add_theme_color_override("font_color", Color(0.72, 0.83, 0.92))
 			stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			var parts := PackedStringArray()
 			for stat in row["stats"]:
@@ -1091,12 +1106,14 @@ func _show_pause_lineup(team_id: int) -> void:
 
 func _open_pause_lineups() -> void:
 	pause_menu_center.hide()
+	pause_overlay.color = Color(0.025, 0.044, 0.067, 1.0)
 	pause_lineup_panel.show()
 	_show_pause_lineup(0)
 
 
 func _close_pause_lineups() -> void:
 	pause_lineup_panel.hide()
+	pause_overlay.color = Color(0.008, 0.012, 0.020, 0.88)
 	pause_menu_center.show()
 	pause_exit_button.grab_focus()
 
