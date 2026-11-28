@@ -1251,9 +1251,15 @@ func _initialize() -> void:
 	var handoff_start: float = human_first.global_position.distance_to(cpu_owner.global_position)
 	human_first.velocity = Vector2.RIGHT * 230.0
 	human_first.last_sprinting = true
+	var approach_ticks := 0
+	var minimum_approach_speed := INF
 	for step in range(11):
 		game.match_seconds += 1.0 / 60.0
+		var was_outside_contact: bool = human_first.global_position.distance_to(cpu_owner.global_position) > game.AI_XI_HUMAN_HANDOFF_CHASE_STOP_RADIUS
 		game._handle_human(1.0 / 60.0)
+		if was_outside_contact:
+			approach_ticks += 1
+			minimum_approach_speed = minf(minimum_approach_speed, human_first.velocity.length())
 	var handoff_end: float = human_first.global_position.distance_to(cpu_owner.global_position)
 	print("FOOTBALL_XI_HANDOFF_60HZ_METRICS start=%.2f end=%.2f velocity=%s defender=%s owner=%s still_chasing=%s q_edge=%s" % [
 		handoff_start, handoff_end, str(human_first.velocity),
@@ -1267,7 +1273,10 @@ func _initialize() -> void:
 	# a real legal E contact hitbox (not merely a nearby target coordinate).
 	assert(handoff_start - handoff_end > 12.0,
 		"Auto handoff must continue physical approach toward the opponent")
-	assert(human_first.velocity.length() > 180.0,
+	# The runner is allowed to brake AFTER reaching the chase stop radius.
+	# Test the minimum speed on approach ticks, not the final speed after
+	# potentially several ticks of legitimate post-arrival deceleration.
+	assert(approach_ticks > 0 and minimum_approach_speed > 180.0,
 		"Auto handoff must not brake the defender before an E opportunity")
 	var handoff_hitbox: Dictionary = game._tackle_hitbox(human_first, cpu_owner.global_position)
 	assert(bool(handoff_hitbox.get("contact", false)) and not bool(handoff_hitbox.get("foul", true)),
