@@ -55,6 +55,25 @@ func _initialize() -> void:
 	assert(ChessFootballDenseV1R2.frame_geometry_error(geometry, 24).begins_with("frame=16 "))
 	assert(ChessFootballDenseV1R2.frames_from_image(geometry, 24).is_empty())
 	print("FOOTBALL_DENSE_FRAME_GEOMETRY_OK one_pixel_margin=true exact_cell=true")
+	var fall_pack = preload("res://scripts/football_dense_fall_pack.gd")
+	assert(fall_pack.geometry_error(blank_kick) == "body:0")
+	var fall_geometry := Image.create(2048, 144, false, Image.FORMAT_RGBA8)
+	fall_geometry.fill(Color.TRANSPARENT)
+	for i in range(16):
+		var height := 40 if i >= 6 and i <= 9 else (70 if i in [4, 11] else 100)
+		fall_geometry.fill_rect(Rect2i(i * 128 + 20, 134 - height, 88, height), Color.WHITE)
+	assert(fall_pack.geometry_error(fall_geometry).is_empty())
+	# Exact candidate pins, not mere geometry, govern runtime admission.
+	var fake_fall_bytes: PackedByteArray = fall_geometry.save_webp_to_buffer(true)
+	assert(fall_pack.load_pack(func(_name: String) -> PackedByteArray:
+		return fake_fall_bytes
+	).is_empty())
+	assert(fall_pack.load_pack(func(_name: String) -> PackedByteArray:
+		return PackedByteArray()
+	).is_empty())
+	fall_geometry.fill_rect(Rect2i(6 * 128 + 20, 20, 88, 114), Color.WHITE)
+	assert(fall_pack.geometry_error(fall_geometry) == "prone:6")
+	print("FOOTBALL_DENSE_FALL_PACK_GEOMETRY_OK low_pose=true rejects_wrong_sha=true")
 	for club in range(2):
 		var actor: Footballer = game.teams[club][1]
 		var sprite: AnimatedSprite3D = stage.player_sprites[actor.get_instance_id()]
