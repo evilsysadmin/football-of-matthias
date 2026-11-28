@@ -414,6 +414,10 @@ func _dense_diagonal_live(game: Node2D, stage: ChessFootball3DPresenter) -> void
 # No fake displacement, target changes or manual velocity during the run.
 func _check_dense_positional_arrival(game: Node2D, stage: ChessFootball3DPresenter) -> void:
 	const DT := 1.0 / 60.0
+	assert(stage.xi_outfield_motion_animation(Vector2(13, 0), false, &"idle_front") == &"idle")
+	assert(stage.xi_outfield_motion_animation(Vector2(13, 0), false, &"run_back") == &"run")
+	assert(stage.xi_outfield_motion_animation(Vector2(19, 0), false, &"idle") == &"run")
+	assert(stage.xi_outfield_motion_animation(Vector2(7, 0), false, &"run") == &"idle")
 	stage._dense_live_outfield_installed = true
 	var centre: Vector2 = game.match_pitch.get_center()
 	for club in range(2):
@@ -451,9 +455,9 @@ func _check_dense_positional_arrival(game: Node2D, stage: ChessFootball3DPresent
 		# A moving tactical target can alternate around a settled actor every
 		# physics tick. It must not restart the gait for these tiny shifts.
 		assert(runner.xi_positional_settled)
-		for tick in range(24):
+		for tick in range(60):
 			await physics_frame
-			var jitter := Vector2(12.0 if tick % 2 == 0 else -12.0, 0.0)
+			var jitter := Vector2(32.0 if tick % 2 == 0 else -32.0, 0.0)
 			runner.move_ai(DT, settled + jitter, 0.83, true)
 			stage.sync_presentation(DT, "broadcast")
 			assert(runner.global_position.distance_to(settled) < 0.1)
