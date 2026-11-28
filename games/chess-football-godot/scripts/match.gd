@@ -545,7 +545,9 @@ var performance_actor_positions: Dictionary = {}
 var performance_actor_max_step: float = 0.0
 var performance_actor_max_identity: String = ""
 var performance_actor_large_steps: int = 0
-const PERFORMANCE_ACTOR_LARGE_STEP := 24.0
+## Open-play displacement threshold shared with the endurance regression gate.
+## Normal tackle contact includes a 24-unit separation plus physical movement.
+const PERFORMANCE_ACTOR_LARGE_STEP := 80.0
 var score_label: Label
 var help_label: Label
 var view_label: Label
@@ -784,9 +786,9 @@ func _update_performance_overlay(delta: float) -> void:
 		performance_motion_switches, performance_motion_last_switch_distance,
 		performance_motion_max_step
 	]
-	performance_label.text += "\nXI paso máx. %.1f (%s) · Pasos >24: %d" % [
+	performance_label.text += "\nXI paso máx. %.1f (%s) · Saltos >%.0f: %d" % [
 		performance_actor_max_step, performance_actor_max_identity if not performance_actor_max_identity.is_empty() else "—",
-		performance_actor_large_steps
+		PERFORMANCE_ACTOR_LARGE_STEP, performance_actor_large_steps
 	]
 
 func _create_audio() -> void:

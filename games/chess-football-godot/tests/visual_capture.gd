@@ -923,10 +923,11 @@ func _initialize() -> void:
 	xi_match._toggle_performance_overlay()
 	# Deliberate fixture displacement for layout review, NOT live metrics.
 	var probe: Footballer = xi_match.teams[1][6]
-	probe.global_position += Vector2(35.0, 0.0)
+	probe.global_position += Vector2(95.0, 0.0)
 	xi_match.performance_refresh_seconds = 0.0
 	xi_match._update_performance_overlay(0.0)
-	assert(xi_match.performance_label.text.contains("35.0"))
+	assert(xi_match.performance_label.text.contains("95.0"))
+	assert(xi_match.performance_label.text.contains("Saltos >80: 1"))
 	assert(xi_match.performance_label.text.contains("RIV %d" % probe.shirt_number))
 	xi_match.presentation_3d.sync_presentation(0.0, "broadcast")
 	await process_frame
