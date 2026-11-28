@@ -1636,6 +1636,8 @@ func _initialize() -> void:
 	await _mirrored_compact_shape(packed)
 	await process_frame
 	await _vision_tactical_read(packed)
+	await process_frame
+	await _all_actor_motion_probe(packed)
 	quit(0)
 
 
@@ -1932,4 +1934,50 @@ func _vision_tactical_read(packed: PackedScene) -> void:
 		assert(is_equal_approx(low.vision_decision_multiplier(), 1.0))
 		assert(low.xi_vision_read_target(centre, 0.0, true, 789) == centre)
 	print("FOOTBALL_XI_VISION_READ_OK clubs=2 neutral_legacy=true bounded=true critical_roles_unfiltered=true")
+	game.queue_free()
+
+
+# Check the real local F2 sampler, not the selected-player-only reading.
+# These deliberately injected positions are diagnostic test fixtures only.
+func _all_actor_motion_probe(packed: PackedScene) -> void:
+	var game = packed.instantiate()
+	game.match_team_size = 11
+	root.add_child(game)
+	await process_frame
+	await process_frame
+	game.set_process(false)
+	game.set_physics_process(false)
+	game.kickoff_active = false
+	game.goal_restart_active = false
+	game.set_piece_active = false
+	game.pause_menu_open = false
+	var selected: Footballer = game.teams[0][10]
+	var other: Footballer = game.teams[1][6]
+	var next_selected: Footballer = game.teams[0][5]
+	game._select_player(selected)
+	game._toggle_performance_overlay()
+	assert(game.performance_label.visible)
+	assert(game.performance_actor_positions.size() == 22)
+	other.global_position += Vector2(35.0, 0.0)
+	game._sample_performance_motion()
+	assert(is_equal_approx(game.performance_actor_max_step, 35.0))
+	assert(game.performance_actor_large_steps == 1)
+	assert(game.performance_actor_max_identity == "RIV %d" % other.shirt_number)
+	assert(is_zero_approx(game.performance_motion_max_step))
+	game._select_player(next_selected)
+	game._sample_performance_motion()
+	assert(game.performance_motion_switches == 1)
+	assert(game.performance_actor_large_steps == 1)
+	game.set_piece_active = true
+	other.global_position += Vector2(300.0, 0.0)
+	game._sample_performance_motion()
+	assert(game.performance_actor_positions.is_empty())
+	game.set_piece_active = false
+	game._sample_performance_motion()
+	assert(game.performance_actor_large_steps == 1)
+	assert(is_equal_approx(game.performance_actor_max_step, 35.0))
+	game._toggle_performance_overlay()
+	assert(not game.performance_label.visible and game.performance_actor_positions.is_empty())
+	assert(game.performance_actor_large_steps == 0)
+	print("FOOTBALL_XI_LOCAL_ACTOR_PROBE_OK all=22 handoff_separate=true restart_excluded=true local_only=true")
 	game.queue_free()
