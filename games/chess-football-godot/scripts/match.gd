@@ -540,6 +540,12 @@ var performance_motion_position := Vector2.ZERO
 var performance_motion_max_step: float = 0.0
 var performance_motion_switches: int = 0
 var performance_motion_last_switch_distance: float = 0.0
+# Local, opt-in debug readings. Track physical identity, not selection.
+var performance_actor_positions: Dictionary = {}
+var performance_actor_max_step: float = 0.0
+var performance_actor_max_identity: String = ""
+var performance_actor_large_steps: int = 0
+const PERFORMANCE_ACTOR_LARGE_STEP := 24.0
 var score_label: Label
 var help_label: Label
 var view_label: Label
@@ -711,6 +717,10 @@ func _toggle_performance_overlay() -> void:
 	performance_motion_max_step = 0.0
 	performance_motion_switches = 0
 	performance_motion_last_switch_distance = 0.0
+	performance_actor_positions.clear()
+	performance_actor_max_step = 0.0
+	performance_actor_max_identity = ""
+	performance_actor_large_steps = 0
 	if performance_label.visible:
 		_update_performance_overlay(0.0)
 
@@ -723,6 +733,7 @@ func _sample_performance_motion() -> void:
 		or set_piece_active or pause_menu_open
 	):
 		performance_motion_id = 0
+		performance_actor_positions.clear()
 		return
 	var id: int = controlled.get_instance_id()
 	var position: Vector2 = controlled.global_position
@@ -735,6 +746,25 @@ func _sample_performance_motion() -> void:
 			performance_motion_last_switch_distance = distance
 	performance_motion_id = id
 	performance_motion_position = position
+	# Sample each athlete once per physics tick. The control ring can jump
+	# between actors without either body moving; dead-ball placement breaks
+	# the sample history above, so it cannot inflate this open-play reading.
+	for team in teams:
+		for athlete: Footballer in team:
+			var athlete_id: int = athlete.get_instance_id()
+			if athlete.sent_off:
+				performance_actor_positions.erase(athlete_id)
+				continue
+			var now: Vector2 = athlete.global_position
+			if performance_actor_positions.has(athlete_id):
+				var old: Vector2 = performance_actor_positions[athlete_id]
+				var step: float = old.distance_to(now)
+				if step > performance_actor_max_step:
+					performance_actor_max_step = step
+					performance_actor_max_identity = "%s %d" % ["TU" if athlete.team_id == 0 else "RIV", athlete.shirt_number]
+				if step > PERFORMANCE_ACTOR_LARGE_STEP:
+					performance_actor_large_steps += 1
+			performance_actor_positions[athlete_id] = now
 
 
 func _update_performance_overlay(delta: float) -> void:
@@ -753,6 +783,10 @@ func _update_performance_overlay(delta: float) -> void:
 	performance_label.text += "\nCambios %d · Salto selección %.0f px · Paso máx. %.1f px" % [
 		performance_motion_switches, performance_motion_last_switch_distance,
 		performance_motion_max_step
+	]
+	performance_label.text += "\nXI paso máx. %.1f (%s) · Pasos >24: %d" % [
+		performance_actor_max_step, performance_actor_max_identity if not performance_actor_max_identity.is_empty() else "—",
+		performance_actor_large_steps
 	]
 
 func _create_audio() -> void:
@@ -935,7 +969,7 @@ func _create_hud() -> void:
 	performance_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	performance_label.offset_left = -440.0
 	performance_label.offset_right = -16.0
-	performance_label.offset_top = -66.0
+	performance_label.offset_top = -86.0
 	performance_label.offset_bottom = -12.0
 	_create_pause_menu(hud)
 
