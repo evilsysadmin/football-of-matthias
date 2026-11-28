@@ -14,6 +14,7 @@ func _initialize() -> void:
 	game.set_physics_process(false)
 	var stage: ChessFootball3DPresenter = game.presentation_3d
 	assert(stage != null and stage.xi_raster_meshes.size() == 22)
+	_check_projection_blend(stage)
 	var v3 := Image.create(1536, 720, false, Image.FORMAT_RGBA8)
 	v3.fill(Color.TRANSPARENT)
 	for row in range(5):
@@ -344,3 +345,32 @@ func _initialize() -> void:
 	) == five_near, "5v5 must retain its historical closest aligned target")
 	print("FOOTBALL_XI_CARRIER_PARITY_OK teams=2 animations=5 directions=6 touch_variance=true cpu_sprint=true intercept=true fallback_5v5=unchanged")
 	quit(0)
+
+
+# Verify the optimized shared projection against separately calculated
+# legacy/vertical formulas, rather than comparing the helper with itself.
+func _check_projection_blend(stage: ChessFootball3DPresenter) -> void:
+	var camera := stage.camera
+	var samples := 0
+	for z in [-12.0, 0.0, 12.0]:
+		for x in [-8.0, 0.0, 8.0]:
+			var ground := Vector3(camera.position.x + x, 0.02, z)
+			var head := ground + Vector3.UP * 1.48
+			assert(not camera.is_position_behind(ground) and not camera.is_position_behind(head))
+			var a := camera.unproject_position(ground)
+			var b := camera.unproject_position(head)
+			var reference := stage.xi_projected_reference_pixels(camera)
+			var legacy := clampf(reference / a.distance_to(b), stage.MIN_PERSPECTIVE_BODY_SCALE, stage.MAX_PERSPECTIVE_BODY_SCALE)
+			var forward := -camera.global_transform.basis.z
+			var depth := (ground - camera.global_position).dot(forward)
+			var ratio := reference / absf(a.y - b.y)
+			var exact := clampf(ratio * depth / (depth + 1.48 * Vector3.UP.dot(forward) * (1.0 - ratio)),
+				stage.MIN_PERSPECTIVE_BODY_SCALE, stage.MAX_PERSPECTIVE_BODY_SCALE)
+			for mix in [0.0, 0.25, 0.5, 0.75, 1.0]:
+				var actual := stage.xi_projected_body_scale(camera, ground, reference, mix)
+				assert(is_equal_approx(actual, lerpf(legacy, exact, mix)))
+				samples += 1
+			assert(is_equal_approx(stage.xi_projected_body_scale(camera, ground), legacy))
+			assert(is_equal_approx(stage.xi_dense_vertical_body_scale(camera, ground, reference), exact))
+			assert(is_equal_approx(stage.xi_projected_body_scale(camera, ground, -1.0, 1.0), legacy))
+	print("FOOTBALL_XI_SHARED_PROJECTION_OK samples=", samples, " legacy=true vertical=true fallback=true")
