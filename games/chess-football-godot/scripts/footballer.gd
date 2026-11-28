@@ -50,6 +50,12 @@ const AI_EXHAUSTED_INTENSITY_CAP := 0.82
 const XI_POSITIONAL_SETTLE_RADIUS := 9.0
 const XI_POSITIONAL_RESUME_RADIUS := 20.0
 var xi_positional_settled: bool = false
+# Suppress high-frequency target wobble near arrival only. Large tactical
+# moves and ball chases are never filtered, and real motion stays physical.
+const XI_POSITIONAL_TARGET_FILTER_RADIUS := 80.0
+const XI_POSITIONAL_TARGET_FILTER_SECONDS := 0.10
+var _xi_positional_target_valid: bool = false
+var _xi_positional_target: Vector2 = Vector2.ZERO
 # Keepers need a sharp lateral shuffle to react to a shot. Outfield movement,
 # dribbling and the penalty keeper's separately controlled speed are unchanged.
 const KEEPER_AI_SPEED_MULTIPLIER := 1.65
@@ -150,6 +156,7 @@ func configure(p_team_id: int, p_index: int, p_role: String, p_position: Vector2
 	home_position = p_position
 	ai_target = p_position
 	xi_positional_settled = false
+	_xi_positional_target_valid = false
 	team_color = p_color
 	_apply_match_scouting(p_team_size)
 	_configure_visual()
@@ -317,6 +324,7 @@ func _plant_xi_pass_feet() -> void:
 
 func move_human(delta: float, direction: Vector2, sprinting: bool) -> void:
 	xi_positional_settled = false
+	_xi_positional_target_valid = false
 	if xi_collision_down_seconds > 0.0:
 		velocity = Vector2.ZERO
 		return
@@ -445,6 +453,7 @@ func move_ai(delta: float, target: Vector2, intensity: float = 1.0, settle_at_ta
 	var positional := settle_at_target and match_pitch == Formation.ELEVEN_PITCH_RECT and role != "keeper" and not has_ball
 	if not positional or xi_collision_down_seconds > 0.0 or sent_off:
 		xi_positional_settled = false
+		_xi_positional_target_valid = false
 	if xi_collision_down_seconds > 0.0:
 		velocity = Vector2.ZERO
 		return
@@ -453,8 +462,24 @@ func move_ai(delta: float, target: Vector2, intensity: float = 1.0, settle_at_ta
 		return
 	ai_target = target
 	if xi_pass_plant_active():
+		_xi_positional_target_valid = false
 		_plant_xi_pass_feet()
 		return
+	if positional:
+		# Keep the raw AI target observable for diagnostics. Filter only
+		# the nearby steering destination, before calculating velocity.
+		if (
+			not _xi_positional_target_valid or delta <= 0.0
+			or target.distance_to(global_position) > XI_POSITIONAL_TARGET_FILTER_RADIUS
+			or _xi_positional_target.distance_to(global_position) > XI_POSITIONAL_TARGET_FILTER_RADIUS
+		):
+			_xi_positional_target = target
+			_xi_positional_target_valid = true
+		else:
+			_xi_positional_target = _xi_positional_target.lerp(
+				target, 1.0 - exp(-delta / XI_POSITIONAL_TARGET_FILTER_SECONDS)
+			)
+		target = _xi_positional_target
 	var offset := target - global_position
 	var moving := offset.length() >= 8.0
 	if positional:
