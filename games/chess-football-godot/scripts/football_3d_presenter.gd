@@ -3171,6 +3171,13 @@ func sync_presentation(delta: float, mode: String) -> void:
 				if match_node.match_team_size == 11 and mode == "broadcast"
 				else perspective_body_scale(camera, proxy.global_position)
 			)
+			if _dense_live_outfield_installed and mode == "broadcast" and _dense_broadcast_size_mix > 0.0:
+				# Apparent HEIGHT is the vertical screen component, not the
+				# diagonal distance caused by perspective at off-centre X.
+				# Keep the old cinematic/transition envelope when blending.
+				depth_scale = lerpf(depth_scale, xi_dense_vertical_body_scale(
+					camera, proxy.global_position, xi_reference_pixels
+				), _dense_broadcast_size_mix)
 			# Apply to both axes AFTER each authored-view/role correction. Boot
 			# baseline must also be scaled, or feet sink as players cross depth.
 			var authored_y := sprite.scale.y
@@ -4027,6 +4034,35 @@ static func xi_projected_body_scale(
 		wanted_reference / projected,
 		MIN_PERSPECTIVE_BODY_SCALE, MAX_PERSPECTIVE_BODY_SCALE
 	)
+
+
+# Exact perspective solution for a 1.48m vertical segment. Scaling its
+# length changes the projected head depth as well as the numerator; a
+# simple height ratio is only a first-order approximation near the camera.
+# The existing world-scale safety limits remain unchanged.
+static func xi_dense_vertical_body_scale(
+	view_camera: Camera3D, stage_position: Vector3, reference_pixels: float
+) -> float:
+	if view_camera == null or view_camera.projection != Camera3D.PROJECTION_PERSPECTIVE:
+		return 1.0
+	var ground := Vector3(stage_position.x, 0.02, stage_position.z)
+	var head := ground + Vector3.UP * 1.48
+	if view_camera.is_position_behind(ground) or view_camera.is_position_behind(head) or reference_pixels <= 0.01:
+		return xi_projected_body_scale(view_camera, stage_position, reference_pixels)
+	var ground_screen := view_camera.unproject_position(ground)
+	var head_screen := view_camera.unproject_position(head)
+	var vertical_pixels := absf(ground_screen.y - head_screen.y)
+	if vertical_pixels <= 0.01:
+		return xi_projected_body_scale(view_camera, stage_position, reference_pixels)
+	var forward := -view_camera.global_transform.basis.z
+	var ground_depth := (ground - view_camera.global_position).dot(forward)
+	var head_depth_delta := 1.48 * Vector3.UP.dot(forward)
+	var ratio := reference_pixels / vertical_pixels
+	var denominator := ground_depth + head_depth_delta * (1.0 - ratio)
+	if ground_depth <= 0.01 or denominator <= 0.01:
+		return xi_projected_body_scale(view_camera, stage_position, reference_pixels)
+	return clampf(ratio * ground_depth / denominator,
+		MIN_PERSPECTIVE_BODY_SCALE, MAX_PERSPECTIVE_BODY_SCALE)
 
 
 static func perspective_body_scale(view_camera: Camera3D, stage_position: Vector3) -> float:
