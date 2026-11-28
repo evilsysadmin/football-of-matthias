@@ -913,6 +913,25 @@ func _initialize() -> void:
 	for _frame in range(4):
 		await process_frame
 	await _save_capture(xi_match, "lineup-rival", "VISUAL_CAPTURE_LINEUP_RIVAL")
+	xi_match._close_pause_lineups()
+	xi_match.debug_toggle_pause_menu()
+	xi_match.set_process(false)
+	xi_match.set_physics_process(false)
+	xi_match.kickoff_active = false
+	xi_match.goal_restart_active = false
+	xi_match.set_piece_active = false
+	xi_match._toggle_performance_overlay()
+	# Deliberate fixture displacement for layout review, NOT live metrics.
+	var probe: Footballer = xi_match.teams[1][6]
+	probe.global_position += Vector2(35.0, 0.0)
+	xi_match.performance_refresh_seconds = 0.0
+	xi_match._update_performance_overlay(0.0)
+	assert(xi_match.performance_label.text.contains("35.0"))
+	assert(xi_match.performance_label.text.contains("RIV %d" % probe.shirt_number))
+	xi_match.presentation_3d.sync_presentation(0.0, "broadcast")
+	await process_frame
+	await _save_capture(xi_match, "xi-actor-motion-f2", "VISUAL_CAPTURE_XI_ACTOR_MOTION")
+	xi_match._toggle_performance_overlay()
 	quit(0)
 
 
