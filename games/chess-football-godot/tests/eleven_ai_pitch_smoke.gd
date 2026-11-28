@@ -1646,6 +1646,8 @@ func _initialize() -> void:
 	await _mirrored_compact_shape(packed)
 	await process_frame
 	await _vision_tactical_read(packed)
+	await process_frame
+	await _contact_active_pitch(packed)
 	quit(0)
 
 
@@ -1968,3 +1970,41 @@ func _vision_tactical_read(packed: PackedScene) -> void:
 		assert(low.xi_vision_read_target(centre, 0.0, true, 789) == centre)
 	print("FOOTBALL_XI_VISION_READ_OK clubs=2 identity_catalog=true neutral_fallback=true bounded=true critical_roles_unfiltered=true")
 	game.queue_free()
+
+
+# Contact used the default 5v5 clamp even in XI, relocating athletes
+# from the extended strips back into the old pitch. Verify real contact
+# on both teams, all four edges, both inward/outward directions and 5v5.
+func _contact_active_pitch(packed: PackedScene) -> void:
+	for size in [5, 11]:
+		var game = packed.instantiate()
+		game.match_team_size = size
+		root.add_child(game)
+		await process_frame
+		await process_frame
+		game.set_process(false)
+		game.set_physics_process(false)
+		var pitch: Rect2 = game.match_pitch
+		var centre := pitch.get_center()
+		var points: Array[Vector2] = [
+			Vector2(pitch.position.x + 32.0, centre.y),
+			Vector2(pitch.end.x - 32.0, centre.y),
+			Vector2(centre.x, pitch.position.y + 32.0),
+			Vector2(centre.x, pitch.end.y - 32.0),
+		]
+		var outward: Array[Vector2] = [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]
+		for club in range(2):
+			var actor: Footballer = game.teams[club][1]
+			for i in range(points.size()):
+				for direction_sign in [-1.0, 1.0]:
+					var push: Vector2 = outward[i] * direction_sign
+					actor.global_position = points[i]
+					var expected := ChessFootballMath.clamp_to_pitch(points[i] + push * 24.0, pitch)
+					actor.receive_tackle_contact(push)
+					assert(actor.global_position.is_equal_approx(expected))
+					assert(actor.global_position.distance_to(points[i]) <= 24.01)
+					assert(actor.contact_stun_seconds > 0.0)
+		root.remove_child(game)
+		game.queue_free()
+		await process_frame
+	print("FOOTBALL_CONTACT_ACTIVE_PITCH_OK sizes=2 clubs=2 edges=4 directions=2 max_push=24")
