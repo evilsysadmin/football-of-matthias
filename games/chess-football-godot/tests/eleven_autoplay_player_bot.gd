@@ -340,6 +340,11 @@ func _play(trial_seed: int, difficulty: String) -> Dictionary:
 	var offball_previous: Dictionary = {}
 	var offball_totals: Dictionary = {}
 	var offball_sample_owner: Footballer = null
+	# Every actor, every physical tick, independent of control handoff.
+	var open_actor_samples := 0
+	var max_open_actor_step := 0.0
+	var unexpected_actor_steps := 0
+	var unexpected_actor_examples: Array[Dictionary] = []
 	var movement_frames := 0
 	var actual_human_travel_units := 0.0
 	var cpu_frames := 0
@@ -460,8 +465,39 @@ func _play(trial_seed: int, difficulty: String) -> Dictionary:
 		var before_shot_charge: bool = game.shot_charging
 		var before_control: Footballer = current
 		var before_control_position: Vector2 = before_control.global_position
+		var before_actor_positions: Dictionary = {}
+		if playing:
+			for team in game.teams:
+				for athlete: Footballer in team:
+					if not athlete.sent_off:
+						before_actor_positions[athlete.get_instance_id()] = athlete.global_position
 		game._physics_process(STEP)
 		var open_now: bool = not (game.kickoff_active or game.goal_restart_active or game.set_piece_active)
+		if playing and open_now:
+			for team in game.teams:
+				for athlete: Footballer in team:
+					var key: int = athlete.get_instance_id()
+					if athlete.sent_off or not before_actor_positions.has(key):
+						continue
+					var prior: Vector2 = before_actor_positions[key]
+					var travel: float = prior.distance_to(athlete.global_position)
+					open_actor_samples += 1
+					max_open_actor_step = maxf(max_open_actor_step, travel)
+					# 24 pitch units in one 60Hz tick is far above ordinary
+					# sprint travel. Report, rather than reject, until real
+					# match baseline confirms no legitimate exceptional step.
+					if travel > 24.0:
+						unexpected_actor_steps += 1
+						if unexpected_actor_examples.size() < 12:
+							unexpected_actor_examples.append({
+								"tick": tick, "club": athlete.team_id,
+								"slot": athlete.squad_index,
+								"distance": snappedf(travel, 0.1),
+								"before": [snappedf(prior.x, 0.1), snappedf(prior.y, 0.1)],
+								"after": [snappedf(athlete.global_position.x, 0.1), snappedf(athlete.global_position.y, 0.1)],
+								"controlled_before": athlete == before_control,
+								"controlled_after": athlete == game.controlled,
+							})
 		if not playing or not open_now or game.ball.carrier != carrier or carrier == null:
 			offball_previous.clear()
 			offball_sample_owner = null
@@ -682,6 +718,12 @@ func _play(trial_seed: int, difficulty: String) -> Dictionary:
 	print("FOOTBALL_XI_OFFBALL_CONTINUITY " + JSON.stringify({
 		"seed": trial_seed, "difficulty": difficulty, "sample_hz": 10,
 		"players": offball_report,
+	}))
+	assert(open_actor_samples > 0)
+	print("FOOTBALL_XI_ACTOR_STEP_AUDIT " + JSON.stringify({
+		"seed": trial_seed, "difficulty": difficulty, "sample_hz": 60,
+		"samples": open_actor_samples, "max_step": snappedf(max_open_actor_step, 0.1),
+		"steps_over_24": unexpected_actor_steps, "examples": unexpected_actor_examples,
 	}))
 	var record: Dictionary = {
 		"seed": trial_seed,
