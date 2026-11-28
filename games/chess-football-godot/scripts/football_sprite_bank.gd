@@ -269,9 +269,9 @@ static func _directional_run_texture(team_id: int) -> Texture2D:
 	_cached_directional_textures[key] = texture
 	return texture
 
-static func _register_frame_bottom(texture: ImageTexture, cropped: Image) -> void:
+static func _register_frame_bottom(texture: ImageTexture, cropped: Image, min_height: int = 60) -> void:
 	var visible: Rect2i = cropped.get_used_rect()
-	assert(visible.size.y >= 60 and visible.end.y <= cropped.get_height())
+	assert(visible.size.y >= min_height and visible.end.y <= cropped.get_height())
 	_cached_3d_frame_bottoms[texture.get_instance_id()] = float(visible.end.y)
 	_cached_3d_frame_heights[texture.get_instance_id()] = float(visible.size.y)
 	var rgba := cropped
