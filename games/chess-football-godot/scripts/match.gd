@@ -1066,7 +1066,7 @@ func _pause_lineup_rows(team_id: int) -> Array[Dictionary]:
 			row["stats"] = {"VEL": player.scouting_pace, "RES": player.scouting_endurance,
 				"TEC": player.scouting_technique, "PAS": player.scouting_passing,
 				"TIR": player.scouting_shooting, "ENT": player.scouting_tackling,
-				"POR": player.scouting_keeping}
+				"POR": player.scouting_keeping, "VIS": player.scouting_vision}
 		rows.append(row)
 	return rows
 
