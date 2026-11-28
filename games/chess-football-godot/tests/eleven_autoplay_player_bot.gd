@@ -343,6 +343,7 @@ func _play(trial_seed: int, difficulty: String) -> Dictionary:
 	# Every actor, every physical tick, independent of control handoff.
 	var open_actor_samples := 0
 	var max_open_actor_step := 0.0
+	var max_open_actor_event: Dictionary = {}
 	var unexpected_actor_steps := 0
 	var unexpected_actor_examples: Array[Dictionary] = []
 	var movement_frames := 0
@@ -482,22 +483,28 @@ func _play(trial_seed: int, difficulty: String) -> Dictionary:
 					var prior: Vector2 = before_actor_positions[key]
 					var travel: float = prior.distance_to(athlete.global_position)
 					open_actor_samples += 1
-					max_open_actor_step = maxf(max_open_actor_step, travel)
-					# 24 pitch units in one 60Hz tick is far above ordinary
-					# sprint travel. Report, rather than reject, until real
-					# match baseline confirms no legitimate exceptional step.
-					if travel > 24.0:
-						unexpected_actor_steps += 1
-						if unexpected_actor_examples.size() < 12:
-							unexpected_actor_examples.append({
-								"tick": tick, "club": athlete.team_id,
-								"slot": athlete.squad_index,
-								"distance": snappedf(travel, 0.1),
-								"before": [snappedf(prior.x, 0.1), snappedf(prior.y, 0.1)],
-								"after": [snappedf(athlete.global_position.x, 0.1), snappedf(athlete.global_position.y, 0.1)],
-								"controlled_before": athlete == before_control,
-								"controlled_after": athlete == game.controlled,
-							})
+					var new_max := travel > max_open_actor_step
+					if new_max or travel > 24.0:
+						var event := {
+							"tick": tick, "club": athlete.team_id,
+							"slot": athlete.squad_index,
+							"distance": snappedf(travel, 0.1),
+							"before": [snappedf(prior.x, 0.1), snappedf(prior.y, 0.1)],
+							"after": [snappedf(athlete.global_position.x, 0.1), snappedf(athlete.global_position.y, 0.1)],
+							"controlled_before": athlete == before_control,
+							"controlled_after": athlete == game.controlled,
+							"contact_stun": snappedf(athlete.contact_stun_seconds, 0.001),
+							"down": snappedf(athlete.xi_collision_down_seconds, 0.001),
+						}
+						# Always retain the largest event, even if 12 ordinary
+						# contact pushes happened earlier in this match.
+						if new_max:
+							max_open_actor_step = travel
+							max_open_actor_event = event
+						if travel > 24.0:
+							unexpected_actor_steps += 1
+							if unexpected_actor_examples.size() < 12:
+								unexpected_actor_examples.append(event)
 		if not playing or not open_now or game.ball.carrier != carrier or carrier == null:
 			offball_previous.clear()
 			offball_sample_owner = null
@@ -724,7 +731,13 @@ func _play(trial_seed: int, difficulty: String) -> Dictionary:
 		"seed": trial_seed, "difficulty": difficulty, "sample_hz": 60,
 		"samples": open_actor_samples, "max_step": snappedf(max_open_actor_step, 0.1),
 		"steps_over_24": unexpected_actor_steps, "examples": unexpected_actor_examples,
+		"max_event": max_open_actor_event,
 	}))
+	# #338 fixed a 284.6-unit contact snap. Exact same seeds now measured
+	# 30.0/30.1 units, including the 24-unit legal contact push. Leave ample
+	# headroom for ordinary collision separation; never clamp real movement.
+	assert(max_open_actor_step <= 80.0,
+		"Unexpected open-play XI physical displacement: " + JSON.stringify(max_open_actor_event))
 	var record: Dictionary = {
 		"seed": trial_seed,
 		"difficulty": difficulty,
