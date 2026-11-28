@@ -466,6 +466,10 @@ func move_ai(delta: float, target: Vector2, intensity: float = 1.0, settle_at_ta
 		_plant_xi_pass_feet()
 		return
 	if positional:
+		# Shape/support targets may lie beyond the playable inset. Steer to
+		# a reachable point instead of running forever against the clamp.
+		# ai_target above deliberately retains the original tactical intent.
+		target = ChessFootballMath.clamp_to_pitch(target, match_pitch)
 		# Keep the raw AI target observable for diagnostics. Filter only
 		# the nearby steering destination, before calculating velocity.
 		if (
@@ -520,7 +524,16 @@ func move_ai(delta: float, target: Vector2, intensity: float = 1.0, settle_at_ta
 	if velocity.length() < 1.0:
 		velocity = Vector2.ZERO
 	move_and_slide()
-	global_position = ChessFootballMath.clamp_to_pitch(global_position, match_pitch)
+	var unclamped := global_position
+	global_position = ChessFootballMath.clamp_to_pitch(unclamped, match_pitch)
+	if positional:
+		# Remove only the outward component rejected by the existing pitch
+		# constraint. Tangential movement, inward recovery and human/chase
+		# control are unchanged. The visible gait now reads real motion.
+		if (unclamped.x - global_position.x) * velocity.x > 0.0:
+			velocity.x = 0.0
+		if (unclamped.y - global_position.y) * velocity.y > 0.0:
+			velocity.y = 0.0
 	_sync_facing()
 	_sync_locomotion(actual_sprint)
 
