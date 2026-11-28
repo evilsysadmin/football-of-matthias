@@ -273,6 +273,7 @@ func _initialize() -> void:
 	print("FOOTBALL_DENSE_LIVE_PASS_CONTACT_OK clubs=2 immediate_release=true contact_frame=7 recovery=true")
 	await _dense_diagonal_live(game, stage)
 	await _check_dense_positional_arrival(game, stage)
+	await _check_dense_positional_boundary(game, stage)
 	_check_authored_fall_playback(game, stage)
 	print("FOOTBALL_DENSE_DIAGONAL_NATIVE_OK clubs=2 frames=24 phase=true precedence=true")
 	print("FOOTBALL_DENSE_KICKS_NATIVE_OK teams=2 frames=16 atomic=true")
@@ -557,3 +558,47 @@ func _check_authored_fall_playback(game: Node2D, stage: ChessFootball3DPresenter
 		driver.sprite_frames = original
 		stage.sync_presentation(0.0, "broadcast")
 	print("FOOTBALL_XI_AUTHORED_FALL_PLAYBACK_OK clubs=2 cameras=2 physics_unchanged=true fixture_only=true")
+
+
+# Exercise the actual character/visible gait with unreachable support
+# targets beyond both sidelines. This fixture does not alter the ball AI.
+func _check_dense_positional_boundary(game: Node2D, stage: ChessFootball3DPresenter) -> void:
+	const DT := 1.0 / 60.0
+	var pitch: Rect2 = game.match_pitch
+	var centre := pitch.get_center()
+	stage._dense_live_outfield_installed = true
+	for club in range(2):
+		var runner: Footballer = game.teams[club][6]
+		var driver: AnimatedSprite3D = stage.player_sprites[runner.get_instance_id()]
+		game.ball.release(Vector2.ZERO, 0.0)
+		game._select_player(game.teams[1 - club][1])
+		runner.action_lock_seconds = 0.0
+		runner.contact_stun_seconds = 0.0
+		runner.tackle_recovery_seconds = 0.0
+		runner.xi_collision_down_seconds = 0.0
+		for side in [-1.0, 1.0]:
+			var edge := Vector2(centre.x, pitch.position.y + 20.0 if side < 0.0 else pitch.end.y - 20.0)
+			runner.global_position = edge
+			runner.velocity = Vector2(0.0, side * 90.0)
+			runner._xi_positional_target_valid = false
+			runner.xi_positional_settled = false
+			var unreachable := edge + Vector2(0.0, side * 160.0)
+			for tick in range(24):
+				await physics_frame
+				runner.move_ai(DT, unreachable, 0.83, true)
+				stage.sync_presentation(DT, "broadcast")
+				assert(runner.global_position.distance_to(edge) < 0.1)
+				assert(runner.ai_target == unreachable)
+			assert(runner.velocity.length() < 1.0 and runner.xi_positional_settled)
+			assert(String(driver.animation).begins_with("idle"))
+			var tangent := unreachable + Vector2(240.0, 0.0)
+			for tick in range(24):
+				await physics_frame
+				runner.move_ai(DT, tangent, 0.83, true)
+			assert(runner.global_position.x > edge.x + 20.0)
+			assert(absf(runner.global_position.y - edge.y) < 0.1)
+			assert(absf(runner.velocity.y) < 0.1)
+		runner.global_position = Vector2(-9999, -9999)
+		runner.velocity = Vector2.ZERO
+	stage._dense_live_outfield_installed = false
+	print("FOOTBALL_DENSE_POSITIONAL_BOUNDARY_OK clubs=2 lines=2 tangential=true raw_target=true idle=true")
