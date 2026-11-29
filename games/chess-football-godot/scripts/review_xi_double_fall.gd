@@ -39,6 +39,21 @@ func _initialize() -> void:
 			actions[action] = ChessFootballDenseV1R2.frames_from_image(image, 16)
 			assert(actions[action].size() == 16)
 		kicks[club] = actions
+	# Save source pixels from the EXACT admitted live bank, not the old
+	# V3 or V5 reference art. Row 0: eight side gait samples (including
+	# the current idle); rows 1-2: all fall poses; row 3: pass/shoot.
+	for club in range(2):
+		var board := Image.create(1024, 576, false, Image.FORMAT_RGBA8)
+		board.fill(Color("#243a30"))
+		for i in range(8):
+			_board_cell(board, rows[club]["side"][i * 3], i, 0)
+		for i in range(16):
+			_board_cell(board, falls[club][i], i % 8, 1 + int(i / 8))
+		for i in range(4):
+			_board_cell(board, kicks[club][&"pass"][i * 4], i, 3)
+			_board_cell(board, kicks[club][&"shoot"][i * 4], i + 4, 3)
+		assert(board.save_png(args[3].path_join("kit-reference-%d.png" % club)) == OK)
+		print("FOOTBALL_FALL_KIT_SOURCE club=", club, " side_sha=", Pack.sheet_meta(club, "side")["sha256"])
 	assert(Bank.install_all(game.teams, stage.player_sprites, stage.outfield_visual_phases, stage.outfield_visual_names, rows, false, kicks, falls))
 	stage._dense_live_outfield_installed = true
 	stage.body_scale_cache.clear()
@@ -60,6 +75,14 @@ func _initialize() -> void:
 	carrier.global_position = centre - Vector2(20, 0)
 	defender.global_position = centre + Vector2(20, 0)
 	game._select_player(carrier)
+	game.ball.release(Vector2.ZERO, 0.0)
+	game.ball.global_position = centre
+	carrier.velocity = Vector2(230, 0)
+	defender.velocity = Vector2(-170, 0)
+	# Before the collision, use the same two actors, world positions and
+	# real bank that will be used for the fallen and recovered captures.
+	for mode in ["broadcast", "tactical"]:
+		await _capture_running_pair(game, stage, carrier, defender, rows, mode, args[3], "before")
 	game.ball.attach_to(carrier)
 	carrier.dribble_mode = "cut"
 	carrier.dribble_duration_seconds = 0.34
@@ -91,5 +114,42 @@ func _initialize() -> void:
 			await RenderingServer.frame_post_draw
 			var capture := game.get_viewport().get_texture().get_image()
 			assert(capture.save_png(args[3].path_join("fall-%s-%02d.png" % [mode, i])) == OK)
+	# Exit through Footballer's actual status clock, not an invented
+	# recovered visual state. Both actors must be able to run again.
+	for athlete: Footballer in [carrier, defender]:
+		athlete._process(1.0)
+		assert(athlete.xi_collision_down_seconds <= 0.0)
+		assert(athlete.contact_stun_seconds <= 0.0)
+	carrier.velocity = Vector2(230, 0)
+	defender.velocity = Vector2(-170, 0)
+	for mode in ["broadcast", "tactical"]:
+		await _capture_running_pair(game, stage, carrier, defender, rows, mode, args[3], "after")
+		assert(carrier.global_position == initial_positions[0] and defender.global_position == initial_positions[1])
+	print("FOOTBALL_FALL_KIT_CONTINUITY_OK references=2 endpoints=4 actual_recovery=true")
 	print("FOOTBALL_XI_DOUBLE_FALL_REVIEW_OK clubs=2 frames=32 cameras=2 real_contact=true")
 	quit(0)
+
+
+func _board_cell(board: Image, texture: Texture2D, column: int, row: int) -> void:
+	var source := texture.get_image()
+	source.convert(Image.FORMAT_RGBA8)
+	assert(source.get_size() == Vector2i(128, 144))
+	board.blend_rect(source, Rect2i(0, 0, 128, 144), Vector2i(column * 128, row * 144))
+
+
+func _capture_running_pair(game: Node, stage: ChessFootball3DPresenter,
+	carrier: Footballer, defender: Footballer, rows: Dictionary, mode: String,
+	output: String, endpoint: String) -> void:
+	stage._sync_camera(10.0, mode)
+	stage.sync_presentation(0.0, mode)
+	for club in range(2):
+		var athlete: Footballer = [carrier, defender][club]
+		var id: int = athlete.get_instance_id()
+		var driver: AnimatedSprite3D = stage.player_sprites[id]
+		var material: StandardMaterial3D = stage.xi_raster_meshes[id].material_override
+		assert(driver.animation == &"run")
+		assert(material.albedo_texture == rows[club]["side"][driver.frame])
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var capture := game.get_viewport().get_texture().get_image()
+	assert(capture.save_png(output.path_join("endpoint-%s-%s.png" % [endpoint, mode])) == OK)
