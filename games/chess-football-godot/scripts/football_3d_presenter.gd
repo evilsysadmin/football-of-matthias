@@ -3086,7 +3086,8 @@ func sync_presentation(delta: float, mode: String) -> void:
 				# authoritative release tick clears kickoff_active before
 				# playing the kick. Never show a stale action on the taker.
 				if match_node.kickoff_active and match_node.ball.carrier == player and player.role != "keeper":
-					wanted_animation = &"idle"
+					var waiting_idle := ChessFootballRunDirection.animation_for(&"idle", run_view)
+					wanted_animation = waiting_idle if sprite.sprite_frames.has_animation(waiting_idle) else &"idle"
 				var save_before_catch := xi_keeper_dive_before_catch(
 					match_node.match_team_size, player == holding_keeper,
 					_keeper_catch_r2_loaded.has(int(player.team_id)),
