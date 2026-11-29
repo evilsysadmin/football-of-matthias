@@ -3082,6 +3082,11 @@ func sync_presentation(delta: float, mode: String) -> void:
 						and not sprite.sprite_frames.get_animation_loop(&"fall_recover")
 					):
 						wanted_animation = &"fall_recover"
+				# Kickoff is a dead-ball wait, not a pass wind-up. The
+				# authoritative release tick clears kickoff_active before
+				# playing the kick. Never show a stale action on the taker.
+				if match_node.kickoff_active and match_node.ball.carrier == player and player.role != "keeper":
+					wanted_animation = &"idle"
 				var save_before_catch := xi_keeper_dive_before_catch(
 					match_node.match_team_size, player == holding_keeper,
 					_keeper_catch_r2_loaded.has(int(player.team_id)),
