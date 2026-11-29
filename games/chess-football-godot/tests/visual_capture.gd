@@ -921,6 +921,10 @@ func _initialize() -> void:
 	xi_match.goal_restart_active = false
 	xi_match.set_piece_active = false
 	xi_match._toggle_performance_overlay()
+	# Deterministic synthetic intervals for layout review, not live metrics.
+	xi_match._sample_performance_frame(1000000)
+	xi_match._sample_performance_frame(1016000)
+	xi_match._sample_performance_frame(1066000)
 	# Deliberate fixture displacement for layout review, NOT live metrics.
 	var probe: Footballer = xi_match.teams[1][6]
 	probe.global_position += Vector2(95.0, 0.0)
@@ -928,6 +932,8 @@ func _initialize() -> void:
 	xi_match._update_performance_overlay(0.0)
 	assert(xi_match.performance_label.text.contains("95.0"))
 	assert(xi_match.performance_label.text.contains("Saltos >80: 1"))
+	assert(xi_match.performance_label.text.contains("Intervalo máx. 50.0 ms"))
+	assert(xi_match.performance_label.text.contains(">33,3 ms: 1/2"))
 	assert(xi_match.performance_label.text.contains("RIV %d" % probe.shirt_number))
 	xi_match.presentation_3d.sync_presentation(0.0, "broadcast")
 	await process_frame
