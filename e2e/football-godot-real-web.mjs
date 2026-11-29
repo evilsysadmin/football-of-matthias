@@ -497,6 +497,8 @@ async function assertBundledDenseR2(page) {
     ['real_enroque_shoot_16_v1.webp', '2a61e6dd266c1c25499c9e26d4ac6581acd9f614901cc24589b24ff1213925a6'],
     ['fc_matthias_run_front_diagonal_24_v1.webp', 'c900c992044056b7e36d42c8e42c8e7aea00d4fa9e01cab2f96a79d12992a01d'],
     ['real_enroque_run_front_diagonal_24_v1.webp', 'e95bed24beeeadf4f2abd53ec090411dd0798d29be045db6bb502cde2689c0dd'],
+    ['fc_matthias_fall_recover_16_v2.webp', '58010a2cf3cad427eb9ecec7c61a3d957ee4dd6ca32b98912e19eced98a30659'],
+    ['real_enroque_fall_recover_16_v2.webp', 'b43707f901a37640905d83d12bc74d393591ab7ff33d0817b3028cd220eb7418'],
   ]);
   for (const [name, sha] of expected) {
     const url = base + '/' + name;
@@ -721,8 +723,12 @@ try {
     predicate: line => line.text().includes('FOOTBALL_XI_DENSE_LIVE_INSTALLED clubs=2 outfield=20 directions=5 kicks=4 source=pck'),
     timeout: 90000
   });
+  const fallReceipt = page.waitForEvent('console', {
+    predicate: line => line.text().includes('FOOTBALL_DENSE_FALL_BUNDLED_VERIFIED clubs=2 frames=32'),
+    timeout: 90000
+  });
   await page.goto(url + '#football-ci-eleven=1', {waitUntil: 'domcontentloaded', timeout: 30000});
-  await liveDenseReceipt;
+  await Promise.all([liveDenseReceipt, fallReceipt]);
   await page.waitForFunction(() => window.__chessFootballWebReady === true, null, {timeout: 60000});
   const held = await page.evaluate(() => ({hero: window.__chessFootballHeroV5Receipts.length, oldActions: window.__chessFootballActionPoseReceipts.length}));
   if (held.hero || held.oldActions || failures.length) {
