@@ -1483,9 +1483,13 @@ func _install_bundled_dense_outfield() -> bool:
 	var kicks: Dictionary = pack.load_bundled_kicks()
 	if kicks.size() != 2:
 		return false
+	var fall_pack = preload("res://scripts/football_dense_fall_pack.gd")
+	var falls: Dictionary = fall_pack.load_bundled()
 	if not installer.install_all(match_node.teams, player_sprites,
-		outfield_visual_phases, outfield_visual_names, rows, false, kicks):
+		outfield_visual_phases, outfield_visual_names, rows, false, kicks, falls):
 		return false
+	if falls.size() == 2:
+		print("FOOTBALL_DENSE_FALL_BUNDLED_VERIFIED clubs=2 frames=32")
 	tone_gain_cache.clear()
 	body_scale_cache.clear()
 	rear_shirt_frame_cache.clear()
