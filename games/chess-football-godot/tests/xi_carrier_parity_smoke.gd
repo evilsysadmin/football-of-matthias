@@ -386,7 +386,15 @@ func _check_rear_cache_eviction(stage: ChessFootball3DPresenter, game: Node) -> 
 	assert(source != null)
 	stage.rear_shirt_frame_cache.clear()
 	var limit := stage.REAR_SHIRT_FRAME_CACHE_LIMIT
-	for i in range(limit):
+	# Every distinct shirt can cycle through both 24-frame Dense rear rows.
+	# A second pass must hit the existing textures instead of repainting them.
+	var active_rear_poses := 22 * 24 * 2
+	for i in range(active_rear_poses):
+		stage._cache_rear_shirt_frame("fixture:%d" % i, source)
+	assert(stage.rear_shirt_frame_cache.size() == active_rear_poses)
+	for i in range(active_rear_poses):
+		assert(stage.rear_shirt_frame_cache.has("fixture:%d" % i))
+	for i in range(active_rear_poses, limit):
 		stage._cache_rear_shirt_frame("fixture:%d" % i, source)
 	assert(stage.rear_shirt_frame_cache.size() == limit)
 	stage._cache_rear_shirt_frame("fixture:1", source)
