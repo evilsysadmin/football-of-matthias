@@ -1,11 +1,11 @@
 extends RefCounted
 
-# Exact candidate bytes for offline review only. Not an approved release.
-# No bundled loader, browser downloads or public activation in this PR.
+# V2 kit-corrected candidate pins. Both exact sheets must be admitted
+# by release CI; the public runtime only reads the packaged bytes.
 const ROOT := ChessFootballDenseV1R2.TRUSTED_ROOT
-const FILES := ["fc_matthias_fall_recover_16_v1.webp", "real_enroque_fall_recover_16_v1.webp"]
-const SHA := ["97953fc4b4b239d8c521505fa35dcf32a56e23bbc8f7f99334933992046e5080", "568b393a149462e039eeb1e9343f219363cf24b1cd67c6c54f2bc991ee9174c1"]
-const BYTES := [115568, 115920]
+const FILES := ["fc_matthias_fall_recover_16_v2.webp", "real_enroque_fall_recover_16_v2.webp"]
+const SHA := ["58010a2cf3cad427eb9ecec7c61a3d957ee4dd6ca32b98912e19eced98a30659", "b43707f901a37640905d83d12bc74d393591ab7ff33d0817b3028cd220eb7418"]
+const BYTES := [110914, 110240]
 const CELL := Vector2i(128, 144)
 const COUNT := 16
 
@@ -50,3 +50,9 @@ static func load_pack(reader: Callable) -> Dictionary:
 		result[club] = frames
 	return result
 
+
+static func load_bundled() -> Dictionary:
+	return load_pack(func(filename: String) -> PackedByteArray:
+		var path := ChessFootballR2AtlasLoader.BUNDLED_ATLAS_DIR + filename + ".bin"
+		return FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else PackedByteArray()
+	)
