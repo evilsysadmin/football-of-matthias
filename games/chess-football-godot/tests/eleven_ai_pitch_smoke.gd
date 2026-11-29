@@ -1587,11 +1587,11 @@ func _initialize() -> void:
 		"Local shape support is NOT another instant presser or automatic tackle")
 	game.ai_next_decision[int(compact_owner.get_instance_id())] = game.match_seconds + 100.0
 	game._update_ai(0.0)
-	assert(compact_screen.ai_target.distance_to(compact_target) < 0.1,
+	assert(compact_screen.ai_target.distance_to(
+		game._ai_spaced_target(compact_screen, compact_target)) < 0.1,
 		"Real XI human-side AI must use its bounded midfield compactness target")
-	# Match movement is untouched: normal AI acceleration, stamina and
-	# existing tackle reach apply. A ball held on the far opponent half
-	# must NOT pull this midfielder out of their ordinary 4-3-3 lane.
+	# A far-half carrier still moves the whole block before entering the
+	# midfielder's local lane. Normal AI acceleration and tackle reach apply.
 	compact_owner.global_position = compact_centre + Vector2(490.0, 0.0)
 	var safe_target: Vector2 = game._ai_xi_human_compact_target(
 		compact_screen, compact_owner
@@ -1601,8 +1601,10 @@ func _initialize() -> void:
 			compact_owner.global_position, game.AI_DEFENSIVE_SHIFT_RATIO
 		), XI
 	)
-	assert(safe_target.is_equal_approx(safe_legacy),
-		"Do not swarm a harmless CPU possession in the opposite half")
+	assert(safe_target.distance_to(safe_legacy) > 60.0,
+		"XI midfield must track a far-half possession before it gets close")
+	assert(safe_target.distance_to(compact_owner.global_position) > 300.0,
+		"The supporting midfielder must preserve a formation gap")
 	# Likewise the legacy 5v5 behavior must be exactly the original shift.
 	compact_owner.global_position = compact_centre + Vector2(-180.0, 0.0)
 	game.match_team_size = 5
@@ -1631,7 +1633,7 @@ func _initialize() -> void:
 		previous_compact_target = smooth_target
 	assert(max_compact_target_step < 14.0,
 		"XI compactness must be smooth crossing midfield, not a tactical snap")
-	print("FOOTBALL_XI_LOCAL_COMPACT_OK real_ai=1 first_two=unchanged threat=closer far_half=hold 5v5=unchanged max_target_step=%.2f" % max_compact_target_step)
+	print("FOOTBALL_XI_LOCAL_COMPACT_OK real_ai=1 first_two=unchanged threat=closer far_half=active 5v5=unchanged max_target_step=%.2f" % max_compact_target_step)
 
 	print("FOOTBALL_XI_INTERCEPT_CONTINUITY_OK approach_60hz=45 aim_jump_lt_4=1 tackle_body=1 startup_fade=1 far_lead=1 5v5=off")
 	print("FOOTBALL_XI_HUMAN_INTERCEPT_OK observed=1 diagonal=1 bounded=1 cut_reactive=1 close_tackle=body loose=off 5v5=off")
@@ -1672,6 +1674,26 @@ func _mirrored_compact_shape(packed: PackedScene) -> void:
 	var away_owner: Footballer = game.teams[1][10]
 	home_screen.home_position = centre + Vector2(-580.0, 160.0)
 	away_screen.home_position = centre + Vector2(580.0, 160.0)
+	# Mirror tactical ability too; the canonical club ratings differ.
+	away_screen.scouting_vision = home_screen.scouting_vision
+	away_owner.global_position = centre + Vector2(490.0, -180.0)
+	game.ball.attach_to(away_owner)
+	for role_index: int in range(1, 11):
+		var teammate: Footballer = game.teams[0][role_index]
+		var block_target: Vector2 = game._ai_xi_human_compact_target(teammate, away_owner)
+		assert(block_target.distance_to(teammate.home_position) > 24.0,
+			"Every XI outfield line must react before the carrier enters its lane")
+		assert(block_target.distance_to(away_owner.global_position) > 95.0,
+			"Formation support must not become an extra ball chaser")
+	var original_vision: int = home_screen.scouting_vision
+	home_screen.scouting_vision = 50
+	var low_vision_target: Vector2 = game._ai_xi_human_compact_target(home_screen, away_owner)
+	home_screen.scouting_vision = 95
+	var high_vision_target: Vector2 = game._ai_xi_human_compact_target(home_screen, away_owner)
+	assert(high_vision_target.distance_to(away_owner.global_position) <
+		low_vision_target.distance_to(away_owner.global_position) - 30.0,
+		"Vision must change off-ball anticipation without boosting speed")
+	home_screen.scouting_vision = original_vision
 	for dx: float in [-180.0, -100.0, 0.0, 130.0, 260.0, 490.0]:
 		away_owner.global_position = centre + Vector2(dx, 0.0)
 		home_owner.global_position = centre + Vector2(-dx, 0.0)
@@ -1688,7 +1710,7 @@ func _mirrored_compact_shape(packed: PackedScene) -> void:
 			assert(away_target.distance_to(home_owner.global_position) <
 				legacy.distance_to(home_owner.global_position) - 45.0)
 		elif dx >= 260.0:
-			assert(away_target.is_equal_approx(legacy))
+			assert(away_target.distance_to(legacy) > 40.0)
 	# The live away midfield screen must use the same mirrored target.
 	home_owner.global_position = centre + Vector2(180.0, 0.0)
 	game._select_player(home_owner)
@@ -1710,13 +1732,14 @@ func _mirrored_compact_shape(packed: PackedScene) -> void:
 	assert(game._ai_secondary_presser(1, first) == second)
 	var expected: Vector2 = game._ai_xi_human_compact_target(away_screen, home_owner)
 	game._update_ai(0.0)
-	assert(away_screen.ai_target.distance_to(expected) < 0.1)
+	assert(away_screen.ai_target.distance_to(
+		game._ai_spaced_target(away_screen, expected)) < 0.1)
 	assert(game.controlled == home_owner)
 	game.match_team_size = 5
 	assert(game._ai_xi_human_compact_target(away_screen, home_owner).is_equal_approx(
 		away_screen.home_position.lerp(home_owner.global_position, game.AI_DEFENSIVE_SHIFT_RATIO)
 	))
-	print("FOOTBALL_XI_SHARED_COMPACT_OK mirrored=true live_ai=true far_half_hold=true legacy=true")
+	print("FOOTBALL_XI_SHARED_COMPACT_OK mirrored=true live_ai=true far_half_active=true legacy=true")
 	game.queue_free()
 
 
