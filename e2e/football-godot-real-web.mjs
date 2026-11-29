@@ -497,8 +497,8 @@ async function assertBundledDenseR2(page) {
     ['real_enroque_shoot_16_v1.webp', '2a61e6dd266c1c25499c9e26d4ac6581acd9f614901cc24589b24ff1213925a6'],
     ['fc_matthias_run_front_diagonal_24_v1.webp', 'c900c992044056b7e36d42c8e42c8e7aea00d4fa9e01cab2f96a79d12992a01d'],
     ['real_enroque_run_front_diagonal_24_v1.webp', 'e95bed24beeeadf4f2abd53ec090411dd0798d29be045db6bb502cde2689c0dd'],
-    ['fc_matthias_fall_recover_16_v3.webp', '7e99fa23413ca11e4513b6c932072487e44e0e8b2e8053dc1e0e4e3372d9f279'],
-    ['real_enroque_fall_recover_16_v3.webp', '665032ceed0c4fb2be028ddcf30144dad94311287c425d2633de92f268485c39'],
+    ['fc_matthias_fall_recover_16_v3.webp', 'e41c41fe2a82640a30671aa1c220ba530173d91dcc1acaae57fe9c9b88d8d0de'],
+    ['real_enroque_fall_recover_16_v3.webp', '1b4b21fb1b6d7399ecdf4c694baee9c4a4c504e77e3e9d13e86a98766082924b'],
   ]);
   for (const [name, sha] of expected) {
     const url = base + '/' + name;
