@@ -4,8 +4,8 @@ extends RefCounted
 # by release CI; the public runtime only reads the packaged bytes.
 const ROOT := ChessFootballDenseV1R2.TRUSTED_ROOT
 const FILES := ["fc_matthias_fall_recover_16_v3.webp", "real_enroque_fall_recover_16_v3.webp"]
-const SHA := ["7e99fa23413ca11e4513b6c932072487e44e0e8b2e8053dc1e0e4e3372d9f279", "665032ceed0c4fb2be028ddcf30144dad94311287c425d2633de92f268485c39"]
-const BYTES := [125548, 130944]
+const SHA := ["e41c41fe2a82640a30671aa1c220ba530173d91dcc1acaae57fe9c9b88d8d0de", "1b4b21fb1b6d7399ecdf4c694baee9c4a4c504e77e3e9d13e86a98766082924b"]
+const BYTES := [118102, 126316]
 const CELL := Vector2i(128, 144)
 const COUNT := 16
 
