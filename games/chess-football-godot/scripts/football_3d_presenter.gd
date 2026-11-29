@@ -175,7 +175,11 @@ var tone_gain_cache: Dictionary = {}
 # and physical roster number. Original local and signed R2 atlases remain
 # immutable. No extra per-player Label3D draw calls or text over faces.
 var rear_shirt_frame_cache: Dictionary = {}
-const REAR_SHIRT_FRAME_CACHE_LIMIT := 640
+# The complete Dense rear and rear-diagonal run rows can be visible across
+# 22 distinct shirts (22 * 24 * 2 = 1056 textures). Keep both rows resident
+# with a small allowance for idle/turn poses; a 640-entry FIFO continuously
+# regenerated GPU textures during ordinary direction changes.
+const REAR_SHIRT_FRAME_CACHE_LIMIT := 1152
 const SHIRT_DIGITS := {
 	"0": "111101101101111",
 	"1": "010110010010111",
