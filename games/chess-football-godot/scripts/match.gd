@@ -291,11 +291,11 @@ const AI_PRESS_ROLE_CLOSE_SWITCH_MARGIN := 14.0
 const AI_XI_DEFENSIVE_ROLE_HOLD_MARGIN := 55.0
 const AI_XI_DEFENSIVE_ROLE_MAX_DISTANCE := 360.0
 const AI_DEFENSIVE_SHIFT_RATIO := 0.16
-# Only human-side XI non-pressers compact LOCALLY as the rival enters the
-# dangerous half. Do not drag the entire 4-3-3 into a harmless far-side
-# possession: two genuine pressers already chase while everyone else
-# protects their lanes. Movement still goes through normal move_ai().
-const AI_XI_HUMAN_COMPACT_MAX_SHIFT_RATIO := 0.33
+# XI outfielders follow possession as a block, even before the carrier
+# reaches their home lane. The two pressers still own the direct challenge.
+const AI_XI_BLOCK_LOCAL_SHIFT_BONUS := 0.08
+const AI_XI_BLOCK_VISION_SHIFT_PER_POINT := 0.0015
+const AI_XI_BLOCK_LATERAL_SHIFT_RATIO := 0.22
 const AI_XI_HUMAN_COMPACT_NEAR_HOME_DISTANCE := 330.0
 const AI_XI_HUMAN_COMPACT_FAR_HOME_DISTANCE := 920.0
 const AI_XI_HUMAN_COMPACT_FULL_THREAT_X := -100.0
@@ -2548,11 +2548,10 @@ func _ai_xi_diagonal_cover_lead(player: Footballer, threat_position: Vector2) ->
 # Human-side backup defender closes to a real reachable goal-side position.
 # Unlike the CPU's strategic cover, do not drift back toward a distant home
 # lane or get pushed away by teammate separation at the final challenge.
-# Outfielders who are neither the first nor second presser help seal nearby
-# midfield lanes when the opponent attacks their half. A smooth danger/proximity
-# blend prevents a formation snap on crossing midfield. The maximum extra
-# shift is only 17% of the existing home-to-carrier vector: this is NOT a
-# third chasing presser, a speed boost, or an automatic tackling permission.
+# Every XI outfielder tracks the play from their own formation slot. Role
+# determines how far the line shifts; vision changes when/how far a player
+# reads that shift, while normal movement and stamina determine arrival.
+# Local danger adds cover without assigning another direct presser.
 func _ai_xi_human_compact_target(player: Footballer, owner: Footballer) -> Vector2:
 	var ratio: float = AI_DEFENSIVE_SHIFT_RATIO
 	if (
@@ -2562,6 +2561,19 @@ func _ai_xi_human_compact_target(player: Footballer, owner: Footballer) -> Vecto
 	):
 		# Reflect the same danger coordinate in the defending team's
 		# direction. Existing home-team geometry remains unchanged.
+		match player.role:
+			"defender":
+				ratio = 0.34
+			"midfielder":
+				ratio = 0.40
+			"wing":
+				ratio = 0.42
+			"forward":
+				ratio = 0.46
+		ratio += clampf(
+			(float(player.scouting_vision) - 75.0) * AI_XI_BLOCK_VISION_SHIFT_PER_POINT,
+			-0.06, 0.04
+		)
 		var centre_x: float = match_pitch.get_center().x
 		var defending_forward: float = 1.0 if player.team_id == 0 else -1.0
 		var relative_threat_x: float = (owner.global_position.x - centre_x) * defending_forward
@@ -2576,10 +2588,13 @@ func _ai_xi_human_compact_target(player: Footballer, owner: Footballer) -> Vecto
 			AI_XI_HUMAN_COMPACT_FAR_HOME_DISTANCE,
 			home_distance
 		)
-		ratio = lerpf(
-			AI_DEFENSIVE_SHIFT_RATIO, AI_XI_HUMAN_COMPACT_MAX_SHIFT_RATIO,
-			threat_weight * proximity_weight
+		ratio += AI_XI_BLOCK_LOCAL_SHIFT_BONUS * threat_weight * proximity_weight
+		var target := Vector2(
+			lerpf(player.home_position.x, owner.global_position.x, ratio),
+			lerpf(player.home_position.y, owner.global_position.y,
+				AI_XI_BLOCK_LATERAL_SHIFT_RATIO + (ratio - 0.34) * 0.12)
 		)
+		return ChessFootballMath.clamp_to_pitch(target, match_pitch)
 	return ChessFootballMath.clamp_to_pitch(
 		player.home_position.lerp(owner.global_position, ratio), match_pitch
 	)
