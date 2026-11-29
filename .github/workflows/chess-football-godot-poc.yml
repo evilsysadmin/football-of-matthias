@@ -2146,13 +2146,14 @@ jobs:
           python3 scripts/verify_football_v5_r2.py
           python3 scripts/check_football_dense_v1_r2.py
           python3 scripts/verify_football_dense_direction_r2.py "$RUNNER_TEMP/football-bundled-directions" --canonical-names
+          python3 scripts/verify_football_fall_r2.py "$RUNNER_TEMP/football-bundled-falls"
           dest=games/chess-football-godot/assets/players/runtime_atlases
           mkdir -p "$dest"
-          for source in "$FOOTBALL_V5_ASSET_DIR"/*.webp "$RUNNER_TEMP/football-dense-v1"/*.webp "$RUNNER_TEMP/football-bundled-directions"/*.webp; do
+          for source in "$FOOTBALL_V5_ASSET_DIR"/*.webp "$RUNNER_TEMP/football-dense-v1"/*.webp "$RUNNER_TEMP/football-bundled-directions"/*.webp "$RUNNER_TEMP/football-bundled-falls"/*.webp; do
             test -s "$source"
             cp "$source" "$dest/$(basename "$source").bin"
           done
-          test "$(find "$dest" -maxdepth 1 -type f -name '*.bin' | wc -l)" -eq 18
+          test "$(find "$dest" -maxdepth 1 -type f -name '*.bin' | wc -l)" -eq 20
       - name: Export actual Godot Web build before publish
         shell: bash
         run: |
@@ -2170,6 +2171,7 @@ jobs:
           from prepare_football_direction_review import find_pinned_webps, MAX_PCK
           from check_football_dense_v1_r2 import EXPECTED as dense
           from verify_football_dense_direction_r2 import EXPECTED as directions
+          from verify_football_fall_r2 import EXPECTED as falls
           path = Path("games/chess-football-godot/build/web/index.pck")
           if not 0 < path.stat().st_size <= MAX_PCK:
               raise ValueError("PCK size outside offline review bound")
@@ -2181,6 +2183,9 @@ jobs:
           for name in sorted(found):
               print("FOOTBALL_DENSE_PCK_VERIFIED", name, len(found[name]))
           print("FOOTBALL_DENSE_PCK_COMPLETE sheets=10 activation=false")
+          fall_pins = {digest: (name, (2048, 144)) for name, (digest, _) in falls.items()}
+          assert len(find_pinned_webps(path.read_bytes(), fall_pins)) == 2
+          print("FOOTBALL_DENSE_FALL_PCK_COMPLETE sheets=2")
           PY
       - uses: actions/setup-node@v4
         with:
