@@ -15,6 +15,7 @@ func _initialize() -> void:
 	var stage: ChessFootball3DPresenter = game.presentation_3d
 	assert(stage != null and stage.xi_raster_meshes.size() == 22)
 	_check_projection_blend(stage)
+	_check_rear_cache_eviction(stage, game)
 	var v3 := Image.create(1536, 720, false, Image.FORMAT_RGBA8)
 	v3.fill(Color.TRANSPARENT)
 	for row in range(5):
@@ -374,3 +375,28 @@ func _check_projection_blend(stage: ChessFootball3DPresenter) -> void:
 			assert(is_equal_approx(stage.xi_dense_vertical_body_scale(camera, ground, reference), exact))
 			assert(is_equal_approx(stage.xi_projected_body_scale(camera, ground, -1.0, 1.0), legacy))
 	print("FOOTBALL_XI_SHARED_PROJECTION_OK samples=", samples, " legacy=true vertical=true fallback=true")
+
+
+# Exercise the actual cache insertion path without allocating hundreds of
+# GPU textures merely to test the eviction policy.
+func _check_rear_cache_eviction(stage: ChessFootball3DPresenter, game: Node) -> void:
+	var player: Footballer = game.teams[0][1]
+	var driver: AnimatedSprite3D = stage.player_sprites[player.get_instance_id()]
+	var source := driver.sprite_frames.get_frame_texture(&"run_back", 0)
+	assert(source != null)
+	stage.rear_shirt_frame_cache.clear()
+	var limit := stage.REAR_SHIRT_FRAME_CACHE_LIMIT
+	for i in range(limit):
+		stage._cache_rear_shirt_frame("fixture:%d" % i, source)
+	assert(stage.rear_shirt_frame_cache.size() == limit)
+	stage._cache_rear_shirt_frame("fixture:1", source)
+	assert(stage.rear_shirt_frame_cache.size() == limit)
+	assert(stage.rear_shirt_frame_cache.has("fixture:0"))
+	stage._cache_rear_shirt_frame("new", source)
+	assert(stage.rear_shirt_frame_cache.size() == limit)
+	assert(not stage.rear_shirt_frame_cache.has("fixture:0"))
+	for i in range(1, limit):
+		assert(stage.rear_shirt_frame_cache.get("fixture:%d" % i) == source)
+	assert(stage.rear_shirt_frame_cache.get("new") == source)
+	stage.rear_shirt_frame_cache.clear()
+	print("FOOTBALL_XI_REAR_CACHE_EVICTION_OK limit=", limit, " retained=", limit - 1)
