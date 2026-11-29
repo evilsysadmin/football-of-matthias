@@ -2434,10 +2434,16 @@ func _xi_numbered_rear_frame(
 	if painted_pixels == 0:
 		return source
 	var result := ImageTexture.create_from_image(image)
-	if rear_shirt_frame_cache.size() >= REAR_SHIRT_FRAME_CACHE_LIMIT:
-		rear_shirt_frame_cache.clear()
-	rear_shirt_frame_cache[key] = result
+	_cache_rear_shirt_frame(key, result)
 	return result
+
+
+# Preserve the existing memory budget without invalidating all numbered
+# poses at once during live play. Godot Dictionary preserves insertion order.
+func _cache_rear_shirt_frame(key: String, texture: Texture2D) -> void:
+	if not rear_shirt_frame_cache.has(key) and rear_shirt_frame_cache.size() >= REAR_SHIRT_FRAME_CACHE_LIMIT:
+		rear_shirt_frame_cache.erase(rear_shirt_frame_cache.keys()[0])
+	rear_shirt_frame_cache[key] = texture
 
 
 func _xi_frame_texture(_player: Footballer, driver: AnimatedSprite3D) -> Texture2D:
