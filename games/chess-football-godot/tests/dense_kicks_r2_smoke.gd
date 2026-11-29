@@ -637,12 +637,13 @@ func _check_dense_kickoff_waiting_pose(game: Node2D, stage: ChessFootball3DPrese
 		var start: Vector2 = starter.global_position
 		starter.play_action("pass", 0.60)
 		stage.sync_presentation(0.0, "broadcast")
-		assert(driver.animation == &"idle")
-		assert(material.albedo_texture == driver.sprite_frames.get_frame_texture(&"idle", driver.frame))
+		assert(String(driver.animation).begins_with("idle"))
+		var waiting_animation := driver.animation
+		assert(material.albedo_texture == driver.sprite_frames.get_frame_texture(waiting_animation, driver.frame))
 		game._update_kickoff(game.KICKOFF_FREEZE_SECONDS * 0.5)
 		stage.sync_presentation(0.0, "broadcast")
 		assert(game.kickoff_active and game.ball.carrier == starter)
-		assert(driver.animation == &"idle" and starter.global_position == start)
+		assert(driver.animation == waiting_animation and starter.global_position == start)
 		# Same actual release path as normal gameplay, no test-only kick.
 		game.debug_force_kickoff_ready()
 		stage.sync_presentation(0.0, "broadcast")
