@@ -1,11 +1,11 @@
 extends RefCounted
 
-# V2 kit-corrected candidate pins. Both exact sheets must be admitted
+# V3 exact-live-kit candidate pins. Both exact sheets must be admitted
 # by release CI; the public runtime only reads the packaged bytes.
 const ROOT := ChessFootballDenseV1R2.TRUSTED_ROOT
-const FILES := ["fc_matthias_fall_recover_16_v2.webp", "real_enroque_fall_recover_16_v2.webp"]
-const SHA := ["58010a2cf3cad427eb9ecec7c61a3d957ee4dd6ca32b98912e19eced98a30659", "b43707f901a37640905d83d12bc74d393591ab7ff33d0817b3028cd220eb7418"]
-const BYTES := [110914, 110240]
+const FILES := ["fc_matthias_fall_recover_16_v3.webp", "real_enroque_fall_recover_16_v3.webp"]
+const SHA := ["7e99fa23413ca11e4513b6c932072487e44e0e8b2e8053dc1e0e4e3372d9f279", "665032ceed0c4fb2be028ddcf30144dad94311287c425d2633de92f268485c39"]
+const BYTES := [125548, 130944]
 const CELL := Vector2i(128, 144)
 const COUNT := 16
 
