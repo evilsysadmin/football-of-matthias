@@ -1035,6 +1035,9 @@ jobs:
           if grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|ERROR: Failed to load script' "$log"; then exit 1; fi
           grep -Fq 'FOOTBALL_XI_DOUBLE_FALL_REVIEW_OK clubs=2 frames=32 cameras=2 real_contact=true' "$log"
           test "$(find "$output" -name 'fall-*.png' | wc -l)" -eq 32
+          grep -Fq 'FOOTBALL_FALL_KIT_CONTINUITY_OK references=2 endpoints=4 actual_recovery=true' "$log"
+          test "$(find "$output" -name 'kit-reference-*.png' | wc -l)" -eq 2
+          test "$(find "$output" -name 'endpoint-*.png' | wc -l)" -eq 4
       - name: Upload SHA-verified V5 real match-camera art
         if: always()
         uses: actions/upload-artifact@v7
