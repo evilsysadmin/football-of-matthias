@@ -9,8 +9,8 @@ from check_football_dense_v1_r2 import BASE, ORIGIN
 from check_football_pass_shoot_r2 import webp_dimensions
 
 EXPECTED = {
-    "fc_matthias_fall_recover_16_v1.webp": ("97953fc4b4b239d8c521505fa35dcf32a56e23bbc8f7f99334933992046e5080", 115568),
-    "real_enroque_fall_recover_16_v1.webp": ("568b393a149462e039eeb1e9343f219363cf24b1cd67c6c54f2bc991ee9174c1", 115920),
+    "fc_matthias_fall_recover_16_v2.webp": ("58010a2cf3cad427eb9ecec7c61a3d957ee4dd6ca32b98912e19eced98a30659", 110914),
+    "real_enroque_fall_recover_16_v2.webp": ("b43707f901a37640905d83d12bc74d393591ab7ff33d0817b3028cd220eb7418", 110240),
 }
 
 
