@@ -1022,6 +1022,19 @@ jobs:
           for mode in broadcast tactical; do
             test "$(find "$output" -maxdepth 1 -name "dense-$mode-*.png" | wc -l)" -eq 24
           done
+      - name: Review real simultaneous XI fall using exact uploaded R2 poses
+        shell: bash
+        run: |
+          set -euo pipefail
+          falls="$RUNNER_TEMP/football-fall-review"
+          output="$GITHUB_WORKSPACE/.artifacts/football-v5-real/dense-fall"
+          python3 scripts/verify_football_fall_r2.py "$falls"
+          godot="$GITHUB_WORKSPACE/.godot-ci/$GODOT_VERSION/godot"
+          log="$RUNNER_TEMP/football-double-fall.log"
+          timeout 90s xvfb-run -a "$godot" --windowed --resolution 1280x720 --path games/chess-football-godot --script res://scripts/review_xi_double_fall.gd -- "$RUNNER_TEMP/football-direction-review" "$RUNNER_TEMP/football-dense-v1" "$falls" "$output" 2>&1 | tee "$log"
+          if grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|ERROR: Failed to load script' "$log"; then exit 1; fi
+          grep -Fq 'FOOTBALL_XI_DOUBLE_FALL_REVIEW_OK clubs=2 frames=32 cameras=2 real_contact=true' "$log"
+          test "$(find "$output" -name 'fall-*.png' | wc -l)" -eq 32
       - name: Upload SHA-verified V5 real match-camera art
         if: always()
         uses: actions/upload-artifact@v7
