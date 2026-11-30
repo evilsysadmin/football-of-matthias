@@ -51,8 +51,8 @@ func _initialize() -> void:
 	assert(is_equal_approx(xi_ball_mesh.height, xi_ball_mesh.radius * 2.0))
 	var xi_shadow_mesh := stage.ball_shadow.mesh as CylinderMesh
 	assert(xi_shadow_mesh != null)
-	assert(is_equal_approx(xi_shadow_mesh.top_radius, 0.082))
-	assert(is_equal_approx(xi_shadow_mesh.bottom_radius, 0.082))
+	assert(is_equal_approx(xi_shadow_mesh.top_radius, ChessFootball3DPresenter.XI_BALL_SHADOW_RADIUS))
+	assert(is_equal_approx(xi_shadow_mesh.bottom_radius, ChessFootball3DPresenter.XI_BALL_SHADOW_RADIUS))
 	var authoritative_ball_position: Vector2 = game.ball.global_position
 	var authoritative_ball_velocity: Vector2 = game.ball.velocity
 	stage.sync_presentation(0.0, "broadcast")
