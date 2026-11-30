@@ -171,6 +171,9 @@ var body_scale_cache: Dictionary = {}
 # Lighting is already disabled for billboards. The remaining brightness jump
 # comes from shadows baked differently into the authored view families.
 var tone_gain_cache: Dictionary = {}
+# Keep the 96 shared Dense rear source cells on the CPU. Painting one jersey
+# number per player must not read the same WebGL texture back from the GPU.
+var rear_shirt_source_image_cache: Dictionary = {}
 # Derived per-player rear-facing textures, cached on actual source frame ID
 # and physical roster number. Original local and signed R2 atlases remain
 # immutable. No extra per-player Label3D draw calls or text over faces.
@@ -1455,7 +1458,16 @@ func _apply_verified_keeper_catch_frames(textures: Array[Texture2D], team_id: in
 		for texture in textures:
 			bank.add_frame(&"keeper_catch", texture)
 	_keeper_catch_r2_loaded[team_id] = true
-	tone_gain_cache.clear()
+	if _dense_live_outfield_installed:
+		# A late keeper-only atlas must not discard the already warmed Dense
+		# outfield gains and trigger pixel readbacks during open play.
+		for sprite in targets:
+			var keeper_prefix := str(sprite.sprite_frames.get_instance_id()) + ":"
+			for key in tone_gain_cache.keys():
+				if String(key).begins_with(keeper_prefix):
+					tone_gain_cache.erase(key)
+	else:
+		tone_gain_cache.clear()
 
 
 # Public art-generation hold: the approved V5/dense assets currently cover
@@ -1496,8 +1508,43 @@ func _install_bundled_dense_outfield() -> bool:
 	tone_gain_cache.clear()
 	body_scale_cache.clear()
 	rear_shirt_frame_cache.clear()
+	rear_shirt_source_image_cache.clear()
 	_dense_live_outfield_installed = true
+	_prime_dense_visual_caches(rows)
 	return true
+
+
+# These exact two-club atlases are already verified before installation.
+# Finish the first-use tonal and shirt work while the Web match is loading,
+# instead of blocking a physics frame at kickoff or on a later turn.
+func _prime_dense_visual_caches(rows: Dictionary) -> void:
+	var started: int = Time.get_ticks_msec()
+	for club in range(2):
+		var representative: AnimatedSprite3D = null
+		for athlete: Footballer in match_node.teams[club]:
+			if athlete.role != "keeper":
+				representative = player_sprites.get(athlete.get_instance_id()) as AnimatedSprite3D
+				break
+		if representative == null:
+			continue
+		var frames: SpriteFrames = representative.sprite_frames
+		for animation: StringName in frames.get_animation_names():
+			_tonal_view_gain_for(frames, animation)
+		for view in ["back", "back_diagonal"]:
+			var source_row: Array = rows[club][view]
+			for source: Texture2D in source_row:
+				var source_id: int = source.get_instance_id()
+				if not rear_shirt_source_image_cache.has(source_id):
+					rear_shirt_source_image_cache[source_id] = source.get_image()
+			for athlete: Footballer in match_node.teams[club]:
+				if athlete.role == "keeper":
+					continue
+				for source: Texture2D in source_row:
+					_xi_numbered_rear_frame(athlete, source, StringName("run_" + view))
+	print("FOOTBALL_DENSE_VISUAL_CACHE_READY tones=%d rear_sources=%d numbered=%d ms=%d" % [
+		tone_gain_cache.size(), rear_shirt_source_image_cache.size(),
+		rear_shirt_frame_cache.size(), Time.get_ticks_msec() - started
+	])
 
 
 func setup(p_match: Node) -> void:
@@ -2355,7 +2402,12 @@ func _xi_numbered_rear_frame(
 	var cached: Texture2D = rear_shirt_frame_cache.get(key)
 	if cached != null:
 		return cached
-	var source_image: Image = source.get_image()
+	var source_id: int = source.get_instance_id()
+	var source_image: Image = rear_shirt_source_image_cache.get(source_id)
+	if source_image == null:
+		source_image = source.get_image()
+		if source_image != null and not source_image.is_empty():
+			rear_shirt_source_image_cache[source_id] = source_image
 	if source_image == null or source_image.is_empty():
 		return source
 	# Godot resource images can share CPU pixel storage with their source.
@@ -2439,6 +2491,9 @@ func _xi_numbered_rear_frame(
 							image.set_pixel(x, y, Color(ink.r, ink.g, ink.b, under.a))
 							painted_pixels += 1
 	if painted_pixels == 0:
+		# Remember an unpaintable verified frame too; do not retry the same
+		# image scan every time that gait pose returns during play.
+		_cache_rear_shirt_frame(key, source)
 		return source
 	var result := ImageTexture.create_from_image(image)
 	_cache_rear_shirt_frame(key, result)
@@ -4122,18 +4177,46 @@ static func _animation_luminance(frames: SpriteFrames, name: StringName) -> floa
 
 
 func _tonal_view_gain(sprite: AnimatedSprite3D) -> float:
-	var frames := sprite.sprite_frames
-	var key := "%d:%s" % [frames.get_instance_id(), String(sprite.animation)]
+	return _tonal_view_gain_for(sprite.sprite_frames, sprite.animation)
+
+
+func _tonal_view_gain_for(frames: SpriteFrames, animation: StringName) -> float:
+	if not frames.has_animation(animation) or frames.get_frame_count(animation) < 1:
+		return 1.0
+	# The live Dense installer gives all ten outfielders of one club the
+	# same Texture2D objects in separate SpriteFrames banks. Key by that
+	# immutable source, so a new view is measured once per club, not ten
+	# times on different physics frames.
+	var dense_shared: bool = _dense_live_outfield_installed and frames.has_animation(&"fall_recover")
+	var identity: int = (
+		frames.get_frame_texture(animation, 0).get_instance_id()
+		if dense_shared else frames.get_instance_id()
+	)
+	var key := "%d:%s" % [identity, String(animation)]
 	if tone_gain_cache.has(key):
 		return float(tone_gain_cache[key])
-	var frontal := _animation_luminance(frames, &"run_front")
-	var side := _animation_luminance(frames, &"run")
-	var wanted := _animation_luminance(frames, sprite.animation)
-	if frontal <= 0.01 or side <= 0.01 or wanted <= 0.01:
+	var target := 0.0
+	if dense_shared:
+		var baseline_key := "baseline:%d:%d" % [
+			frames.get_frame_texture(&"run_front", 0).get_instance_id(),
+			frames.get_frame_texture(&"run", 0).get_instance_id()
+		]
+		if tone_gain_cache.has(baseline_key):
+			target = float(tone_gain_cache[baseline_key])
+		else:
+			var frontal := _animation_luminance(frames, &"run_front")
+			var side := _animation_luminance(frames, &"run")
+			target = (frontal + side) * 0.5 if frontal > 0.01 and side > 0.01 else 0.0
+			tone_gain_cache[baseline_key] = target
+	else:
+		var frontal := _animation_luminance(frames, &"run_front")
+		var side := _animation_luminance(frames, &"run")
+		target = (frontal + side) * 0.5 if frontal > 0.01 and side > 0.01 else 0.0
+	var wanted := _animation_luminance(frames, animation)
+	if target <= 0.01 or wanted <= 0.01:
 		return 1.0
 	# Equalize within each sprite identity, not across different club colors
 	# or skin tones. This deliberately preserves the approved painted shading.
-	var target := (frontal + side) * 0.5
 	var gain := clampf(target / wanted, 0.88, 1.12)
 	tone_gain_cache[key] = gain
 	return gain
