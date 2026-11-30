@@ -83,7 +83,7 @@ func _initialize() -> void:
 	assert(kicker_pixel.y > 145.0 and kicker_pixel.y < size.y - 35.0)
 	assert(stage.debug_penalty_aim_visible())
 	assert(absf(stage.penalty_aim_marker.position.y
-		- ChessFootball3DPresenter.GOAL_POST_HEIGHT * 0.55) < 0.001)
+		- ChessFootballMath.goal_bar_world_height(game.match_pitch) * 0.55) < 0.001)
 	var target_pixel: Vector2 = stage.camera.unproject_position(
 		stage.penalty_aim_marker.global_position
 	)
