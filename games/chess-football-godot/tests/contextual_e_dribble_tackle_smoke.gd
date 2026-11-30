@@ -358,6 +358,11 @@ func _initialize() -> void:
 	assert(game._update_xi_dribble_body_contacts() == "stumble")
 	assert(game.ball.carrier == carrier and game.controlled == carrier)
 	assert(carrier.xi_collision_down_seconds == 0.0 and opponent.xi_collision_down_seconds == 0.0)
+	assert(carrier.dribble_active(), "Peripheral brush must not cancel the cut")
+	assert(carrier.contact_stun_seconds == 0.0)
+	assert(is_equal_approx(carrier.velocity.length(), 255.0 * game.XI_DRIBBLE_BRUSH_CARRIER_SPEED_FACTOR))
+	assert(game.action_feedback_text == "ROCE")
+	assert(game._update_xi_dribble_body_contacts() == "", "Contact guard prevents repeated brush")
 	# Restore the same pair to a fresh, truly close head-on impact.
 	carrier.xi_collision_guard_seconds = 0.0
 	opponent.xi_collision_guard_seconds = 0.0

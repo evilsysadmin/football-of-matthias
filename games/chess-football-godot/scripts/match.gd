@@ -45,6 +45,7 @@ const XI_HUMAN_TACKLE_BUFFER_APPROACH_DOT := 0.50
 const XI_DRIBBLE_BODY_CONTACT_RADIUS := 48.0
 # Edge-of-body contact is a stumble, not a full knockdown. No tackle immunity.
 const XI_DRIBBLE_BODY_FALL_RADIUS := 36.0
+const XI_DRIBBLE_BRUSH_CARRIER_SPEED_FACTOR := 0.82
 const XI_DRIBBLE_BODY_CARRIER_FALL_CLOSING_SPEED := 320.0
 const XI_DRIBBLE_BODY_MIN_CLOSING_SPEED := 115.0
 const XI_DRIBBLE_BODY_FALL_CLOSING_SPEED := 255.0
@@ -4963,9 +4964,17 @@ func _update_xi_dribble_body_contacts() -> String:
 	if audio_fx != null:
 		audio_fx.play_tackle(false)
 	if outcome == "stumble":
-		carrier.xi_collision_stumble(0.20)
-		victim.xi_collision_stumble(0.26)
-		_show_action_feedback("CHOQUE")
+		if best_distance > XI_DRIBBLE_BODY_FALL_RADIUS:
+			# Peripheral shoulder contact costs momentum, but must not
+			# cancel the planted cut or expose the ball via an artificial stun.
+			# Actual tackles still execute first and remain fully effective.
+			carrier.velocity *= XI_DRIBBLE_BRUSH_CARRIER_SPEED_FACTOR
+			victim.xi_collision_stumble(0.16)
+			_show_action_feedback("ROCE")
+		else:
+			carrier.xi_collision_stumble(0.20)
+			victim.xi_collision_stumble(0.26)
+			_show_action_feedback("CHOQUE")
 	elif outcome == "defender_down":
 		victim.xi_collision_fall(impact, 0.80)
 		carrier.xi_collision_stumble(0.16)
