@@ -1855,6 +1855,19 @@ jobs:
               cp "$screenshot" "$RUNNER_TEMP/chess-football-review/keeper-r2-${team,,}-${phase,,}.png"
             done
           done
+      - name: Capture all verified keeper dive poses at actual XI match scale
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export FOOTBALL_KEEPER_DIVE_REVIEW_DIR="$RUNNER_TEMP/football-keeper-dive-r2"
+          export FOOTBALL_KEEPER_DIVE_CAPTURE_DIR="$RUNNER_TEMP/chess-football-review"
+          godot="$GITHUB_WORKSPACE/.godot-ci/$GODOT_VERSION/godot"
+          log="$RUNNER_TEMP/football-keeper-dive-visual.log"
+          timeout 75s xvfb-run -a "$godot" --windowed --resolution 1280x720 --path games/chess-football-godot --script res://tests/keeper_dive_r2_visual.gd 2>&1 | tee "$log"
+          ! grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|Failed to load script' "$log"
+          grep -q 'FOOTBALL_KEEPER_DIVE_VISUAL_OK sheets=8 poses=64' "$log"
+          test "$(find "$FOOTBALL_KEEPER_DIVE_CAPTURE_DIR" -name '*_keeper_*_v1-godot-review.png' -size +0c | wc -l)" -eq 8
       - name: Capture 4-3-3 stadium preview (actual Godot 1280x720)
         shell: bash
         run: |
