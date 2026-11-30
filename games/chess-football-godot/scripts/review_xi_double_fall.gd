@@ -23,7 +23,7 @@ func _initialize() -> void:
 	game.set_piece_active = false
 	var stage: ChessFootball3DPresenter = game.presentation_3d
 	var rows := Pack.load_pack(func(_club: int, view: String, filename: String) -> PackedByteArray:
-		return FileAccess.get_file_as_bytes(args[1].path_join(filename) if view == "front_diagonal" else args[0].path_join(filename.replace("_v1.webp", "_candidate_v3.webp")))
+		return FileAccess.get_file_as_bytes(args[1].path_join(filename) if view == "front_diagonal" else args[0].path_join(filename))
 	)
 	var falls := Falls.load_pack(func(filename: String) -> PackedByteArray:
 		return FileAccess.get_file_as_bytes(args[2].path_join(filename))

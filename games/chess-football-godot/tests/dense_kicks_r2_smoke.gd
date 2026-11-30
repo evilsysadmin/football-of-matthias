@@ -71,6 +71,10 @@ func _initialize() -> void:
 	assert(fall_pack.load_pack(func(_name: String) -> PackedByteArray:
 		return PackedByteArray()
 	).is_empty())
+	var bundled_falls: Dictionary = fall_pack.load_pack(func(filename: String) -> PackedByteArray:
+		return FileAccess.get_file_as_bytes("res://assets/players/fall_recover_v2/" + filename)
+	)
+	assert(bundled_falls.size() == 2 and bundled_falls[0].size() == 16 and bundled_falls[1].size() == 16)
 	fall_geometry.fill_rect(Rect2i(6 * 128 + 20, 20, 88, 114), Color.WHITE)
 	assert(fall_pack.geometry_error(fall_geometry) == "prone:6")
 	print("FOOTBALL_DENSE_FALL_PACK_GEOMETRY_OK low_pose=true rejects_wrong_sha=true")

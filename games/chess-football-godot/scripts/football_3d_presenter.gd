@@ -1487,8 +1487,11 @@ func _install_bundled_dense_outfield() -> bool:
 	var kicks: Dictionary = pack.load_bundled_kicks()
 	if kicks.size() != 2:
 		return false
+	var falls: Dictionary = preload("res://scripts/football_dense_fall_pack.gd").load_bundled_pack()
+	if falls.size() != 2:
+		return false
 	if not installer.install_all(match_node.teams, player_sprites,
-		outfield_visual_phases, outfield_visual_names, rows, false, kicks):
+		outfield_visual_phases, outfield_visual_names, rows, false, kicks, falls):
 		return false
 	tone_gain_cache.clear()
 	body_scale_cache.clear()
@@ -1518,7 +1521,7 @@ func setup(p_match: Node) -> void:
 		if _install_bundled_dense_outfield():
 			sync_presentation(0.0, "broadcast")
 			_request_keeper_catch_atlases_from_r2()
-			print("FOOTBALL_XI_DENSE_LIVE_INSTALLED clubs=2 outfield=20 directions=5 kicks=4 source=pck temporary_idle_actions=true")
+			print("FOOTBALL_XI_DENSE_LIVE_INSTALLED clubs=2 outfield=20 directions=5 kicks=4 falls=2 source=pck temporary_idle_actions=true")
 			return
 		print("FOOTBALL_XI_DENSE_LIVE_FALLBACK incomplete_or_invalid_bundle")
 	_request_idle_front_from_r2()

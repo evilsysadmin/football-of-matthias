@@ -718,7 +718,7 @@ try {
   // No localhost art preview flag is set for this boot.
   await page.goto('about:blank');
   const liveDenseReceipt = page.waitForEvent('console', {
-    predicate: line => line.text().includes('FOOTBALL_XI_DENSE_LIVE_INSTALLED clubs=2 outfield=20 directions=5 kicks=4 source=pck'),
+    predicate: line => line.text().includes('FOOTBALL_XI_DENSE_LIVE_INSTALLED clubs=2 outfield=20 directions=5 kicks=4 falls=2 source=pck'),
     timeout: 90000
   });
   await page.goto(url + '#football-ci-eleven=1', {waitUntil: 'domcontentloaded', timeout: 30000});

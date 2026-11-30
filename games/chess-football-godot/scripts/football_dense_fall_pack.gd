@@ -1,11 +1,10 @@
 extends RefCounted
 
-# Exact candidate bytes for offline review only. Not an approved release.
-# No bundled loader, browser downloads or public activation in this PR.
-const ROOT := ChessFootballDenseV1R2.TRUSTED_ROOT
-const FILES := ["fc_matthias_fall_recover_16_v1.webp", "real_enroque_fall_recover_16_v1.webp"]
-const SHA := ["97953fc4b4b239d8c521505fa35dcf32a56e23bbc8f7f99334933992046e5080", "568b393a149462e039eeb1e9343f219363cf24b1cd67c6c54f2bc991ee9174c1"]
-const BYTES := [115568, 115920]
+# The approved, same-kit fall/recovery sheets are bundled with the Web PCK.
+# Validate both exact assets before constructing either club's textures.
+const FILES := ["fc_matthias_fall_recover_16_v2.webp", "real_enroque_fall_recover_16_v2.webp"]
+const SHA := ["1be622773177c5396c6dce11046a1729cdd6a5bac982788e792a3ce93020f442", "a05677013495edf6a3e8033a187360ae62eb56df43ab5faf79136de5ccfe66ff"]
+const BYTES := [116802, 121900]
 const CELL := Vector2i(128, 144)
 const COUNT := 16
 
@@ -31,9 +30,14 @@ static func load_pack(reader: Callable) -> Dictionary:
 		var payload: PackedByteArray = reader.call(FILES[club])
 		if payload.size() != BYTES[club]:
 			return {}
-		var meta := {"url": ROOT + FILES[club], "sha256": SHA[club],
-			"cell": {"width": CELL.x, "height": CELL.y}, "columns": COUNT, "rows": 1}
-		var image := ChessFootballR2AtlasLoader.decode_verified_webp(payload, meta, ROOT)
+		var hash := HashingContext.new()
+		if hash.start(HashingContext.HASH_SHA256) != OK or hash.update(payload) != OK:
+			return {}
+		if hash.finish().hex_encode() != SHA[club]:
+			return {}
+		var image := Image.new()
+		if image.load_webp_from_buffer(payload) != OK:
+			return {}
 		if not geometry_error(image).is_empty():
 			return {}
 		images.append(image)
@@ -49,4 +53,11 @@ static func load_pack(reader: Callable) -> Dictionary:
 			frames.append(texture)
 		result[club] = frames
 	return result
+
+
+static func load_bundled_pack() -> Dictionary:
+	return load_pack(func(filename: String) -> PackedByteArray:
+		var path := ChessFootballR2AtlasLoader.BUNDLED_ATLAS_DIR + filename + ".bin"
+		return FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else PackedByteArray()
+	)
 
