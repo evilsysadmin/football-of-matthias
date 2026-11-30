@@ -4661,6 +4661,17 @@ func _try_dribble(direction: Vector2, sprinting: bool = false) -> bool:
 		_show_action_feedback(
 			"AMAGO" if kind == "feint" else "TOQUE LARGO" if kind == "burst" else "RECORTE"
 		)
+	elif (
+		match_team_size == 11 and not controlled.dribble_active()
+		and controlled.dribble_cooldown_seconds > 0.0
+		and controlled.contact_stun_seconds <= 0.0
+		and controlled.xi_collision_down_seconds <= 0.0
+		and controlled.action_lock_seconds <= 0.0
+		and controlled.tackle_recovery_seconds <= 0.0
+		and not controlled.sent_off
+	):
+		# Report a real rejected repeat, not a fictional failed duel.
+		_show_action_feedback("REGATE · RECUPERANDO")
 	return started
 
 
