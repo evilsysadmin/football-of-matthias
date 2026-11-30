@@ -33,10 +33,12 @@ static func profile(level: String) -> Dictionary:
 # Only exact supported presets, never an arbitrary duration or unlimited web match.
 static func duration_seconds_from_hash(fragment: String) -> float:
 	var found := ""
+	var seen := false
 	for pair in fragment.trim_prefix("#").split("&"):
 		if pair.begins_with("football-duration="):
-			if not found.is_empty():
+			if seen:
 				return 300.0
+			seen = true
 			found = pair.trim_prefix("football-duration=")
 	match found:
 		"3": return 180.0

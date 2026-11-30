@@ -438,11 +438,16 @@
   min-width: 0;
 }
 .chess-football-entry__quick-duration select {
-  min-height: 44px;
+  min-height: 34px;
   padding: .4rem .65rem;
   color: #f3dfb0;
   background: #162e23;
   border: 1px solid #aa9565;
   border-radius: 8px;
   font: inherit;
+}
+
+@media (max-width: 740px) {
+  .chess-football-entry__quick-duration select { min-height: 44px; }
+  .chess-football-entry__quick-duration { font-size: .72rem; }
 }

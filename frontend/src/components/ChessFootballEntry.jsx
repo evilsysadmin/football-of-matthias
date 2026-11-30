@@ -348,7 +348,11 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
             </div>
             <div className="chess-football-entry__quick-section-heading">
               <strong>Intensidad del rival</strong>
-              <span>Selecciona una dificultad</span>
+              <label className="chess-football-entry__quick-duration">Duración del partido
+                <select value={quickDuration} onChange={(event) => setQuickDuration(Number(event.target.value))}>
+                  {FOOTBALL_QUICK_DURATIONS.map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
+                </select>
+              </label>
             </div>
             <div className="chess-football-entry__quick-levels" role="group" aria-label="Dificultad del rival">
               {FOOTBALL_QUICK_DIFFICULTIES.map(({ id, label, description }, index) => (
@@ -363,16 +367,11 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
               ))}
             </div>
             <div className="chess-football-entry__quick-action-row">
-              <label className="chess-football-entry__quick-duration">Duración del partido
-                <select value={quickDuration} onChange={(event) => setQuickDuration(Number(event.target.value))}>
-                  {FOOTBALL_QUICK_DURATIONS.map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
-                </select>
-              </label>
               <p className="chess-football-entry__quick-selection" role="status" aria-live="polite">
                 Rival seleccionado <strong>{FOOTBALL_QUICK_DIFFICULTIES.find(({ id }) => id === quickDifficulty)?.label}</strong>
               </p>
               <button type="button" className="chess-football-entry__quick-kickoff" onClick={startQuickMatch}>
-                Saltar al campo · 11v11 · {quickDuration} min · {FOOTBALL_QUICK_DIFFICULTIES.find(({ id }) => id === quickDifficulty)?.label}
+                Saltar al campo · 11v11 · {FOOTBALL_QUICK_DIFFICULTIES.find(({ id }) => id === quickDifficulty)?.label}
               </button>
             </div>
             <details className="chess-football-entry__quick-controls">
