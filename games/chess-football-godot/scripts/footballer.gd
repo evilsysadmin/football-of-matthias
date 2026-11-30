@@ -62,6 +62,12 @@ const KEEPER_AI_SPEED_MULTIPLIER := 1.65
 const KEEPER_AI_ACCELERATION_MULTIPLIER := 1.50
 const TACKLE_ACTIVE_SECONDS := 0.18
 const SLIDE_TACKLE_ACTIVE_SECONDS := 0.24
+# Separate committed XI slide; the historical F/5v5 action is unchanged.
+const XI_SLIDE_ACTIVE_SECONDS := 0.42
+const XI_SLIDE_RECOVERY_SECONDS := 0.82
+const XI_SLIDE_STAMINA_COST := 10.0
+var xi_slide_committed: bool = false
+var xi_slide_launch_speed: float = 0.0
 const DRIBBLE_BURST_SECONDS := 0.22
 # XI E in motion is a planted SIDE CUT, not a 1.52x sprint.
 # Its longer three-beat window has a similar total travel footprint.
@@ -285,6 +291,10 @@ func _process(delta: float) -> void:
 	tackle_active_seconds = maxf(0.0, tackle_active_seconds - delta)
 	tackle_contact_delay_seconds = maxf(0.0, tackle_contact_delay_seconds - delta)
 	if tackle_active_seconds <= 0.0:
+		if xi_slide_committed:
+			velocity = Vector2.ZERO
+		xi_slide_committed = false
+		xi_slide_launch_speed = 0.0
 		tackle_launch_speed_ratio = 0.0
 		tackle_aggressive = false
 		xi_tackle_launch_heading = Vector2.ZERO
@@ -337,6 +347,9 @@ func move_human(delta: float, direction: Vector2, sprinting: bool) -> void:
 		return
 	if sent_off:
 		velocity = Vector2.ZERO
+		return
+	if xi_slide_motion_active():
+		_move_xi_slide()
 		return
 	if xi_pass_plant_active():
 		_plant_xi_pass_feet()
@@ -470,6 +483,9 @@ func move_ai(delta: float, target: Vector2, intensity: float = 1.0, settle_at_ta
 	if sent_off:
 		velocity = Vector2.ZERO
 		return
+	if xi_slide_motion_active():
+		_move_xi_slide()
+		return
 	ai_target = target
 	if xi_pass_plant_active():
 		_xi_positional_target_valid = false
@@ -599,6 +615,8 @@ func can_tackle() -> bool:
 func start_tackle(aggressive: bool = false, contact_delay: float = 0.0) -> bool:
 	if not can_tackle():
 		return false
+	xi_slide_committed = false
+	xi_slide_launch_speed = 0.0
 	# Sample BEFORE the tackle launch reduces the current velocity. This
 	# uses the same approach/facing as the existing first-frame hitbox.
 	# The 5v5 contract keeps its historical live heading updates.
@@ -625,6 +643,46 @@ func start_tackle(aggressive: bool = false, contact_delay: float = 0.0) -> bool:
 	velocity *= 0.68 if aggressive else 0.35
 	play_action("slide_tackle" if aggressive else "tackle", 0.64 if aggressive else 0.50)
 	return true
+
+func start_xi_slide(direction: Vector2) -> bool:
+	if match_pitch != Formation.ELEVEN_PITCH_RECT or role == "keeper" or stamina < XI_SLIDE_STAMINA_COST:
+		return false
+	if not direction.is_finite() or not can_tackle() or contact_stun_seconds > 0.0:
+		return false
+	var heading := direction.normalized() if direction.length_squared() > 0.01 else (
+		velocity.normalized() if velocity.length_squared() > 64.0 else
+		Vector2(-1.0 if visual != null and visual.flip_h else 1.0, 0.0)
+	)
+	var entry_speed := maxf(0.0, velocity.dot(heading))
+	if not start_tackle(true, 0.06):
+		return false
+	xi_slide_committed = true
+	xi_tackle_launch_heading = heading
+	xi_slide_launch_speed = clampf(entry_speed * 1.10, base_speed * 0.90, base_speed * 1.45)
+	tackle_active_seconds = XI_SLIDE_ACTIVE_SECONDS
+	tackle_recovery_seconds = XI_SLIDE_RECOVERY_SECONDS
+	stamina = maxf(0.0, stamina - XI_SLIDE_STAMINA_COST)
+	if stamina <= 0.01:
+		sprint_exhausted = true
+	velocity = heading * xi_slide_launch_speed
+	play_action("slide_tackle", XI_SLIDE_RECOVERY_SECONDS)
+	return true
+
+
+func xi_slide_motion_active() -> bool:
+	return xi_slide_committed and tackle_aggressive_active() and not sent_off and xi_collision_down_seconds <= 0.0
+
+
+func _move_xi_slide() -> void:
+	# The original heading never follows input, AI targets or the ball.
+	# Friction reduces actual CharacterBody2D motion; the pitch clamp
+	# remains authoritative. No translation from the renderer.
+	var fraction := clampf(tackle_active_seconds / XI_SLIDE_ACTIVE_SECONDS, 0.0, 1.0)
+	velocity = xi_tackle_launch_heading * xi_slide_launch_speed * fraction
+	move_and_slide()
+	global_position = ChessFootballMath.clamp_to_pitch(global_position, match_pitch)
+	_sync_facing()
+
 
 func tackle_active() -> bool:
 	return tackle_active_seconds > 0.0
