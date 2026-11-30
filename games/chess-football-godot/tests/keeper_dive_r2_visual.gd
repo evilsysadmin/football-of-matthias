@@ -1,0 +1,112 @@
+extends SceneTree
+
+# Offline candidate review only: use the actual XI stadium, keeper proxy,
+# contact shadow and camera. No runtime animation selection or ball authority
+# changes; the independent ball is hidden because grip anchors are not ready.
+const TILE := Vector2i(160, 160)
+
+func _initialize() -> void:
+	var pack_dir := OS.get_environment("FOOTBALL_KEEPER_DIVE_REVIEW_DIR")
+	var output_dir := OS.get_environment("FOOTBALL_KEEPER_DIVE_CAPTURE_DIR")
+	assert(not pack_dir.is_empty() and not output_dir.is_empty())
+	assert(DirAccess.dir_exists_absolute(output_dir))
+	var packed := load("res://main.tscn") as PackedScene
+	assert(packed != null)
+	var game = packed.instantiate()
+	game.match_team_size = 11
+	root.add_child(game)
+	for _step in range(4):
+		await process_frame
+	game.set_process(false)
+	game.set_physics_process(false)
+	assert(game.debug_team_counts() == [11, 11])
+	var presenter: ChessFootball3DPresenter = game.presentation_3d
+	var score_before: Array = game.score.duplicate()
+	var time_before: float = game.match_seconds
+	var centre: Vector2 = game.match_pitch.get_center()
+	game.kickoff_active = false
+	game.goal_restart_active = false
+	game.set_piece_active = false
+	for team_id in range(2):
+		for player in game.teams[team_id]:
+			player.global_position = game.match_pitch.position + Vector2(
+				90.0 + float(player.squad_index) * 55.0, 90.0 + float(team_id) * 180.0
+			)
+			player.velocity = Vector2.ZERO
+			player.action_lock_seconds = 0.0
+			player._sync_locomotion(false)
+	game.ball.release(Vector2.RIGHT, 0.0)
+	game.ball.global_position = centre
+	var captures := 0
+	for team_id in range(2):
+		var keeper: Footballer = game.teams[team_id][0]
+		var old_position: Vector2 = keeper.global_position
+		keeper.global_position = centre
+		for _focus in range(4):
+			game.debug_focus_presentation()
+		presenter.sync_presentation(0.0, "broadcast")
+		var sprite: AnimatedSprite3D = presenter.player_sprites[keeper.get_instance_id()]
+		var proxy: Node3D = presenter.player_nodes[keeper.get_instance_id()]
+		var shadow := proxy.get_node_or_null("ContactShadow") as MeshInstance3D
+		assert(shadow != null and shadow.visible)
+		var ordinary_texture := sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame)
+		var body_scale: float = sprite.scale.y
+		var ground_y: float = sprite.position.y - (
+			ChessFootballSpriteBank.frame_bottom(ordinary_texture) - 72.0
+		) * sprite.pixel_size * body_scale
+		var shadow_position: Vector3 = shadow.global_position
+		var viewport := game.get_viewport() as Viewport
+		var camera := viewport.get_camera_3d()
+		assert(camera != null)
+		var anchor := camera.unproject_position(proxy.global_position + Vector3(0, 0.8, 0))
+		presenter.ball_node.hide()
+		presenter.ball_shadow.hide()
+		for action in ChessFootballKeeperDiveR2.ACTIONS:
+			var meta := ChessFootballKeeperDiveR2.review_entry(team_id, action)
+			assert(not meta.is_empty())
+			var bytes := FileAccess.get_file_as_bytes(pack_dir.path_join(String(meta["file"])))
+			var frames := ChessFootballKeeperDiveR2.frames_from_verified_bytes(bytes, meta)
+			assert(frames.size() == 8)
+			var animation := StringName("review_keeper_" + action)
+			var bank := sprite.sprite_frames
+			assert(not bank.has_animation(animation))
+			bank.add_animation(animation)
+			bank.set_animation_loop(animation, false)
+			for texture in frames:
+				bank.add_frame(animation, texture)
+			sprite.play(animation)
+			sprite.pause()
+			# Preserve standing anatomical scale and authored 130px ground
+			# baseline. Do not ground each frame's alpha bottom: the actual
+			# airborne poses intentionally sit above the fixed baseline.
+			sprite.position.x = 0.0
+			sprite.position.y = ground_y + (130.0 - 72.0) * sprite.pixel_size * body_scale
+			sprite.rotation.z = 0.0
+			sprite.scale = Vector3(body_scale, body_scale, 1.0)
+			sprite.flip_h = false
+			var montage := Image.create(TILE.x * 4, TILE.y * 2, false, Image.FORMAT_RGBA8)
+			for frame_id in range(8):
+				sprite.frame = frame_id
+				await process_frame
+				await RenderingServer.frame_post_draw
+				assert(sprite.animation == animation and sprite.frame == frame_id)
+				assert(keeper.global_position == centre and shadow.global_position == shadow_position)
+				var image := viewport.get_texture().get_image()
+				assert(image != null and not image.is_empty())
+				var corner := Vector2i(anchor) - TILE / 2
+				assert(corner.x >= 0 and corner.y >= 0)
+				assert(corner.x + TILE.x <= image.get_width() and corner.y + TILE.y <= image.get_height())
+				var crop := image.get_region(Rect2i(corner, TILE))
+				crop.convert(Image.FORMAT_RGBA8)
+				montage.blit_rect(crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(
+					(frame_id % 4) * TILE.x, int(frame_id / 4.0) * TILE.y
+				))
+				captures += 1
+			montage.resize(montage.get_width() * 3, montage.get_height() * 3, Image.INTERPOLATE_NEAREST)
+			var name := String(meta["file"]).trim_suffix(".webp") + "-godot-review.png"
+			assert(montage.save_png(output_dir.path_join(name)) == OK)
+			print("FOOTBALL_KEEPER_DIVE_CAPTURE ", name)
+		keeper.global_position = old_position
+	assert(captures == 64 and game.score == score_before and game.match_seconds == time_before)
+	print("FOOTBALL_KEEPER_DIVE_VISUAL_OK sheets=8 poses=64 fixed_ground=true review_only=true")
+	quit(0)
