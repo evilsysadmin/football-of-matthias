@@ -15,6 +15,19 @@ func _initialize() -> void:
 			var bytes := FileAccess.get_file_as_bytes(pack_dir.path_join(String(meta["file"])))
 			var frames := ChessFootballKeeperDiveR2.frames_from_verified_bytes(bytes, meta)
 			assert(frames.size() == 8)
+			# Only the visually annotated airborne contact has a grip point.
+			# Grounded recovery poses do not imply continuous ball possession.
+			var contact_frame := 4 if action == "dive" else 3
+			for frame_id in range(8):
+				var normal: Variant = ChessFootballKeeperDiveR2.grip_offset_px(meta, frame_id, false)
+				var mirrored: Variant = ChessFootballKeeperDiveR2.grip_offset_px(meta, frame_id, true)
+				if frame_id != contact_frame:
+					assert(normal == null and mirrored == null)
+					continue
+				assert(normal is Vector2 and mirrored is Vector2)
+				assert(normal.x > 40.0 and normal.x < 70.0)
+				assert(normal.y > 50.0 and normal.y < 85.0)
+				assert(mirrored == Vector2(-normal.x, normal.y))
 			for texture in frames:
 				assert(texture.get_size() == Vector2(160, 144))
 			var changed := bytes.duplicate()
