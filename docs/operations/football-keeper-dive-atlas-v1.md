@@ -1,0 +1,45 @@
+# Keeper dive / palomita — authored atlas contract v1
+
+The approved goalkeeper identity is in `assets/players/keeper_canon_v1/README.md`.
+Keep the cap, gloves, long sleeves, body proportions and painterly raster look.
+FC Matthias yellow/dark; Real Enroque muted cyan/teal jersey remap only.
+The existing run and eight-frame reception sheets remain untouched.
+
+## New source sheet
+
+- Eight distinct full-body frames: ready, weight transfer, planted push,
+  takeoff, horizontal extension with both gloves, landing on side, recovery
+  to knee, return to standing. Both directions use the same validated
+  animation with horizontal mirroring when appropriate.
+- 160×144 normalized transparent cells, 1280×144 strip per team. Use the
+  canonical 130px standing footline; horizontal poses must stay inside the
+  cell without shrinking the body. Align ground-contact anchors separately
+  for airborne and grounded poses. No painted ball or painted shadow.
+- Generate from the approved keeper image, not the outfield player.
+  Preserve the source and verify each cell individually before publishing.
+- R2 bucket football, separate immutable objects:
+  `atlases/v1/fc_matthias_keeper_dive_v1.webp` and
+  `atlases/v1/real_enroque_keeper_dive_v1.webp`.
+  Only enable a future manifest after exact SHA-256, decode, CORS and
+  actual Godot captures have passed. Do not invent hashes or upload URLs.
+
+## Runtime and mechanics
+
+The current branch records normalized lateral reach from the actual successful
+save contact. The existing skill-sensitive save radius is still authoritative;
+central catches and lateral saves have distinct presentation intensity.
+The procedural tilt is a fallback, not an authored dive animation.
+
+A later authored loader should bind frames to the existing save timer,
+align the independent 3D ball and shadow with the painted gloves and contact
+pose, and transition to the already-existing reception animation without
+snapping. Capture both directions, both kits, broadcast and tactical views.
+No teleporting the physical keeper or expanding the legal save region
+to compensate for visual motion. A failed unreachable attempt must not
+become a save. Physical diving movement and failed-dive recovery are separate
+gameplay work, not supplied by an atlas.
+
+Art revision 2: eight operator-uploaded strips (both clubs, dive and three
+landing sequences) use the wider cell to retain full horizontal extension.
+The reviewed bytes and separate decoder are tracked in KeeperOps III; the
+existing 128×144 reception atlas remains unchanged.

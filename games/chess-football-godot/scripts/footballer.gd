@@ -144,6 +144,8 @@ var keeper_hold_seconds: float = 0.0
 var keeper_save_seconds: float = 0.0
 var keeper_save_total: float = 0.0
 var keeper_save_direction: float = 1.0
+# Lateral component of a legal save, normalized to the actual skill-bound reach.
+var keeper_dive_extension: float = 0.0
 var last_sprinting: bool = false
 var stamina: float = STAMINA_MAX
 var sprint_exhausted: bool = false
@@ -896,7 +898,8 @@ func contact_stun_ratio() -> float:
 func begin_keeper_hold(duration: float = 0.72) -> void:
 	keeper_hold_seconds = maxf(duration, 0.0)
 
-func begin_keeper_save(direction: float, duration: float = 0.58) -> void:
+func begin_keeper_save(direction: float, duration: float = 0.58, extension: float = 0.0) -> void:
+	keeper_dive_extension = clampf(extension, 0.0, 1.0)
 	keeper_save_total = maxf(duration, 0.05)
 	keeper_save_seconds = keeper_save_total
 	keeper_save_direction = -1.0 if direction < 0.0 else 1.0
