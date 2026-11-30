@@ -82,6 +82,9 @@ const XI_BROADCAST_NEAR_LINE_MARGIN_PX := 48.0
 const TACTICAL_HEIGHT := 27.0
 const PLAYER_PIXEL_SIZE := 0.0124
 const TACTICAL_PLAYER_PIXEL_SIZE := 0.0162
+# First measured XI outfield scale step. Keep camera compensation, authored
+# frames, keeper glove alignment and every 2D gameplay dimension untouched.
+const XI_OUTFIELD_BODY_SCALE := 0.90
 const PLAYER_BASE_Y := 0.76
 # The approved front/back atlas bodies are about 120px tall. Normalize the
 # approved side run to the same perceived height without changing PNG bytes.
@@ -2655,6 +2658,10 @@ void fragment() {
 	return _contact_shadow_material
 
 
+static func outfield_display_scale(team_size: int, role: String) -> float:
+	return XI_OUTFIELD_BODY_SCALE if team_size == 11 and role != "keeper" else 1.0
+
+
 func _build_player_proxies() -> void:
 	for team in match_node.teams:
 		for player in team:
@@ -2670,7 +2677,7 @@ func _build_player_proxies() -> void:
 				true,
 			)
 			sprite.centered = true
-			sprite.pixel_size = PLAYER_PIXEL_SIZE
+			sprite.pixel_size = PLAYER_PIXEL_SIZE * outfield_display_scale(match_node.match_team_size, player.role)
 			sprite.position.y = PLAYER_BASE_Y
 			sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			# Avoid blended transparent quads looking like ghosts in WebGL.
@@ -2692,7 +2699,7 @@ func _build_player_proxies() -> void:
 			var shadow := MeshInstance3D.new()
 			shadow.name = "ContactShadow"
 			var shadow_mesh := QuadMesh.new()
-			shadow_mesh.size = Vector2(0.74, 0.46)
+			shadow_mesh.size = Vector2(0.74, 0.46) * outfield_display_scale(match_node.match_team_size, player.role)
 			shadow.mesh = shadow_mesh
 			shadow.rotation.x = -PI * 0.5
 			shadow.position.y = 0.012
@@ -3225,7 +3232,9 @@ func sync_presentation(delta: float, mode: String) -> void:
 					if wanted_animation == &"fall_recover":
 						# Source row falls towards screen right; mirror the impact.
 						sprite.flip_h = player.contact_sway_sign < 0.0
-			sprite.pixel_size = TACTICAL_PLAYER_PIXEL_SIZE if mode == "tactical" else PLAYER_PIXEL_SIZE
+			sprite.pixel_size = (
+				TACTICAL_PLAYER_PIXEL_SIZE if mode == "tactical" else PLAYER_PIXEL_SIZE
+			) * outfield_display_scale(match_node.match_team_size, player.role)
 			_sync_player_secondary_motion(player, sprite, proxy, delta)
 			var tone_gain := _tonal_view_gain(sprite)
 			sprite.modulate = Color(tone_gain, tone_gain, tone_gain, 1.0)
