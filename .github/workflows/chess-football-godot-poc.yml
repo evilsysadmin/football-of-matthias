@@ -1029,7 +1029,7 @@ jobs:
           falls="$GITHUB_WORKSPACE/games/chess-football-godot/assets/players/fall_recover_v2"
           directions="$RUNNER_TEMP/football-fall-live-directions"
           output="$GITHUB_WORKSPACE/.artifacts/football-v5-real/dense-fall"
-          python3 scripts/verify_football_fall_bundle.py
+          "$RUNNER_TEMP/football-art-venv/bin/python" scripts/verify_football_fall_bundle.py --geometry
           python3 scripts/verify_football_dense_direction_r2.py "$directions" --canonical-names
           godot="$GITHUB_WORKSPACE/.godot-ci/$GODOT_VERSION/godot"
           log="$RUNNER_TEMP/football-double-fall.log"

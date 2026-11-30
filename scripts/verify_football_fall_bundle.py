@@ -3,9 +3,9 @@
 
 from pathlib import Path
 import hashlib
+import argparse
 
-from PIL import Image
-from football_fall_art_gate import inspect
+from check_football_pass_shoot_r2 import webp_dimensions
 
 ROOT = Path("games/chess-football-godot/assets/players/fall_recover_v2")
 EXPECTED = {
@@ -16,18 +16,26 @@ EXPECTED = {
 }
 
 
-def verify() -> None:
+def verify(geometry: bool = False) -> None:
     for filename, (digest, size) in EXPECTED.items():
         path = ROOT / filename
         data = path.read_bytes()
         if len(data) != size or hashlib.sha256(data).hexdigest() != digest:
             raise ValueError(f"fall bundle bytes changed: {filename}")
-        with Image.open(path) as sheet:
-            result = inspect(sheet.convert("RGBA"))
-        if not result["accepted_for_human_review"]:
-            raise ValueError(f"fall bundle geometry failed: {filename}: {result['problems']}")
+        if webp_dimensions(data) != (2048, 144) or int.from_bytes(data[4:8], "little") + 8 != size:
+            raise ValueError(f"fall bundle RIFF/dimensions failed: {filename}")
+        if geometry:
+            from PIL import Image
+            from football_fall_art_gate import inspect
+
+            with Image.open(path) as sheet:
+                result = inspect(sheet.convert("RGBA"))
+            if not result["accepted_for_human_review"]:
+                raise ValueError(f"fall bundle geometry failed: {filename}: {result['problems']}")
         print("FOOTBALL_FALL_BUNDLE_VERIFIED", filename, digest, size)
 
 
 if __name__ == "__main__":
-    verify()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--geometry", action="store_true")
+    verify(parser.parse_args().geometry)
