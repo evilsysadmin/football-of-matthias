@@ -202,6 +202,17 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           "$RUNNER_TEMP/football-art-venv/bin/python" scripts/verify_football_keeper_dive_r2.py "$RUNNER_TEMP/football-keeper-dive-r2"
+      # Preserve the exact admitted source bytes for cell-local grip annotation.
+      # The rendered stadium montages cannot recover original pixel coordinates.
+      - name: Export verified keeper source strips for grip calibration
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: football-keeper-dive-verified-source
+          path: ${{ runner.temp }}/football-keeper-dive-r2/*.webp
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
       - name: Restore pinned Godot editor
         uses: actions/cache@v6
         with:
