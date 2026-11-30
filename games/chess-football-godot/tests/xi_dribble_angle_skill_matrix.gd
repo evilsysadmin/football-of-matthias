@@ -43,6 +43,7 @@ func _initialize() -> void:
 	var rows: Array[Dictionary] = []
 	var outcomes: Dictionary = {}
 	var actual_tackle_attempts := 0
+	var body_summary: Dictionary = {}
 	for difficulty in ["normal", "hard"]:
 		for distance_id in DISTANCES:
 			for side in SIDES:
@@ -59,6 +60,8 @@ func _initialize() -> void:
 						var attempts := 0
 						var prior_tackle := 0.0
 						var loose_frames := 0
+						var body_contacts: Dictionary = {}
+						var carrier_fell := false
 						var contact_frame := -1
 						var frames_played := 0
 						for frame_index in range(FRAMES):
@@ -73,6 +76,10 @@ func _initialize() -> void:
 								attempts += 1
 							prior_tackle = presser.tackle_cooldown_seconds
 							game._update_active_tackle_contacts()
+							var body_outcome: String = game._update_xi_dribble_body_contacts()
+							if not body_outcome.is_empty():
+								body_contacts[body_outcome] = int(body_contacts.get(body_outcome, 0)) + 1
+								carrier_fell = carrier_fell or carrier.xi_collision_down_seconds > 0.0
 							game.ball.tick_ball(DT)
 							game._update_pending_tackle_claim(DT)
 							game._try_claim_loose_ball()
@@ -104,7 +111,7 @@ func _initialize() -> void:
 						assert(frames_played >= 1 and frames_played <= FRAMES)
 						assert(not is_nan(minimum_gap))
 						if contact_frame >= 0:
-							assert(attempts > 0 or game.ball.carrier != carrier)
+							assert(attempts > 0 or not body_contacts.is_empty() or game.ball.carrier != carrier)
 						actual_tackle_attempts += attempts
 						var group: String = "%s/%d" % [difficulty, int(technique)]
 						if not outcomes.has(group):
@@ -112,6 +119,18 @@ func _initialize() -> void:
 						var counts: Dictionary = outcomes[group]
 						counts[outcome] = int(counts[outcome]) + 1
 						outcomes[group] = counts
+						var body_key := "%s/%s" % [group, action]
+						var summary: Dictionary = body_summary.get(body_key, {"trials": 0, "falls": 0, "contacts": {}})
+						summary["trials"] = int(summary["trials"]) + 1
+						if carrier_fell:
+							summary["falls"] = int(summary["falls"]) + 1
+						var contacts: Dictionary = summary["contacts"]
+						for kind in body_contacts:
+							contacts[kind] = int(contacts.get(kind, 0)) + int(body_contacts[kind])
+						summary["contacts"] = contacts
+						body_summary[body_key] = summary
+						if action != "cut":
+							assert(body_contacts.is_empty(), "Cut-specific body collision cannot trigger for another action")
 						rows.append({
 							"difficulty": difficulty,
 							"approach": distance_id,
@@ -123,6 +142,8 @@ func _initialize() -> void:
 							"tackle_attempts": attempts,
 							"contact_frame": contact_frame,
 							"loose_frames": loose_frames,
+							"body_contacts": body_contacts,
+							"carrier_fell": carrier_fell,
 							"minimum_gap": snappedf(minimum_gap, 0.1),
 							"advance": snappedf(carrier.global_position.x - origin.x, 0.1),
 							"lateral": snappedf(carrier.global_position.y - origin.y, 0.1)
@@ -136,6 +157,9 @@ func _initialize() -> void:
 	# match win percentages. Real CPU tackles and both cut flanks must remain.
 	assert(rows.size() == 48)
 	assert(outcomes.size() == 4)
+	assert(body_summary.size() == 12)
+	for key in body_summary:
+		assert(int(body_summary[key]["trials"]) == 4)
 	for group in outcomes:
 		var counts: Dictionary = outcomes[group]
 		assert(int(counts["retained"]) + int(counts["loose"]) +
@@ -170,6 +194,7 @@ func _initialize() -> void:
 		"frames_per_scenario": FRAMES,
 		"tackle_attempts": actual_tackle_attempts,
 		"outcomes": outcomes,
+		"body_summary": body_summary,
 		"rows": rows
 	}))
 	print("FOOTBALL_XI_DRIBBLE_ANGLE_SKILL_MATRIX_OK")
@@ -275,6 +300,8 @@ func _reset_duel(
 			actor.dribble_cooldown_seconds = 0.0
 			actor.dribble_burst_seconds = 0.0
 			actor.contact_stun_seconds = 0.0
+			actor.xi_collision_down_seconds = 0.0
+			actor.xi_collision_guard_seconds = 0.0
 			actor.stamina = actor.STAMINA_MAX
 			actor.sprint_exhausted = false
 	var center := XI.get_center()
