@@ -4542,14 +4542,10 @@ func _standing_tackle_body_reachable(tackler: Footballer, victim: Footballer, ag
 		return true
 	if tackler.global_position.distance_squared_to(victim.global_position) <= XI_STANDING_TACKLE_BODY_RANGE * XI_STANDING_TACKLE_BODY_RANGE:
 		return true
-	# A real outside-foot cut/feint can put the ball beyond the carrier's body.
-	# A defender already at the ball must still be able to make a legal poke.
-	# The ordinary direction/clean/foul cone still applies after this check.
-	var target := _tackle_contact_target(victim)
-	return (
-		target != victim.global_position
-		and tackler.global_position.distance_squared_to(target) <= 34.0 * 34.0
-	)
+	# E cut/feint already samples the real displaced ball, not a phantom
+	# torso target. Preserve its existing directional boot-contact geometry
+	# and attempt radius rather than imposing a second, incompatible range.
+	return _tackle_contact_target(victim) != victim.global_position
 
 
 func _tackle_attempt_range(tackler: Footballer, aggressive_override: bool = false) -> float:
