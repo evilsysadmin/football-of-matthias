@@ -421,6 +421,9 @@ var match_started_at: float = 0.0
 # Quick XI matches: real simulation seconds, zero opts out for a sandbox.
 @export var match_duration_seconds: float = 300.0
 var match_finished: bool = false
+# Controlled possession during open play only; loose-ball time is separate.
+var possession_seconds_by_team: Array[float] = [0.0, 0.0]
+var open_play_loose_seconds: float = 0.0
 var camera_mode: String = CAMERA_MODE_BROADCAST
 var last_goal_text: String = ""
 var camera_hint_seconds: float = 4.5
@@ -568,6 +571,7 @@ var pause_overlay: ColorRect
 var pause_exit_button: Button
 var pause_continue_button: Button
 var pause_subtitle: Label
+var pause_possession_label: Label
 var pause_menu_button: Button
 var pause_sfx_button: Button
 var pause_menu_center: CenterContainer
@@ -656,6 +660,7 @@ func _physics_process(delta: float) -> void:
 		_update_3d_presentation(delta)
 		_refresh_hud()
 		return
+	_record_open_play_possession(delta)
 	_update_ai_adaptation()
 	_handle_human(delta)
 	# The human's Q / E / F input wins this frame. After that, a nearby
@@ -1047,6 +1052,13 @@ func _create_pause_menu(hud: CanvasLayer) -> void:
 	subtitle.add_theme_color_override("font_color", Color(1.0, 0.82, 0.28))
 	box.add_child(subtitle)
 
+	pause_possession_label = Label.new()
+	pause_possession_label.name = "FinalPossession"
+	pause_possession_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pause_possession_label.add_theme_font_size_override("font_size", 14)
+	pause_possession_label.hide()
+	box.add_child(pause_possession_label)
+
 	pause_exit_button = _menu_button("SALIR")
 	pause_exit_button.pressed.connect(_exit_to_host)
 	box.add_child(pause_exit_button)
@@ -1261,6 +1273,8 @@ func _restart_match() -> void:
 	pause_continue_button.disabled = false
 	pause_subtitle.text = "PARTIDO EN PAUSA · " + quick_difficulty.to_upper()
 	match_started_at = match_seconds
+	possession_seconds_by_team = [0.0, 0.0]
+	open_play_loose_seconds = 0.0
 	score = [0, 0]
 	last_goal_text = ""
 	_reset_ai_adaptation()
@@ -1368,7 +1382,30 @@ static func format_match_clock(seconds: float) -> String:
 	var whole := floori(maxf(0.0, seconds))
 	return "%02d:%02d" % [floori(float(whole) / 60.0), whole % 60]
 
+func _record_open_play_possession(delta: float) -> void:
+	if match_team_size != 11 or delta <= 0.0:
+		return
+	if ball.carrier == null:
+		open_play_loose_seconds += delta
+	else:
+		var team_id: int = ball.carrier.team_id
+		if team_id in [0, 1]:
+			possession_seconds_by_team[team_id] += delta
+
+
+func final_possession_text() -> String:
+	var controlled_seconds := possession_seconds_by_team[0] + possession_seconds_by_team[1]
+	if controlled_seconds <= 0.0:
+		return "Posesión controlada · sin datos"
+	var home_percent := clampi(roundi(100.0 * possession_seconds_by_team[0] / controlled_seconds), 0, 100)
+	return "Posesión controlada · %d%% - %d%%" % [home_percent, 100 - home_percent]
+
+
 func _refresh_hud() -> void:
+	if pause_possession_label != null:
+		pause_possession_label.visible = match_finished and match_team_size == 11
+		if pause_possession_label.visible:
+			pause_possession_label.text = final_possession_text()
 	var score_text := "FC Matthias %d - %d Real Enroque" % [score[0], score[1]]
 	if score_label.text != score_text:
 		score_label.text = score_text
