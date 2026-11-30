@@ -1022,16 +1022,18 @@ jobs:
           for mode in broadcast tactical; do
             test "$(find "$output" -maxdepth 1 -name "dense-$mode-*.png" | wc -l)" -eq 24
           done
-      - name: Review real simultaneous XI fall using exact uploaded R2 poses
+      - name: Review real simultaneous XI fall using bundled same-kit poses
         shell: bash
         run: |
           set -euo pipefail
-          falls="$RUNNER_TEMP/football-fall-review"
+          falls="$GITHUB_WORKSPACE/games/chess-football-godot/assets/players/fall_recover_v2"
+          directions="$RUNNER_TEMP/football-fall-live-directions"
           output="$GITHUB_WORKSPACE/.artifacts/football-v5-real/dense-fall"
-          python3 scripts/verify_football_fall_r2.py "$falls"
+          "$RUNNER_TEMP/football-art-venv/bin/python" scripts/verify_football_fall_bundle.py --geometry
+          python3 scripts/verify_football_dense_direction_r2.py "$directions" --canonical-names
           godot="$GITHUB_WORKSPACE/.godot-ci/$GODOT_VERSION/godot"
           log="$RUNNER_TEMP/football-double-fall.log"
-          timeout 90s xvfb-run -a "$godot" --windowed --resolution 1280x720 --path games/chess-football-godot --script res://scripts/review_xi_double_fall.gd -- "$RUNNER_TEMP/football-direction-review" "$RUNNER_TEMP/football-dense-v1" "$falls" "$output" 2>&1 | tee "$log"
+          timeout 90s xvfb-run -a "$godot" --windowed --resolution 1280x720 --path games/chess-football-godot --script res://scripts/review_xi_double_fall.gd -- "$directions" "$RUNNER_TEMP/football-dense-v1" "$falls" "$output" 2>&1 | tee "$log"
           if grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|ERROR: Failed to load script' "$log"; then exit 1; fi
           grep -Fq 'FOOTBALL_XI_DOUBLE_FALL_REVIEW_OK clubs=2 frames=32 cameras=2 real_contact=true' "$log"
           test "$(find "$output" -name 'fall-*.png' | wc -l)" -eq 32
@@ -2141,7 +2143,7 @@ jobs:
             install -m 0644 "$unpack/templates/web_nothreads_release.zip" "$dir/web_nothreads_release.zip"
           fi
       - run: python3 scripts/materialize_canonical.py
-      - name: Package exact V5 and complete Dense direction WebP bytes into the Web PCK
+      - name: Package exact V5, Dense and fall WebP bytes into the Web PCK
         shell: bash
         run: |
           set -euo pipefail
@@ -2149,13 +2151,14 @@ jobs:
           python3 scripts/verify_football_v5_r2.py
           python3 scripts/check_football_dense_v1_r2.py
           python3 scripts/verify_football_dense_direction_r2.py "$RUNNER_TEMP/football-bundled-directions" --canonical-names
+          python3 scripts/verify_football_fall_bundle.py
           dest=games/chess-football-godot/assets/players/runtime_atlases
           mkdir -p "$dest"
-          for source in "$FOOTBALL_V5_ASSET_DIR"/*.webp "$RUNNER_TEMP/football-dense-v1"/*.webp "$RUNNER_TEMP/football-bundled-directions"/*.webp; do
+          for source in "$FOOTBALL_V5_ASSET_DIR"/*.webp "$RUNNER_TEMP/football-dense-v1"/*.webp "$RUNNER_TEMP/football-bundled-directions"/*.webp games/chess-football-godot/assets/players/fall_recover_v2/*.webp; do
             test -s "$source"
             cp "$source" "$dest/$(basename "$source").bin"
           done
-          test "$(find "$dest" -maxdepth 1 -type f -name '*.bin' | wc -l)" -eq 18
+          test "$(find "$dest" -maxdepth 1 -type f -name '*.bin' | wc -l)" -eq 20
       - name: Export actual Godot Web build before publish
         shell: bash
         run: |
@@ -2164,7 +2167,7 @@ jobs:
           cd games/chess-football-godot
           "$GITHUB_WORKSPACE/.godot-ci/$GODOT_VERSION/godot" --headless --editor --quit
           "$GITHUB_WORKSPACE/.godot-ci/$GODOT_VERSION/godot" --headless --export-release Web build/web/index.html
-      - name: Attest all ten Dense locomotion sheets in the exported PCK
+      - name: Attest Dense locomotion and fall sheets in the exported PCK
         shell: bash
         run: |
           set -euo pipefail
@@ -2173,17 +2176,19 @@ jobs:
           from prepare_football_direction_review import find_pinned_webps, MAX_PCK
           from check_football_dense_v1_r2 import EXPECTED as dense
           from verify_football_dense_direction_r2 import EXPECTED as directions
+          from verify_football_fall_bundle import EXPECTED as falls
           path = Path("games/chess-football-godot/build/web/index.pck")
           if not 0 < path.stat().st_size <= MAX_PCK:
               raise ValueError("PCK size outside offline review bound")
           pins = {digest: (name, (3072, 144)) for name, (digest, _) in directions.items()}
           pins.update({digest: (name, (3072, 144)) for name, (digest, _) in dense.items() if "_run_front_diagonal_" in name})
-          if len(pins) != 10:
-              raise ValueError("Incomplete pinned Dense locomotion set")
+          pins.update({digest: (name, (2048, 144)) for name, (digest, _) in falls.items()})
+          if len(pins) != 12:
+              raise ValueError("Incomplete pinned Dense and fall set")
           found = find_pinned_webps(path.read_bytes(), pins)
           for name in sorted(found):
               print("FOOTBALL_DENSE_PCK_VERIFIED", name, len(found[name]))
-          print("FOOTBALL_DENSE_PCK_COMPLETE sheets=10 activation=false")
+          print("FOOTBALL_DENSE_PCK_COMPLETE sheets=12 falls=2 activation=true")
           PY
       - uses: actions/setup-node@v4
         with:
