@@ -4595,6 +4595,8 @@ func _update_xi_cut_duel_followthrough() -> void:
 	):
 		return
 	_clear_xi_cut_duel()
+	# Winning a real duel is independent of whether a teammate can overlap.
+	_show_action_feedback("¡REGATE GANADO!")
 	# Only the CURRENT lead outlet can convert a won duel into an overlap.
 	# If no reachable teammate or safe passing corridor exists, no prize.
 	var lead: Footballer = null

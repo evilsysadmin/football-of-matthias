@@ -192,6 +192,9 @@ func _initialize() -> void:
 			break
 	assert(game.xi_breakaway_runner == null)
 	assert(game.xi_cut_duel_owner == null)
+	assert(game.action_feedback_text == "¡REGATE GANADO!",
+		"A physically won cut deserves feedback even with both overlap lanes blocked")
+	assert(game.ball.carrier == carrier)
 
 	# CPU never gets a human-specific prize and the 5v5 remains exact.
 	game.ball.attach_to(game.teams[1][10])
