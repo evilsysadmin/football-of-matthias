@@ -11,7 +11,7 @@ The existing run and eight-frame reception sheets remain untouched.
   takeoff, horizontal extension with both gloves, landing on side, recovery
   to knee, return to standing. Both directions use the same validated
   animation with horizontal mirroring when appropriate.
-- 128×144 normalized transparent cells, 1024×144 strip per team. Use the
+- 160×144 normalized transparent cells, 1280×144 strip per team. Use the
   canonical 130px standing footline; horizontal poses must stay inside the
   cell without shrinking the body. Align ground-contact anchors separately
   for airborne and grounded poses. No painted ball or painted shadow.
@@ -38,3 +38,8 @@ No teleporting the physical keeper or expanding the legal save region
 to compensate for visual motion. A failed unreachable attempt must not
 become a save. Physical diving movement and failed-dive recovery are separate
 gameplay work, not supplied by an atlas.
+
+Art revision 2: eight operator-uploaded strips (both clubs, dive and three
+landing sequences) use the wider cell to retain full horizontal extension.
+The reviewed bytes and separate decoder are tracked in KeeperOps III; the
+existing 128×144 reception atlas remains unchanged.

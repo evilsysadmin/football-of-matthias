@@ -239,6 +239,37 @@ func _initialize() -> void:
 		assert(sprite.animation != &"keeper_catch")
 		assert(xi_presenter.ball_shadow.visible)
 	assert(xi_game.score == xi_score)
+	# Existing visual save fixtures were loose-ball releases, not real shots.
+	assert(xi_game.ball.shot_attempts_by_team == [0, 0])
+	assert(xi_game.ball.keeper_shot_stops_by_team == [0, 0])
+	for team_id in range(2):
+		var keeper: Footballer = xi_game.teams[team_id][0]
+		var shooter: Footballer = xi_game.teams[1 - team_id][10]
+		var toward_field := 1.0 if team_id == 0 else -1.0
+		xi_game.ball.attach_to(shooter)
+		xi_game.ball.release(Vector2(-toward_field, 0.0), 880.0, 0.0, true)
+		xi_game.ball.global_position = keeper.global_position + Vector2(toward_field * 110.0, 0.0)
+		assert(not xi_game._keeper_try_save(keeper))
+		assert(xi_game.ball.keeper_shot_stops_by_team[team_id] == 0)
+		xi_game.ball.global_position = keeper.global_position + Vector2(toward_field * 12.0, 0.0)
+		assert(xi_game._keeper_try_save(keeper))
+		assert(xi_game.ball.keeper_shot_stops_by_team[team_id] == 1)
+		assert(not xi_game._keeper_try_save(keeper))
+		assert(xi_game.ball.keeper_shot_stops_by_team[team_id] == 1)
+		# An equally fast pass caught in the same legal geometry is not a shot.
+		xi_game.ball.attach_to(shooter)
+		xi_game.ball.release(Vector2(-toward_field, 0.0), 880.0)
+		xi_game.ball.global_position = keeper.global_position + Vector2(toward_field * 12.0, 0.0)
+		assert(xi_game._keeper_try_save(keeper))
+		assert(xi_game.ball.keeper_shot_stops_by_team[team_id] == 1)
+	assert(xi_game.ball.shot_attempts_by_team == [1, 1])
+	assert(xi_game.ball.keeper_shot_stops_by_team == [1, 1])
+	xi_game._toggle_pause_menu()
+	xi_game._restart_match()
+	assert(xi_game.ball.shot_attempts_by_team == [0, 0])
+	assert(xi_game.ball.keeper_shot_stops_by_team == [0, 0])
+	assert(xi_game.ball.last_counted_shot_team == -1)
+	print("FOOTBALL_SHOT_STATS_OK controlled_releases=2 keeper_stops=2 passes_excluded=true restart=true")
 	# Skill changes the actual legal reach. The same near-limit shot is
 	# unreachable for a novice but becomes a real lateral save for a veteran.
 	for team_id in range(2):

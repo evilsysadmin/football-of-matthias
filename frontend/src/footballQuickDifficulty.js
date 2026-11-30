@@ -6,11 +6,16 @@ export const FOOTBALL_QUICK_DIFFICULTIES = Object.freeze([
   Object.freeze({ id: 'expert', label: 'Experto', description: 'Reacción rápida y presión exigente.' }),
 ]);
 export const DEFAULT_FOOTBALL_QUICK_DIFFICULTY = 'normal';
+export const FOOTBALL_QUICK_DURATIONS = Object.freeze([3, 5, 10, 15]);
+export const DEFAULT_FOOTBALL_QUICK_DURATION = 5;
+export function normalizeFootballQuickDuration(value) {
+  return FOOTBALL_QUICK_DURATIONS.includes(value) ? value : DEFAULT_FOOTBALL_QUICK_DURATION;
+}
 
 export function normalizeFootballQuickDifficulty(value) {
   return FOOTBALL_QUICK_DIFFICULTIES.some((level) => level.id === value) ? value : DEFAULT_FOOTBALL_QUICK_DIFFICULTY;
 }
-export function footballQuickMatchUrl(url, difficulty = DEFAULT_FOOTBALL_QUICK_DIFFICULTY) {
+export function footballQuickMatchUrl(url, difficulty = DEFAULT_FOOTBALL_QUICK_DIFFICULTY, options = {}) {
   if (!url) return '';
   const result = new URL(url);
   // Fragments are read by Godot at boot, never sent to the release CDN.
@@ -18,6 +23,8 @@ export function footballQuickMatchUrl(url, difficulty = DEFAULT_FOOTBALL_QUICK_D
     && result.hostname === 'assets.chess-studio.shadowops.dpdns.org'
     && /^\/football-of-matthias\/staging\/releases\/[0-9a-f]{16}\/index\.html$/.test(result.pathname);
   // Staging's public quick match is always 11v11; unrelated URLs do not gain XI privileges.
-  result.hash = `football-difficulty=${normalizeFootballQuickDifficulty(difficulty)}${stagingRelease ? '&football-team-size=11' : ''}`;
+  const minutes = normalizeFootballQuickDuration(options?.durationMinutes);
+  const durationFragment = stagingRelease && minutes !== DEFAULT_FOOTBALL_QUICK_DURATION ? `&football-duration=${minutes}` : '';
+  result.hash = `football-difficulty=${normalizeFootballQuickDifficulty(difficulty)}${stagingRelease ? '&football-team-size=11' : ''}${durationFragment}`;
   return result.href;
 }

@@ -71,6 +71,8 @@ func _initialize() -> void:
 	var saw_kickoff := false
 	var resumed := false
 	var initial_goals: int = int(game.score[0]) + int(game.score[1])
+	var expected_possession: Array[float] = [0.0, 0.0]
+	var expected_loose := 0.0
 	for tick in range(TICKS):
 		if tick == 480:
 			game._select_player(game.teams[0][10])
@@ -104,6 +106,12 @@ func _initialize() -> void:
 			game.ball.release(Vector2.RIGHT, 0.0, 0.0, true)
 			game.ball.global_position = Vector2(PITCH.end.x + 25.0, PITCH.get_center().y)
 			injected_goal = true
+		# Independent open-play sample before the same authoritative tick.
+		if not (game.kickoff_active or game.goal_restart_active or game.set_piece_active or game.pause_menu_open):
+			if game.ball.carrier == null:
+				expected_loose += STEP
+			else:
+				expected_possession[game.ball.carrier.team_id] += STEP
 		game._physics_process(STEP)
 		if tick >= 1320 and tick < 2040:
 			saw_throw = saw_throw or (game.set_piece_active and
@@ -135,6 +143,13 @@ func _initialize() -> void:
 			for p: Footballer in game.teams[1]:
 				if p.role != "keeper" and p.velocity.length() > 10.0:
 					moving_cpu += 1
+	for team_id in range(2):
+		assert(is_equal_approx(game.possession_seconds_by_team[team_id], expected_possession[team_id]))
+	assert(is_equal_approx(game.open_play_loose_seconds, expected_loose))
+	assert(expected_possession[0] > 0.0 and expected_possession[1] > 0.0 and expected_loose > 0.0)
+	var expected_home := roundi(100.0 * expected_possession[0] / (expected_possession[0] + expected_possession[1]))
+	assert(game.final_possession_text() == "Posesión controlada · %d%% - %d%%" % [expected_home, 100 - expected_home])
+	assert(not game.pause_possession_label.visible)
 	assert(game.match_seconds >= float(TICKS) * STEP - 0.01)
 	assert(active > 1000 and loose > 0 and cpu > 0 and human > 0)
 	assert(moving_cpu >= 50)
@@ -152,6 +167,9 @@ func _initialize() -> void:
 	game._physics_process(STEP)
 	assert(game.halftime_active and game.pause_menu_open and not game.match_finished)
 	assert(game.match_half == 1 and game.pause_continue_button.text == "SEGUNDA PARTE")
+	assert(not game.pause_possession_label.visible)
+	var interval_possession: Array = game.possession_seconds_by_team.duplicate()
+	var interval_loose: float = game.open_play_loose_seconds
 	assert(is_equal_approx(game.elapsed_match_seconds(), game.match_duration_seconds * 0.5))
 	var interval_clock: float = game.match_seconds
 	game._physics_process(1.0)
@@ -163,12 +181,15 @@ func _initialize() -> void:
 	assert(not game.halftime_active and not game.pause_menu_open and game.match_half == 2)
 	assert(game.kickoff_active and game.kickoff_team_id == 1 - game.opening_kickoff_team)
 	assert(game.score == interval_score and game.match_seconds == interval_clock)
+	assert(game.possession_seconds_by_team == interval_possession and game.open_play_loose_seconds == interval_loose)
 	assert(game.pause_continue_button.text == "CONTINUAR")
 	game.match_duration_seconds = game.elapsed_match_seconds() + STEP * 0.5
 	var final_score: Array = game.score.duplicate()
 	game._physics_process(STEP)
 	assert(game.match_finished and game.pause_menu_open)
 	assert(game.pause_continue_button.disabled)
+	assert(game.pause_possession_label.visible)
+	assert(game.pause_possession_label.text == game.final_possession_text())
 	assert(game.pause_subtitle.text.begins_with("FINAL"))
 	assert(is_equal_approx(game.elapsed_match_seconds(), game.match_duration_seconds))
 	var final_clock: float = game.match_seconds
@@ -186,5 +207,8 @@ func _initialize() -> void:
 	assert(not game.pause_continue_button.disabled and game.kickoff_active)
 	assert(game.elapsed_match_seconds() == 0.0 and game.score == [0, 0])
 	assert(game.match_seconds == final_clock)
+	assert(game.possession_seconds_by_team == [0.0, 0.0] and game.open_play_loose_seconds == 0.0)
+	assert(not game.pause_possession_label.visible)
+	assert(game.final_possession_text().contains("sin datos"))
 	print("FOOTBALL_XI_FULL_TIME_OK final_score=true clock_clamped=true frozen=true restart=true halftime=true alternate_kickoff=true")
 	quit(0)
