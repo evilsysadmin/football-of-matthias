@@ -11,6 +11,32 @@ const PENALTY_AREA_DEPTH := 265.0
 const PENALTY_AREA_HALF_WIDTH := 215.0
 const PENALTY_SPOT_DEPTH := 175.0
 
+# XI uses metres mapped to pitch units; preserve the historical arcade
+# layout for the exact five-a-side pitch. Both referee and paint use these.
+static func regulation_units(metres: float, pitch: Rect2) -> float:
+	return metres * pitch.size.x / 105.0
+
+static func penalty_area_depth(pitch: Rect2 = PITCH_RECT) -> float:
+	return PENALTY_AREA_DEPTH if pitch == PITCH_RECT else regulation_units(16.5, pitch)
+
+static func penalty_area_half_width(pitch: Rect2 = PITCH_RECT) -> float:
+	return PENALTY_AREA_HALF_WIDTH if pitch == PITCH_RECT else regulation_units(20.16, pitch)
+
+static func penalty_spot_depth(pitch: Rect2 = PITCH_RECT) -> float:
+	return PENALTY_SPOT_DEPTH if pitch == PITCH_RECT else regulation_units(11.0, pitch)
+
+static func goal_area_depth(pitch: Rect2 = PITCH_RECT) -> float:
+	return PENALTY_AREA_DEPTH * 0.40 if pitch == PITCH_RECT else regulation_units(5.5, pitch)
+
+static func goal_area_half_width(pitch: Rect2 = PITCH_RECT) -> float:
+	return PENALTY_AREA_HALF_WIDTH * 0.79 if pitch == PITCH_RECT else regulation_units(9.16, pitch)
+
+static func penalty_arc_radius(pitch: Rect2 = PITCH_RECT) -> float:
+	return PENALTY_AREA_DEPTH * 0.58 if pitch == PITCH_RECT else regulation_units(9.15, pitch)
+
+static func center_circle_radius(pitch: Rect2 = PITCH_RECT) -> float:
+	return 105.0 if pitch == PITCH_RECT else regulation_units(9.15, pitch)
+
 # Vertical simulation uses pitch-space units. With the current 3D contract
 # (WORLD_SCALE 0.014, ground ball centre 0.18, radius 0.16, 1.50 crossbar
 # centre and 0.075 bar thickness), about 80 units is the highest ball centre
