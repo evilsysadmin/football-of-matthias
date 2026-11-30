@@ -419,7 +419,8 @@ var match_seconds: float = 0.0
 # Internal AI/cooldown time stays monotonic across menu restarts.
 var match_started_at: float = 0.0
 # Quick XI matches: real simulation seconds, zero opts out for a sandbox.
-@export var match_duration_seconds: float = 300.0
+@export var match_duration_seconds: float = 600.0
+const FOOTBALL_REGULATION_SECONDS := 90.0 * 60.0
 var match_finished: bool = false
 # Controlled possession during open play only; loose-ball time is separate.
 var possession_seconds_by_team: Array[float] = [0.0, 0.0]
@@ -1467,6 +1468,18 @@ func _xi_pass_charge_label() -> String:
 func elapsed_match_seconds() -> float:
 	return maxf(0.0, match_seconds - match_started_at)
 
+# Display only. Never feed this scaled time into AI, movement or cooldowns.
+func football_clock_seconds() -> float:
+	var elapsed := elapsed_match_seconds()
+	if match_team_size != 11 or match_duration_seconds <= 0.0:
+		return elapsed
+	if match_finished:
+		return FOOTBALL_REGULATION_SECONDS
+	if halftime_active:
+		return FOOTBALL_REGULATION_SECONDS * 0.5
+	return clampf(elapsed / match_duration_seconds, 0.0, 1.0) * FOOTBALL_REGULATION_SECONDS
+
+
 static func format_match_clock(seconds: float) -> String:
 	var whole := floori(maxf(0.0, seconds))
 	return "%02d:%02d" % [floori(float(whole) / 60.0), whole % 60]
@@ -1498,7 +1511,7 @@ func _refresh_hud() -> void:
 	var score_text := "FC Matthias %d - %d Real Enroque" % [score[0], score[1]]
 	if score_label.text != score_text:
 		score_label.text = score_text
-	var clock_text := format_match_clock(elapsed_match_seconds())
+	var clock_text := format_match_clock(football_clock_seconds())
 	if match_clock_label.text != clock_text:
 		match_clock_label.text = clock_text
 	if match_finished:

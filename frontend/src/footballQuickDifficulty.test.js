@@ -23,15 +23,15 @@ describe('Football quick match levels', () => {
   });
 
   it('encodes only supported nondefault XI durations on staging releases', () => {
-    expect(FOOTBALL_QUICK_DURATIONS).toEqual([3, 5, 10, 15]);
-    for (const durationMinutes of [3, 10, 15]) {
+    expect(FOOTBALL_QUICK_DURATIONS).toEqual([3, 5, 10, 15, 30]);
+    for (const durationMinutes of [3, 5, 15, 30]) {
       const resolved = new URL(footballQuickMatchUrl(release, 'hard', { durationMinutes }));
       expect(new URLSearchParams(resolved.hash.slice(1)).get('football-duration')).toBe(String(durationMinutes));
     }
-    for (const durationMinutes of [5, 0, -1, 999, '10', null]) {
+    for (const durationMinutes of [10, 0, -1, 999, '10', null]) {
       expect(footballQuickMatchUrl(release, 'hard', { durationMinutes })).toBe(release + '#football-difficulty=hard&football-team-size=11');
     }
-    expect(normalizeFootballQuickDuration(undefined)).toBe(5);
+    expect(normalizeFootballQuickDuration(undefined)).toBe(10);
     expect(footballQuickMatchUrl('https://example.org/foo.html', 'easy', { durationMinutes: 10 })).toBe('https://example.org/foo.html#football-difficulty=easy');
   });
 

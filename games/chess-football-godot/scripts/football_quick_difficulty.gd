@@ -31,23 +31,26 @@ static func profile(level: String) -> Dictionary:
 	return PROFILES[normalize(level)]
 
 # Only exact supported presets, never an arbitrary duration or unlimited web match.
+const DEFAULT_DURATION_SECONDS := 600.0
 static func duration_seconds_from_hash(fragment: String) -> float:
 	var found := ""
 	var seen := false
 	for pair in fragment.trim_prefix("#").split("&"):
 		if pair.begins_with("football-duration="):
 			if seen:
-				return 300.0
+				return DEFAULT_DURATION_SECONDS
 			seen = true
 			found = pair.trim_prefix("football-duration=")
 	match found:
 		"3": return 180.0
-		"10": return 600.0
+		"5": return 300.0
+		"10": return DEFAULT_DURATION_SECONDS
 		"15": return 900.0
-	return 300.0
+		"30": return 1800.0
+	return DEFAULT_DURATION_SECONDS
 
 static func read_browser_duration_seconds() -> float:
 	if not OS.has_feature("web"):
-		return 300.0
+		return DEFAULT_DURATION_SECONDS
 	var fragment: Variant = JavaScriptBridge.eval("window.location.hash")
-	return duration_seconds_from_hash(fragment) if fragment is String else 300.0
+	return duration_seconds_from_hash(fragment) if fragment is String else DEFAULT_DURATION_SECONDS
