@@ -122,11 +122,19 @@ func _initialize() -> void:
 		var attacking_direction: float = 1.0 if attacking_team == 0 else -1.0
 		var goal: Vector2 = ChessFootballMath.goal_center(attacking_team, XI)
 		var mark: Vector2 = goal - Vector2(
-			attacking_direction * ChessFootballMath.PENALTY_SPOT_DEPTH, 0.0
+			attacking_direction * ChessFootballMath.penalty_spot_depth(XI), 0.0
 		)
 		assert(game.debug_penalty_area_contains(
 			attacking_team, goal - Vector2(attacking_direction * 120.0, 0.0)
 		), "XI referee missed a foul inside the REAL penalty area")
+		var box_depth := ChessFootballMath.penalty_area_depth(XI)
+		var box_half_width := ChessFootballMath.penalty_area_half_width(XI)
+		assert(game.debug_penalty_area_contains(attacking_team, goal + Vector2(
+			-attacking_direction * (box_depth - 1.0), box_half_width - 1.0)))
+		assert(not game.debug_penalty_area_contains(attacking_team, goal + Vector2(
+			-attacking_direction * (box_depth + 1.0), 0.0)))
+		assert(not game.debug_penalty_area_contains(attacking_team, goal + Vector2(
+			-attacking_direction * 100.0, box_half_width + 1.0)))
 		assert(not game.debug_penalty_area_contains(
 			attacking_team, FIVE.get_center()
 		), "XI penalty area must not be measured on the old 5v5 pitch")
@@ -161,9 +169,9 @@ func _initialize() -> void:
 				outfielders += 1
 				assert(
 					(goal.x - player.global_position.x) * attacking_direction
-					> ChessFootballMath.PENALTY_AREA_DEPTH + 135.0
+					> ChessFootballMath.penalty_area_depth(XI) + 135.0
 				, "Non-kicking XI outfielder is inside the penalty area")
-				assert(player.global_position.distance_to(mark) > 185.0,
+				assert(player.global_position.distance_to(mark) > ChessFootballMath.penalty_arc_radius(XI),
 					"Non-kicking XI outfielder is inside the penalty arc")
 		assert(outfielders == 19, "11v11 needs 19 non-kicking outfield players")
 		if attacking_team == 0:

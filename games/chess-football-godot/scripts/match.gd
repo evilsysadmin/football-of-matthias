@@ -5299,18 +5299,18 @@ func _in_penalty_area(attacking_team_id: int, point: Vector2) -> bool:
 	var pitch := match_pitch
 	var center_y := pitch.get_center().y
 	var inside_depth := (
-		point.x >= pitch.end.x - ChessFootballMath.PENALTY_AREA_DEPTH
+		point.x >= pitch.end.x - ChessFootballMath.penalty_area_depth(match_pitch)
 		if attacking_team_id == 0
-		else point.x <= pitch.position.x + ChessFootballMath.PENALTY_AREA_DEPTH
+		else point.x <= pitch.position.x + ChessFootballMath.penalty_area_depth(match_pitch)
 	)
-	return inside_depth and absf(point.y - center_y) <= ChessFootballMath.PENALTY_AREA_HALF_WIDTH
+	return inside_depth and absf(point.y - center_y) <= ChessFootballMath.penalty_area_half_width(match_pitch)
 
 func _penalty_spot(attacking_team_id: int) -> Vector2:
 	var pitch := match_pitch
 	var x := (
-		pitch.end.x - ChessFootballMath.PENALTY_SPOT_DEPTH
+		pitch.end.x - ChessFootballMath.penalty_spot_depth(match_pitch)
 		if attacking_team_id == 0
-		else pitch.position.x + ChessFootballMath.PENALTY_SPOT_DEPTH
+		else pitch.position.x + ChessFootballMath.penalty_spot_depth(match_pitch)
 	)
 	return Vector2(x, pitch.get_center().y)
 
@@ -5445,7 +5445,7 @@ func _arrange_xi_penalty_formation() -> void:
 	var defending_team_id: int = 1 - set_piece_team_id
 	var keeper: Footballer = teams[defending_team_id][0]
 	_place_restart_player(keeper, Vector2(goal.x - direction * 42.0, goal.y))
-	var outside_depth: float = ChessFootballMath.PENALTY_AREA_DEPTH + 170.0
+	var outside_depth: float = ChessFootballMath.penalty_area_depth(match_pitch) + 170.0
 	var attacking_lanes: Array[float] = [-660.0, -330.0, 0.0, 330.0, 660.0]
 	var defending_lanes: Array[float] = [-810.0, -480.0, -150.0, 180.0, 510.0]
 	var attack_index := 0
@@ -5494,7 +5494,7 @@ func _arrange_set_piece_formation(kind: String) -> void:
 			defending_keeper,
 			Vector2(target_goal.x - direction * 42.0, target_goal.y),
 		)
-		var outside_x := target_goal.x - direction * (ChessFootballMath.PENALTY_AREA_DEPTH + 145.0)
+		var outside_x := target_goal.x - direction * (ChessFootballMath.penalty_area_depth(match_pitch) + 145.0)
 		var attack_slots: Array[Vector2] = [
 			Vector2(outside_x - direction * 45.0, center.y - 260.0),
 			Vector2(outside_x - direction * 95.0, center.y),

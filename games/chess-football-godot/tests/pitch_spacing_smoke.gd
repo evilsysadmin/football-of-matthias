@@ -74,6 +74,19 @@ func _initialize() -> void:
 	var full_pitch: Rect2 = Formation.ELEVEN_PITCH_RECT
 	assert(full_pitch.size == Vector2(4000.0, 2600.0))
 	assert(full_pitch.get_center() == pitch.get_center())
+	# Verify actual proportions rather than merely the aspect ratio.
+	var units_per_metre := full_pitch.size.x / 105.0
+	assert(is_equal_approx(ChessFootballMath.penalty_area_depth(full_pitch) / units_per_metre, 16.5))
+	assert(is_equal_approx(ChessFootballMath.penalty_area_half_width(full_pitch) * 2.0 / units_per_metre, 40.32))
+	assert(is_equal_approx(ChessFootballMath.penalty_spot_depth(full_pitch) / units_per_metre, 11.0))
+	assert(is_equal_approx(ChessFootballMath.goal_area_depth(full_pitch) / units_per_metre, 5.5))
+	assert(is_equal_approx(ChessFootballMath.goal_area_half_width(full_pitch) * 2.0 / units_per_metre, 18.32))
+	assert(is_equal_approx(ChessFootballMath.penalty_arc_radius(full_pitch) / units_per_metre, 9.15))
+	assert(is_equal_approx(ChessFootballMath.center_circle_radius(full_pitch) / units_per_metre, 9.15))
+	assert(ChessFootballMath.penalty_area_depth(pitch) == 265.0)
+	assert(ChessFootballMath.penalty_area_half_width(pitch) == 215.0)
+	assert(ChessFootballMath.penalty_spot_depth(pitch) == 175.0)
+	assert(ChessFootballMath.center_circle_radius(pitch) == 105.0)
 	assert(absf(full_pitch.size.x / full_pitch.size.y - 105.0 / 68.0) < 0.01)
 	for team_id in range(2):
 		var positions: Array[Vector2] = []
