@@ -142,6 +142,7 @@ const XI_KEEPER_SAVE_BALL_REACH := 0.20
 const BALL_VISUAL_SPIN_PER_PIXEL := 0.004
 # XI only: presentation-space calibration, never the 2D collision radius.
 const XI_BALL_VISUAL_RADIUS := ChessFootballMath.XI_BALL_WORLD_RADIUS
+const XI_BALL_SHADOW_RADIUS := XI_BALL_VISUAL_RADIUS * (0.082 / 0.12)
 const LEGACY_BALL_VISUAL_RADIUS := 0.16
 const BALL_VISUAL_GROUND_CLEARANCE := ChessFootballMath.BALL_GROUND_CLEARANCE
 
@@ -2884,8 +2885,8 @@ func _build_ball() -> void:
 	ball_node = MeshInstance3D.new()
 	var sphere := SphereMesh.new()
 	# Only the XI mesh gets a slightly smaller football relative to the
-	# approved player sprites. 2D ball radius, contacts, saves and shots do
-	# not change; the legacy 5v5 visual proportions stay untouched.
+	# approved player sprites. Woodwork clearance follows its shared radius;
+	# other 2D contact/shot mechanics and legacy 5v5 are unchanged.
 	var xi_ball: bool = match_node.match_team_size == 11
 	sphere.radius = XI_BALL_VISUAL_RADIUS if xi_ball else LEGACY_BALL_VISUAL_RADIUS
 	sphere.height = sphere.radius * 2.0
@@ -2901,8 +2902,8 @@ func _build_ball() -> void:
 	ball_shadow = MeshInstance3D.new()
 	var shadow_mesh := CylinderMesh.new()
 	# Match the slightly smaller XI footprint without changing its physics.
-	shadow_mesh.top_radius = 0.082 if xi_ball else 0.105
-	shadow_mesh.bottom_radius = 0.082 if xi_ball else 0.105
+	shadow_mesh.top_radius = XI_BALL_SHADOW_RADIUS if xi_ball else 0.105
+	shadow_mesh.bottom_radius = XI_BALL_SHADOW_RADIUS if xi_ball else 0.105
 	shadow_mesh.height = 0.008
 	ball_shadow.mesh = shadow_mesh
 	ball_shadow.material_override = _material(Color(0.012, 0.020, 0.015), 1.0)
