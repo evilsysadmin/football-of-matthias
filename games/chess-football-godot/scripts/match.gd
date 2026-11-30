@@ -422,6 +422,9 @@ var match_started_at: float = 0.0
 @export var match_duration_seconds: float = 600.0
 const FOOTBALL_REGULATION_SECONDS := 90.0 * 60.0
 var match_finished: bool = false
+# Controlled possession during open play only; loose-ball time is separate.
+var possession_seconds_by_team: Array[float] = [0.0, 0.0]
+var open_play_loose_seconds: float = 0.0
 var halftime_active: bool = false
 var match_half: int = 1
 var opening_kickoff_team: int = 0
@@ -546,6 +549,12 @@ var pending_tackle_seconds: float = 0.0
 # Opt-in only, no per-frame overlay work while hidden.
 var performance_label: Label
 var performance_refresh_seconds: float = 0.0
+# F2-only monotonic interval between process callbacks, not GPU timings.
+var performance_frame_previous_usec: int = -1
+var performance_frame_max_ms: float = 0.0
+var performance_frame_slow_count: int = 0
+var performance_frame_samples: int = 0
+const PERFORMANCE_SLOW_FRAME_USEC := 33333
 # F2-only local continuity diagnostic. A change of controlled actor must
 # never be counted as movement of the same physical footballer.
 var performance_motion_id: int = 0
@@ -572,6 +581,7 @@ var pause_overlay: ColorRect
 var pause_exit_button: Button
 var pause_continue_button: Button
 var pause_subtitle: Label
+var pause_possession_label: Label
 var pause_menu_button: Button
 var pause_sfx_button: Button
 var pause_menu_center: CenterContainer
@@ -617,6 +627,35 @@ func _set_quick_difficulty(level: String) -> void:
 
 func _ai_cpu_intensity(base: float) -> float:
 	return clampf(base * float(quick_difficulty_profile["effort"]), 0.35, 1.0)
+
+func _process(_delta: float) -> void:
+	if performance_label == null or not performance_label.visible:
+		return
+	# A suspended/unfocused browser tab or a pause is not a gameplay hitch.
+	if pause_menu_open or not get_window().has_focus():
+		performance_frame_previous_usec = -1
+		return
+	_sample_performance_frame(Time.get_ticks_usec())
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		performance_frame_previous_usec = -1
+
+
+func _sample_performance_frame(now_usec: int) -> void:
+	if performance_label == null or not performance_label.visible:
+		return
+	var previous := performance_frame_previous_usec
+	performance_frame_previous_usec = now_usec
+	if previous < 0 or now_usec <= previous:
+		return
+	var elapsed := now_usec - previous
+	performance_frame_samples += 1
+	performance_frame_max_ms = maxf(performance_frame_max_ms, float(elapsed) / 1000.0)
+	if elapsed > PERFORMANCE_SLOW_FRAME_USEC:
+		performance_frame_slow_count += 1
+
 
 func _physics_process(delta: float) -> void:
 	_update_performance_overlay(delta)
@@ -666,6 +705,7 @@ func _physics_process(delta: float) -> void:
 		_update_3d_presentation(delta)
 		_refresh_hud()
 		return
+	_record_open_play_possession(delta)
 	_update_ai_adaptation()
 	_handle_human(delta)
 	# The human's Q / E / F input wins this frame. After that, a nearby
@@ -743,6 +783,10 @@ func _toggle_performance_overlay() -> void:
 		return
 	performance_label.visible = not performance_label.visible
 	performance_refresh_seconds = 0.0
+	performance_frame_previous_usec = -1
+	performance_frame_max_ms = 0.0
+	performance_frame_slow_count = 0
+	performance_frame_samples = 0
 	performance_motion_id = 0
 	performance_motion_max_step = 0.0
 	performance_motion_switches = 0
@@ -817,6 +861,9 @@ func _update_performance_overlay(delta: float) -> void:
 	performance_label.text += "\nXI paso máx. %.1f (%s) · Saltos >%.0f: %d" % [
 		performance_actor_max_step, performance_actor_max_identity if not performance_actor_max_identity.is_empty() else "—",
 		PERFORMANCE_ACTOR_LARGE_STEP, performance_actor_large_steps
+	]
+	performance_label.text += "\nIntervalo máx. %.1f ms · >33,3 ms: %d/%d" % [
+		performance_frame_max_ms, performance_frame_slow_count, performance_frame_samples
 	]
 
 func _create_audio() -> void:
@@ -1018,7 +1065,7 @@ func _create_hud() -> void:
 	performance_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	performance_label.offset_left = -440.0
 	performance_label.offset_right = -16.0
-	performance_label.offset_top = -86.0
+	performance_label.offset_top = -106.0
 	performance_label.offset_bottom = -12.0
 	_create_pause_menu(hud)
 
@@ -1056,6 +1103,13 @@ func _create_pause_menu(hud: CanvasLayer) -> void:
 	subtitle.add_theme_font_size_override("font_size", 14)
 	subtitle.add_theme_color_override("font_color", Color(1.0, 0.82, 0.28))
 	box.add_child(subtitle)
+
+	pause_possession_label = Label.new()
+	pause_possession_label.name = "FinalPossession"
+	pause_possession_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pause_possession_label.add_theme_font_size_override("font_size", 14)
+	pause_possession_label.hide()
+	box.add_child(pause_possession_label)
 
 	pause_exit_button = _menu_button("SALIR")
 	pause_exit_button.pressed.connect(_exit_to_host)
@@ -1307,8 +1361,11 @@ func _restart_match() -> void:
 	pause_continue_button.disabled = false
 	pause_subtitle.text = "PARTIDO EN PAUSA · " + quick_difficulty.to_upper()
 	match_started_at = match_seconds
+	possession_seconds_by_team = [0.0, 0.0]
+	open_play_loose_seconds = 0.0
 	score = [0, 0]
 	last_goal_text = ""
+	ball.reset_shot_statistics()
 	_reset_ai_adaptation()
 	opening_kickoff_team = randi_range(0, 1)
 	_prepare_kickoff(opening_kickoff_team, true)
@@ -1427,7 +1484,30 @@ static func format_match_clock(seconds: float) -> String:
 	var whole := floori(maxf(0.0, seconds))
 	return "%02d:%02d" % [floori(float(whole) / 60.0), whole % 60]
 
+func _record_open_play_possession(delta: float) -> void:
+	if match_team_size != 11 or delta <= 0.0:
+		return
+	if ball.carrier == null:
+		open_play_loose_seconds += delta
+	else:
+		var team_id: int = ball.carrier.team_id
+		if team_id in [0, 1]:
+			possession_seconds_by_team[team_id] += delta
+
+
+func final_possession_text() -> String:
+	var controlled_seconds := possession_seconds_by_team[0] + possession_seconds_by_team[1]
+	if controlled_seconds <= 0.0:
+		return "Posesión controlada · sin datos"
+	var home_percent := clampi(roundi(100.0 * possession_seconds_by_team[0] / controlled_seconds), 0, 100)
+	return "Posesión controlada · %d%% - %d%%" % [home_percent, 100 - home_percent]
+
+
 func _refresh_hud() -> void:
+	if pause_possession_label != null:
+		pause_possession_label.visible = match_finished and match_team_size == 11
+		if pause_possession_label.visible:
+			pause_possession_label.text = final_possession_text()
 	var score_text := "FC Matthias %d - %d Real Enroque" % [score[0], score[1]]
 	if score_label.text != score_text:
 		score_label.text = score_text
@@ -3769,6 +3849,7 @@ func _keeper_try_save(keeper: Footballer) -> bool:
 	if audio_fx != null:
 		audio_fx.play_keeper_save(spectacular_save)
 	keeper.begin_keeper_hold(KEEPER_HOLD_SECONDS)
+	ball.record_keeper_shot_stop(keeper)
 	ball.attach_to(keeper)
 	if keeper.team_id == 0:
 		_select_player(keeper)

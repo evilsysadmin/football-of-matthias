@@ -12,6 +12,11 @@ var last_touch_team_id: int = -1
 # masquerade as a close shot at the other goal line.
 var last_release_was_shot: bool = false
 var shot_flight_seconds: float = 0.0
+# Match-local counting, separate from the transient audio provenance above.
+# Only an actual controlled shot release earns an attempt; no loose-ball poke.
+var shot_attempts_by_team: Array[int] = [0, 0]
+var keeper_shot_stops_by_team: Array[int] = [0, 0]
+var last_counted_shot_team: int = -1
 var friction: float = 0.965
 var fast_ball_friction: float = 0.982
 var max_speed: float = 1260.0
@@ -39,6 +44,7 @@ var contact_reclaim_block_player: Footballer = null
 var contact_reclaim_block_seconds: float = 0.0
 
 func attach_to(player: Footballer, preserve_contact: bool = false) -> void:
+	last_counted_shot_team = -1
 	last_release_was_shot = false
 	shot_flight_seconds = 0.0
 	reclaim_block_player = null
@@ -73,6 +79,12 @@ func release(direction: Vector2, power: float, lift_velocity: float = 0.0, is_sh
 	contact_reclaim_block_player = null
 	contact_reclaim_block_seconds = 0.0
 	var previous_carrier: Footballer = carrier
+	last_counted_shot_team = -1
+	if is_shot and power > 0.0 and previous_carrier != null:
+		var shooter_team: int = previous_carrier.team_id
+		if shooter_team in [0, 1]:
+			shot_attempts_by_team[shooter_team] += 1
+			last_counted_shot_team = shooter_team
 	if previous_carrier != null:
 		last_touch_team_id = previous_carrier.team_id
 		previous_carrier.has_ball = false
@@ -86,6 +98,24 @@ func release(direction: Vector2, power: float, lift_velocity: float = 0.0, is_sh
 	velocity = dir * minf(power, max_speed)
 	flight_height = 0.0
 	vertical_velocity = maxf(0.0, lift_velocity)
+
+# Called only by the match after a legal keeper-save geometry check.
+# A caught cross/pass or teammate's ball is not an opposition shot stop.
+# Consume the provenance so the same shot can never be counted twice.
+func record_keeper_shot_stop(keeper: Footballer) -> void:
+	if carrier != null or not last_release_was_shot or keeper.role != "keeper":
+		return
+	if keeper.team_id not in [0, 1] or last_counted_shot_team != 1 - keeper.team_id:
+		return
+	keeper_shot_stops_by_team[keeper.team_id] += 1
+	last_counted_shot_team = -1
+
+
+func reset_shot_statistics() -> void:
+	shot_attempts_by_team = [0, 0]
+	keeper_shot_stops_by_team = [0, 0]
+	last_counted_shot_team = -1
+
 
 func tick_ball(delta: float) -> void:
 	if last_release_was_shot and carrier == null:
