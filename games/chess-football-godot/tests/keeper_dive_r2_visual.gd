@@ -47,6 +47,12 @@ func _initialize() -> void:
 		presenter.sync_presentation(0.0, "broadcast")
 		var sprite: AnimatedSprite3D = presenter.player_sprites[keeper.get_instance_id()]
 		var proxy: Node3D = presenter.player_nodes[keeper.get_instance_id()]
+		# XI renders a QuadMesh; AnimatedSprite3D is only the hidden frame driver.
+		var raster := presenter.xi_raster_meshes[keeper.get_instance_id()] as MeshInstance3D
+		assert(raster != null and raster.is_visible_in_tree() and not sprite.is_visible_in_tree())
+		var panel := raster.mesh as QuadMesh
+		var material := raster.material_override as StandardMaterial3D
+		assert(panel != null and material != null)
 		var shadow := proxy.get_node_or_null("ContactShadow") as MeshInstance3D
 		assert(shadow != null and shadow.visible)
 		var ordinary_texture := sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame)
@@ -84,12 +90,27 @@ func _initialize() -> void:
 			sprite.rotation.z = 0.0
 			sprite.scale = Vector3(body_scale, body_scale, 1.0)
 			sprite.flip_h = false
+			# Apply the authored candidate to the real visible XI body, keeping
+			# the review's fixed ground baseline (no per-frame alpha grounding).
+			raster.position = sprite.position
+			raster.rotation = sprite.rotation
+			raster.scale = sprite.scale
+			material.uv1_scale = Vector3.ONE
+			material.uv1_offset = Vector3.ZERO
+			material.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+			var crop_hashes := {}
 			var montage := Image.create(TILE.x * 4, TILE.y * 2, false, Image.FORMAT_RGBA8)
 			for frame_id in range(8):
 				sprite.frame = frame_id
+				var candidate: Texture2D = sprite.sprite_frames.get_frame_texture(animation, frame_id)
+				assert(candidate == frames[frame_id])
+				panel.size = Vector2(candidate.get_width(), candidate.get_height()) * sprite.pixel_size
+				material.albedo_texture = candidate
 				await process_frame
 				await RenderingServer.frame_post_draw
 				assert(sprite.animation == animation and sprite.frame == frame_id)
+				assert(raster.is_visible_in_tree() and material.albedo_texture == candidate,
+					"Review must display the verified candidate on the visible XI quad")
 				assert(keeper.global_position == centre and shadow.global_position == shadow_position)
 				var image := viewport.get_texture().get_image()
 				assert(image != null and not image.is_empty())
@@ -98,10 +119,14 @@ func _initialize() -> void:
 				assert(corner.x + TILE.x <= image.get_width() and corner.y + TILE.y <= image.get_height())
 				var crop := image.get_region(Rect2i(corner, TILE))
 				crop.convert(Image.FORMAT_RGBA8)
+				var digest := crop.get_data().hex_encode().sha256_text()
+				assert(not crop_hashes.has(digest), "Repeated rendered keeper pose: %s %d" % [action, frame_id])
+				crop_hashes[digest] = true
 				montage.blit_rect(crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(
 					(frame_id % 4) * TILE.x, int(frame_id / 4.0) * TILE.y
 				))
 				captures += 1
+			assert(crop_hashes.size() == 8)
 			montage.resize(montage.get_width() * 3, montage.get_height() * 3, Image.INTERPOLATE_NEAREST)
 			var name := String(meta["file"]).trim_suffix(".webp") + "-godot-review.png"
 			assert(montage.save_png(output_dir.path_join(name)) == OK)
