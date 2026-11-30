@@ -6,6 +6,7 @@ extends RefCounted
 const META_PATH := "res://optional_keeper_dive_v1.json"
 const CELL_SIZE := Vector2i(160, 144)
 const SHEET_SIZE := Vector2i(1280, 144)
+const FOOTLINE := 130
 const ACTIONS := ["dive", "land_belly", "land_side", "land_roll"]
 const ROOT := "https://pub-cda6a24cd2f94f7eaaf4d112351bf526.r2.dev/atlases/v1/"
 
@@ -51,9 +52,35 @@ static func frames_from_verified_bytes(payload: PackedByteArray, source: Diction
 		var bounds := region.get_used_rect()
 		if bounds.position.x < 5 or bounds.end.x > 155 or bounds.position.y < 4:
 			return []
-		if bounds.size.x < 40 or bounds.size.y < 25 or bounds.end.y != 130 - int(lifts[index]):
+		if bounds.size.x < 40 or bounds.size.y < 25 or bounds.end.y != FOOTLINE - int(lifts[index]):
 			return []
 		crops.append(region)
 	for crop in crops:
 		textures.append(ImageTexture.create_from_image(crop))
 	return textures
+
+# Authored grip points are cell-local coordinates measured from the top-left
+# edge, with pixel centres at half-integer coordinates. Return a displacement
+# from the fixed standing footline in billboard pixels (+y is up). Mirroring
+# must reflect x only. Missing/unreviewed points deliberately have no fallback:
+# never guess a ball attachment from the silhouette or alpha bounds.
+static func grip_offset_px(source: Dictionary, frame: int, mirrored: bool) -> Variant:
+	if frame < 0 or frame >= 8:
+		return null
+	var anchors: Variant = source.get("grip_px", null)
+	if not anchors is Array or anchors.size() != 8:
+		return null
+	var point: Variant = anchors[frame]
+	if not point is Array or point.size() != 2:
+		return null
+	for component in point:
+		if typeof(component) not in [TYPE_INT, TYPE_FLOAT]:
+			return null
+		if not is_finite(float(component)):
+			return null
+	var x := float(point[0])
+	var y := float(point[1])
+	if x < 0.0 or x >= float(CELL_SIZE.x) or y < 0.0 or y >= float(CELL_SIZE.y):
+		return null
+	var horizontal := x - float(CELL_SIZE.x) / 2.0
+	return Vector2(-horizontal if mirrored else horizontal, float(FOOTLINE) - y)
