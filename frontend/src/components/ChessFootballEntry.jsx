@@ -9,7 +9,7 @@ import { getDevelopedFootballRoster, FOOTBALL_MAX_GROWTH_PER_ATTRIBUTE } from '.
 import { createFootballCareer, editFootballCareer, playFootballCareerRound, startNextFootballSeason, FOOTBALL_CAREER_MAX_SEASONS, readFootballCareer, replayFootballCareer, writeFootballCareer } from '../footballManagerCareer.js';
 import { getFootballClubRoster, getDefaultFootballLineup, FOOTBALL_FIVE_POSITIONS, getFootballFatigue } from '../footballManagerRoster.js';
 import { FOOTBALL_SCOUTING_ATTRIBUTES } from '../footballPlayerProfiles.js';
-import { FOOTBALL_QUICK_DIFFICULTIES, DEFAULT_FOOTBALL_QUICK_DIFFICULTY } from '../footballQuickDifficulty.js';
+import { FOOTBALL_QUICK_DIFFICULTIES, DEFAULT_FOOTBALL_QUICK_DIFFICULTY, FOOTBALL_QUICK_DURATIONS, DEFAULT_FOOTBALL_QUICK_DURATION } from '../footballQuickDifficulty.js';
 import { resolveChessFootballGodotUrl } from '../chessFootballGodotRuntime.js';
 import { FOOTBALL_BUILD_ID } from '../releaseUpdate.js';
 import './ChessFootballEntry.css';
@@ -92,6 +92,7 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
   const [view, setView] = useState('welcome');
   const [welcomeArtAvailable, setWelcomeArtAvailable] = useState(true);
   const [quickDifficulty, setQuickDifficulty] = useState(DEFAULT_FOOTBALL_QUICK_DIFFICULTY);
+  const [quickDuration, setQuickDuration] = useState(DEFAULT_FOOTBALL_QUICK_DURATION);
   const scrollSurface = useRef(null);
   const [selectedClubId, setSelectedClubId] = useState(null);
   const [season, setSeason] = useState(null);
@@ -249,7 +250,7 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
   if (view === 'match') {
     return (
       <Suspense fallback={<div className="chess-football-entry__loading" role="status">Preparando el campo…</div>}>
-        <ChessFootballGodotHost difficulty={quickDifficulty} onExit={() => setView('welcome')} />
+        <ChessFootballGodotHost difficulty={quickDifficulty} durationMinutes={quickDuration} onExit={() => setView('welcome')} />
       </Suspense>
     );
   }
@@ -329,6 +330,11 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
                 </div>
                 <div className="chess-football-entry__quick-details">
                   <span>11 contra 11</span><span>Campo completo</span>
+                  <label className="chess-football-entry__quick-duration">Duración del partido
+                    <select value={quickDuration} onChange={(event) => setQuickDuration(Number(event.target.value))}>
+                      {FOOTBALL_QUICK_DURATIONS.map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
+                    </select>
+                  </label>
                 </div>
               </div>
               <div className="chess-football-entry__quick-pitch" aria-hidden="true">
