@@ -7,6 +7,11 @@ func _initialize() -> void:
 	assert(Difficulty.from_hash("#football-difficulty=expert") == "expert")
 	for invalid in ["", "#football-difficulty=foo", "#football-difficulty=expert%0A", "#other=hard"]:
 		assert(Difficulty.from_hash(invalid) == "normal")
+	assert(Difficulty.duration_seconds_from_hash("#football-difficulty=hard&football-team-size=11&football-duration=3") == 180.0)
+	assert(Difficulty.duration_seconds_from_hash("#football-duration=10") == 600.0)
+	assert(Difficulty.duration_seconds_from_hash("#football-duration=15") == 900.0)
+	for invalid in ["", "#football-duration=0", "#football-duration=99", "#football-duration=10.0", "#football-duration=3&football-duration=15"]:
+		assert(Difficulty.duration_seconds_from_hash(invalid) == 300.0)
 	var scene := load("res://main.tscn") as PackedScene
 	assert(scene != null)
 	var match_node = scene.instantiate()

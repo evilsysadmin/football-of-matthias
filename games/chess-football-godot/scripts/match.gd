@@ -588,6 +588,7 @@ func _ready() -> void:
 		))
 	if xi_from_browser:
 		match_team_size = 11
+		match_duration_seconds = QuickDifficulty.read_browser_duration_seconds()
 	assert(match_team_size == 5 or match_team_size == 11)
 	match_pitch = Formation.ELEVEN_PITCH_RECT if match_team_size == 11 else ChessFootballMath.PITCH_RECT
 	_set_quick_difficulty(QuickDifficulty.read_browser())
