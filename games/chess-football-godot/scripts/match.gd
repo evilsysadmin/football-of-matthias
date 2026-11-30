@@ -18,6 +18,9 @@ const CAMERA_MODE_BROADCAST := "broadcast"
 const CAMERA_MODE_TACTICAL := "tactical"
 
 const TACKLE_ATTEMPT_RANGE := 94.0
+# Standing XI tackles need nearby bodies as well as a legal boot/ball cone.
+# Separate input/approach range from actual contact; never steal at a distance.
+const XI_STANDING_TACKLE_BODY_RANGE := 58.0
 const TACKLE_HITBOX_FORWARD := 48.0
 const TACKLE_HITBOX_FORWARD_BONUS := 16.0
 const TACKLE_HITBOX_BACK := 12.0
@@ -4534,6 +4537,14 @@ func _tackle_hitbox(
 		"forward_reach": forward_reach,
 	}
 
+func _standing_tackle_body_reachable(tackler: Footballer, victim: Footballer, aggressive: bool = false) -> bool:
+	return (
+		match_team_size != 11 or aggressive or tackler.tackle_aggressive_active()
+		or tackler.global_position.distance_squared_to(victim.global_position)
+			<= XI_STANDING_TACKLE_BODY_RANGE * XI_STANDING_TACKLE_BODY_RANGE
+	)
+
+
 func _tackle_attempt_range(tackler: Footballer, aggressive_override: bool = false) -> float:
 	var aggressive := aggressive_override or tackler.tackle_aggressive_active()
 	return TACKLE_ATTEMPT_RANGE + (SLIDE_TACKLE_FORWARD_BONUS if aggressive else 0.0)
@@ -4615,6 +4626,8 @@ func _ai_xi_tackle_commit_ready(
 		or tackler.global_position.distance_to(victim.global_position)
 			> _tackle_attempt_range(tackler)
 	):
+		return false
+	if not _standing_tackle_body_reachable(tackler, victim):
 		return false
 	var hitbox: Dictionary = _tackle_hitbox(tackler, _tackle_contact_target(victim))
 	return (
@@ -4943,7 +4956,7 @@ func _update_xi_human_tackle_buffer() -> void:
 	# impossible sideways contact. Once the real hitbox reaches, commit
 	# using the EXACT same foul/clean/loose-ball logic as pressing E now.
 	var hit: Dictionary = _tackle_hitbox(tackler, victim.global_position, aggressive)
-	if not bool(hit.get("contact", false)):
+	if not bool(hit.get("contact", false)) or not _standing_tackle_body_reachable(tackler, victim, aggressive):
 		return
 	_clear_xi_human_tackle_buffer()
 	_try_tackle(tackler, aggressive)
@@ -5022,6 +5035,10 @@ func _resolve_tackle_contact(
 
 	var offset: Vector2 = victim.global_position - tackler.global_position
 	if offset.length() > _tackle_attempt_range(tackler):
+		return false
+	# Recheck live body distance even on launch or a delayed active tackle.
+	# Applies equally to CPU, teammates and manual E; slide and legacy stay intact.
+	if not _standing_tackle_body_reachable(tackler, victim):
 		return false
 	var resolved_hitbox := hitbox if not hitbox.is_empty() else _tackle_hitbox(tackler, _tackle_contact_target(victim))
 	if not bool(resolved_hitbox.get("contact", resolved_hitbox.get("inside", false))):

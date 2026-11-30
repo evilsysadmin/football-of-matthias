@@ -1129,6 +1129,24 @@ func _initialize() -> void:
 	game._update_ai(0.0)
 	assert(not lane_presser.tackle_active())
 	assert(lane_presser.tackle_cooldown_seconds == 0.0)
+	# Fast standing tackle cone reaches the ball, but bodies are too far apart.
+	lane_presser.global_position = lane_owner.global_position + Vector2(63.0, 0.0)
+	lane_presser.velocity = Vector2.LEFT * lane_presser.base_speed * 1.35
+	game.ball.possession_seconds = 1.0
+	assert(bool(game._tackle_hitbox(lane_presser, lane_owner.global_position)["inside"]))
+	assert(not game._standing_tackle_body_reachable(lane_presser, lane_owner))
+	assert(not game._ai_xi_tackle_commit_ready(lane_presser, lane_owner, false))
+	assert(not game._try_tackle(lane_presser))
+	assert(game.ball.carrier == lane_owner and lane_owner.contact_stun_seconds <= 0.0)
+	game.debug_update_active_tackle_contacts()
+	assert(game.ball.carrier == lane_owner)
+	# Reset only the deliberately launched miss before existing near-contact tests.
+	lane_presser.tackle_active_seconds = 0.0
+	lane_presser.tackle_cooldown_seconds = 0.0
+	lane_presser.tackle_recovery_seconds = 0.0
+	lane_presser.action_lock_seconds = 0.0
+	game.ball.possession_seconds = 0.0
+	print("FOOTBALL_XI_STANDING_REACH_OK distant_cone_rejected=true live_contact_rechecked=true")
 	# A lateral poke inside the legal width is still viable for the first
 	# presser; the second defender refuses it and preserves goal-side cover.
 	lane_presser.global_position = lane_owner.global_position + Vector2(38.0, -25.0)
