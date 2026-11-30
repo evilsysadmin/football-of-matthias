@@ -145,4 +145,28 @@ func _initialize() -> void:
 	assert(game.score[0] + game.score[1] >= initial_goals + 1)
 	print("FOOTBALL_XI_ENDURANCE_60S_OK ticks=%d active=%d loose=%d cpu=%d human=%d moving_cpu=%d ids=22" % [
 		TICKS, active, loose, cpu, human, moving_cpu])
+	# Exercise the real physics deadline without waiting five wall minutes.
+	assert(not game.match_finished)
+	game.match_duration_seconds = game.elapsed_match_seconds() + STEP * 0.5
+	var final_score: Array = game.score.duplicate()
+	game._physics_process(STEP)
+	assert(game.match_finished and game.pause_menu_open)
+	assert(game.pause_continue_button.disabled)
+	assert(game.pause_subtitle.text.begins_with("FINAL"))
+	assert(is_equal_approx(game.elapsed_match_seconds(), game.match_duration_seconds))
+	var final_clock: float = game.match_seconds
+	var final_ball: Vector2 = game.ball.global_position
+	game._toggle_pause_menu()
+	assert(game.pause_menu_open, "Full time cannot resume through ESC")
+	game._physics_process(1.0)
+	assert(game.match_seconds == final_clock and game.score == final_score)
+	assert(game.ball.global_position == final_ball)
+	assert(not game.mobile_begin_context_shot())
+	assert(not game.mobile_activate_teammate(game.teams[0][10]))
+	game._restart_match()
+	assert(not game.match_finished and not game.pause_menu_open)
+	assert(not game.pause_continue_button.disabled and game.kickoff_active)
+	assert(game.elapsed_match_seconds() == 0.0 and game.score == [0, 0])
+	assert(game.match_seconds == final_clock)
+	print("FOOTBALL_XI_FULL_TIME_OK final_score=true clock_clamped=true frozen=true restart=true")
 	quit(0)

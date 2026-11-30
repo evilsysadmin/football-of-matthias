@@ -418,6 +418,9 @@ var score := [0, 0]
 var match_seconds: float = 0.0
 # Internal AI/cooldown time stays monotonic across menu restarts.
 var match_started_at: float = 0.0
+# Quick XI matches: real simulation seconds, zero opts out for a sandbox.
+@export var match_duration_seconds: float = 300.0
+var match_finished: bool = false
 var camera_mode: String = CAMERA_MODE_BROADCAST
 var last_goal_text: String = ""
 var camera_hint_seconds: float = 4.5
@@ -563,6 +566,8 @@ var shot_meter: ProgressBar
 var shot_meter_label: Label
 var pause_overlay: ColorRect
 var pause_exit_button: Button
+var pause_continue_button: Button
+var pause_subtitle: Label
 var pause_menu_button: Button
 var pause_sfx_button: Button
 var pause_menu_center: CenterContainer
@@ -623,6 +628,12 @@ func _physics_process(delta: float) -> void:
 	if pause_menu_open:
 		_update_3d_presentation(0.0)
 		return
+	if match_team_size == 11 and match_duration_seconds > 0.0:
+		var remaining := maxf(0.0, match_duration_seconds - elapsed_match_seconds())
+		if delta >= remaining:
+			match_seconds += remaining
+			_finish_match()
+			return
 	match_seconds += delta
 	_expire_one_two_if_invalid()
 	camera_hint_seconds = maxf(0.0, camera_hint_seconds - delta)
@@ -1029,6 +1040,7 @@ func _create_pause_menu(hud: CanvasLayer) -> void:
 	box.add_child(title)
 
 	var subtitle := Label.new()
+	pause_subtitle = subtitle
 	subtitle.text = "PARTIDO EN PAUSA · " + quick_difficulty.to_upper()
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override("font_size", 14)
@@ -1040,6 +1052,7 @@ func _create_pause_menu(hud: CanvasLayer) -> void:
 	box.add_child(pause_exit_button)
 
 	var continue_button := _menu_button("CONTINUAR")
+	pause_continue_button = continue_button
 	continue_button.pressed.connect(_toggle_pause_menu)
 	box.add_child(continue_button)
 
@@ -1191,6 +1204,8 @@ func _toggle_pause_menu() -> void:
 	if pause_menu_open and pause_lineup_panel != null and pause_lineup_panel.visible:
 		_close_pause_lineups()
 		return
+	if match_finished:
+		return
 	pause_menu_open = not pause_menu_open
 	pause_overlay.visible = pause_menu_open
 	if audio_fx != null:
@@ -1210,7 +1225,41 @@ func _menu_change_view() -> void:
 	_toggle_camera_mode()
 	_toggle_pause_menu()
 
+func _finish_match() -> void:
+	if match_finished:
+		return
+	match_finished = true
+	_cancel_shot_charge()
+	_cancel_pass_charge()
+	set_piece_active = false
+	set_piece_player = null
+	set_piece_touch_target = null
+	kickoff_active = false
+	goal_restart_active = false
+	pending_tackle_player = null
+	for team in teams:
+		for player in team:
+			player.velocity = Vector2.ZERO
+	ball.velocity = Vector2.ZERO
+	ball.vertical_velocity = 0.0
+	last_goal_text = "FINAL DEL PARTIDO"
+	action_feedback_seconds = 0.0
+	pause_menu_open = true
+	pause_overlay.show()
+	pause_continue_button.disabled = true
+	pause_subtitle.text = "FINAL · FC Matthias %d - %d Real Enroque" % [score[0], score[1]]
+	if audio_fx != null:
+		audio_fx.play_whistle()
+		audio_fx.set_match_paused(true)
+	pause_exit_button.grab_focus()
+	_update_3d_presentation(0.0)
+	_refresh_hud()
+
+
 func _restart_match() -> void:
+	match_finished = false
+	pause_continue_button.disabled = false
+	pause_subtitle.text = "PARTIDO EN PAUSA · " + quick_difficulty.to_upper()
 	match_started_at = match_seconds
 	score = [0, 0]
 	last_goal_text = ""
@@ -1326,7 +1375,9 @@ func _refresh_hud() -> void:
 	var clock_text := format_match_clock(elapsed_match_seconds())
 	if match_clock_label.text != clock_text:
 		match_clock_label.text = clock_text
-	if human_set_piece_available():
+	if match_finished:
+		help_label.text = "FINAL · reinicia o sal del partido"
+	elif human_set_piece_available():
 		help_label.text = "%s · WASD/Flechas orienta · ESPACIO saca · en móvil toca compañero" % set_piece_kind
 	elif set_piece_active and set_piece_kind == "PENALTI":
 		if set_piece_team_id == 0:
@@ -5958,6 +6009,8 @@ func mobile_attack_goal_screen_position() -> Vector2:
 	return presentation_3d.attack_goal_screen_position(0)
 
 func mobile_activate_dribble(screen_position: Vector2) -> bool:
+	if match_finished:
+		return false
 	if (
 		presentation_3d == null
 		or controlled == null
@@ -6032,6 +6085,8 @@ func mobile_touch_target(
 	}
 
 func mobile_begin_context_pass(player: Footballer) -> bool:
+	if match_finished:
+		return false
 	if set_piece_active:
 		if not human_set_piece_available():
 			return false
@@ -6045,6 +6100,8 @@ func mobile_begin_context_pass(player: Footballer) -> bool:
 	return _begin_pass_charge(player)
 
 func mobile_release_context_pass() -> bool:
+	if match_finished:
+		return false
 	if set_piece_active:
 		var target := set_piece_touch_target
 		set_piece_touch_target = null
@@ -6058,6 +6115,8 @@ func mobile_cancel_context_pass() -> void:
 	_cancel_pass_charge()
 
 func mobile_activate_teammate(player: Footballer) -> bool:
+	if match_finished:
+		return false
 	if set_piece_active or player == null or player.sent_off or player.team_id != 0:
 		return false
 	_cancel_shot_charge()
@@ -6069,6 +6128,8 @@ func mobile_activate_teammate(player: Footballer) -> bool:
 	return controlled == player
 
 func mobile_activate_opponent(player: Footballer, aggressive: bool = false) -> bool:
+	if match_finished:
+		return false
 	if set_piece_active or player == null or player.sent_off or player.team_id != 1:
 		return false
 	_cancel_shot_charge()
@@ -6085,6 +6146,8 @@ func mobile_activate_opponent(player: Footballer, aggressive: bool = false) -> b
 	return _try_tackle(controlled, aggressive)
 
 func mobile_begin_context_shot(aim_y: float = 0.0) -> bool:
+	if match_finished:
+		return false
 	var wanted_aim := clampf(aim_y, -1.0, 1.0)
 	if (
 		set_piece_active
@@ -6112,6 +6175,8 @@ func mobile_update_context_shot(aim_y: float) -> void:
 	shot_aim_y_input = wanted_aim
 
 func mobile_release_context_shot() -> bool:
+	if match_finished:
+		return false
 	if not shot_charging:
 		return false
 	if (
