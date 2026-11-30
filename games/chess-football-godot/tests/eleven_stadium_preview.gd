@@ -166,8 +166,10 @@ func _initialize() -> void:
 	assert(ball_sphere != null and ball_shadow_mesh != null)
 	assert(is_equal_approx(ball_sphere.radius, ChessFootball3DPresenter.XI_BALL_VISUAL_RADIUS))
 	assert(is_equal_approx(ball_sphere.height, ball_sphere.radius * 2.0))
-	assert(is_equal_approx(ball_shadow_mesh.top_radius, 0.082))
-	assert(is_equal_approx(ball_shadow_mesh.bottom_radius, 0.082))
+	assert(is_equal_approx(ball_sphere.radius, 0.10))
+	assert(ball_shadow_mesh.top_radius < ball_sphere.radius)
+	assert(is_equal_approx(ball_shadow_mesh.top_radius, ChessFootball3DPresenter.XI_BALL_SHADOW_RADIUS))
+	assert(is_equal_approx(ball_shadow_mesh.bottom_radius, ChessFootball3DPresenter.XI_BALL_SHADOW_RADIUS))
 	# Both local and R2 XI frames render the same exclusive, texel-filtered QuadMesh.
 	var center: Vector2 = game.match_pitch.get_center()
 	var roster_ids: Dictionary = {}

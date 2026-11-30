@@ -66,7 +66,9 @@ static func goal_center(attacking_team: int, pitch: Rect2 = PITCH_RECT) -> Vecto
 
 # Full-pitch frame geometry. The legacy five-a-side contract is unchanged.
 const PITCH_WORLD_SCALE := 0.014
-const XI_BALL_WORLD_RADIUS := 0.12
+## Readability compromise: 37.5 cm nominal diameter on the 105 m XI pitch.
+## Smaller than the previous 45 cm display; keep woodwork clearance in sync.
+const XI_BALL_WORLD_RADIUS := 0.10
 const BALL_GROUND_CLEARANCE := 0.02
 
 static func goal_half_width(pitch: Rect2 = PITCH_RECT) -> float:

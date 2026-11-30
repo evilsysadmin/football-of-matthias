@@ -29,6 +29,10 @@ func _initialize() -> void:
 	assert(is_equal_approx(bar_lower_face / ChessFootballMath.PITCH_WORLD_SCALE / units_per_metre, 2.44))
 	assert(ChessFootballMath.goal_half_width(five) == ChessFootballMath.GOAL_HALF_HEIGHT)
 	assert(ChessFootballMath.goal_max_flight_height(five) == ChessFootballMath.GOAL_MAX_FLIGHT_HEIGHT)
+	var radius := ChessFootballMath.XI_BALL_WORLD_RADIUS
+	assert(is_equal_approx(radius * 2.0 / ChessFootballMath.PITCH_WORLD_SCALE / units_per_metre, 0.375))
+	var highest_ball_top := radius * 2.0 + ChessFootballMath.BALL_GROUND_CLEARANCE + ChessFootballMath.goal_max_flight_height(eleven) * ChessFootballMath.PITCH_WORLD_SCALE
+	assert(is_equal_approx(highest_ball_top, bar_lower_face))
 	assert(ChessFootballMath.goal_frame_collision(
 		Vector2(old_x - 22.0, old_post_y),
 		Vector2(old_x + 22.0, old_post_y),
