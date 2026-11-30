@@ -39,6 +39,22 @@ to compensate for visual motion. A failed unreachable attempt must not
 become a save. Physical diving movement and failed-dive recovery are separate
 gameplay work, not supplied by an atlas.
 
+## Landing variants (KeeperOps II)
+
+Keep the common ready/push/takeoff/extension poses, then author three distinct
+landing/recovery sequences for both kits: belly (prone, elbows/gloves protect
+ball, push up), side (hip/shoulder contact, knee recovery), roll (controlled
+shoulder roll, ball protected, feet under body). No somersault on a routine
+central catch. Each variant should have a dedicated normalized row/strip,
+not a rotated standing sprite; use eight distinct frames per sequence and
+validate the real ground contact and independent ball alignment.
+
+Current deterministic prototype for demanding lateral saves (extension >=
+0.65): keeping below 60 -> belly, 60–84 -> side, 85+ -> roll. Total action
+and movement lock at default 0.58s base: 0.98 / 0.78 / 0.66 seconds. Ordinary
+central catches and legacy fixtures retain their previous timing. These are
+initial tuning thresholds, not a finished animation system. Revised artwork has been uploaded to R2; the renderer still uses the existing fallback until the verified pack and visual integration are admitted.
+
 Art revision 2: eight operator-uploaded strips (both clubs, dive and three
 landing sequences) use the wider cell to retain full horizontal extension.
 The reviewed bytes and separate decoder are tracked in KeeperOps III; the

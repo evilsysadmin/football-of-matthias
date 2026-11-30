@@ -284,10 +284,37 @@ func _initialize() -> void:
 		keeper.scouting_keeping = 99
 		assert(xi_game._keeper_try_save(keeper))
 		assert(keeper.keeper_dive_extension > 0.90)
+		assert(keeper.keeper_dive_landing == "roll")
+		assert(is_equal_approx(keeper.keeper_save_total, 0.66))
 		assert(keeper.keeper_save_direction > 0.0)
 		assert(xi_game.ball.carrier == keeper)
+		var landing_pos: Vector2 = keeper.global_position
+		keeper.move_human(0.10, Vector2.DOWN, true)
+		keeper.move_ai(0.10, landing_pos + Vector2(0, 100), 1.0)
+		assert(keeper.global_position == landing_pos and keeper.velocity == Vector2.ZERO)
+		if team_id == 0:
+			assert(not xi_game._begin_directional_pass_charge(Vector2.RIGHT))
+			assert(not xi_game.mobile_begin_context_shot())
+			assert(not xi_game._try_dribble(Vector2.RIGHT))
+		keeper._process(0.67)
+		assert(not keeper.keeper_dive_recovery_active())
+		# Every landing is linked to a legal lateral save, at 80% of
+		# that keeper's actual reflex-limited range, for both clubs.
+		for sample in [[45, "belly", 0.98], [75, "side", 0.78], [95, "roll", 0.66]]:
+			keeper.scouting_keeping = sample[0]
+			var lateral_reach: float = reach * keeper.keeper_reflex_multiplier() * 0.80
+			xi_game.ball.release(Vector2(-toward_field, 0), 880.0)
+			xi_game.ball.global_position = keeper.global_position + Vector2(toward_field * 5.0, -lateral_reach)
+			assert(xi_game._keeper_try_save(keeper))
+			assert(keeper.keeper_dive_landing == sample[1])
+			assert(is_equal_approx(keeper.keeper_save_total, float(sample[2])))
+			assert(keeper.keeper_save_direction < 0.0 and keeper.keeper_dive_recovery_active())
+			assert(keeper.keeper_hold_seconds >= keeper.keeper_save_total)
+			keeper._process(keeper.keeper_save_total + 0.01)
+			assert(not keeper.keeper_dive_recovery_active())
 		keeper.scouting_keeping = original_keeping
 		xi_game.ball.release(Vector2.RIGHT, 0.0)
+	print("FOOTBALL_KEEPER_LANDING_OK skill=45/75/95 belly_side_roll=true recovery_and_motion_lock=true")
 	print("FOOTBALL_KEEPER_DIVE_REACH_OK skill_bound=true central_vs_lateral=true both_teams=true")
 	print("football keeper catch R2 two-sheet staging, 8 poses and fallback: OK")
 	quit(0)
