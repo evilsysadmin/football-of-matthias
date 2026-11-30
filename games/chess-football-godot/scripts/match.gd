@@ -4909,7 +4909,7 @@ static func xi_dribble_body_outcome(distance: float, closing: float, rival_speed
 	if distance > XI_DRIBBLE_BODY_CONTACT_RADIUS or closing < XI_DRIBBLE_BODY_MIN_CLOSING_SPEED:
 		return ""
 	if distance > XI_DRIBBLE_BODY_FALL_RADIUS:
-		return "stumble"
+		return "brush"
 	if closing >= XI_DRIBBLE_BODY_DOUBLE_FALL_CLOSING_SPEED and rival_speed >= 115.0:
 		return "both_down"
 	if closing >= XI_DRIBBLE_BODY_CARRIER_FALL_CLOSING_SPEED and rival_speed >= 165.0:
@@ -4963,18 +4963,17 @@ func _update_xi_dribble_body_contacts() -> String:
 	victim.xi_collision_guard_seconds = 0.90
 	if audio_fx != null:
 		audio_fx.play_tackle(false)
-	if outcome == "stumble":
-		if best_distance > XI_DRIBBLE_BODY_FALL_RADIUS:
-			# Peripheral shoulder contact costs momentum, but must not
-			# cancel the planted cut or expose the ball via an artificial stun.
-			# Actual tackles still execute first and remain fully effective.
-			carrier.velocity *= XI_DRIBBLE_BRUSH_CARRIER_SPEED_FACTOR
-			victim.xi_collision_stumble(0.16)
-			_show_action_feedback("ROCE")
-		else:
-			carrier.xi_collision_stumble(0.20)
-			victim.xi_collision_stumble(0.26)
-			_show_action_feedback("CHOQUE")
+	if outcome == "brush":
+		# Peripheral shoulder contact costs momentum, but must not
+		# cancel the planted cut or expose the ball via an artificial stun.
+		# Actual tackles still execute first and remain fully effective.
+		carrier.velocity *= XI_DRIBBLE_BRUSH_CARRIER_SPEED_FACTOR
+		victim.xi_collision_stumble(0.16)
+		_show_action_feedback("ROCE")
+	elif outcome == "stumble":
+		carrier.xi_collision_stumble(0.20)
+		victim.xi_collision_stumble(0.26)
+		_show_action_feedback("CHOQUE")
 	elif outcome == "defender_down":
 		victim.xi_collision_fall(impact, 0.80)
 		carrier.xi_collision_stumble(0.16)
