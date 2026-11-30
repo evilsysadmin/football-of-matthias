@@ -549,6 +549,7 @@ var performance_actor_large_steps: int = 0
 ## Normal tackle contact includes a 24-unit separation plus physical movement.
 const PERFORMANCE_ACTOR_LARGE_STEP := 80.0
 var score_label: Label
+var match_clock_label: Label
 var help_label: Label
 var view_label: Label
 var goal_label: Label
@@ -828,10 +829,29 @@ func _create_hud() -> void:
 
 	score_label = Label.new()
 	score_label.position = Vector2(18, 7)
-	score_label.size = Vector2(590, 34)
+	score_label.name = "MatchScore"
+	score_label.size = Vector2(455, 34)
+	score_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	score_label.add_theme_font_size_override("font_size", 24)
 	score_label.add_theme_color_override("font_color", Color(0.97, 0.98, 1.0))
 	score_panel.add_child(score_label)
+
+	# Separate high-contrast clock inside the always-visible scoreboard.
+	# Use actual simulation time, not an invented 90-minute match schedule.
+	match_clock_label = Label.new()
+	match_clock_label.name = "MatchClock"
+	match_clock_label.position = Vector2(477, 5)
+	match_clock_label.size = Vector2(132, 38)
+	match_clock_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	match_clock_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	match_clock_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	match_clock_label.add_theme_font_size_override("font_size", 24)
+	match_clock_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.57))
+	var clock_style := StyleBoxFlat.new()
+	clock_style.bg_color = Color(0.10, 0.17, 0.24, 0.98)
+	clock_style.set_corner_radius_all(5)
+	match_clock_label.add_theme_stylebox_override("normal", clock_style)
+	score_panel.add_child(match_clock_label)
 
 	pause_menu_button = Button.new()
 	pause_menu_button.text = "MENÚ"
@@ -1284,8 +1304,17 @@ func _xi_pass_charge_label() -> String:
 		receiver_name.left(18) if not receiver_name.is_empty() else "COMPAÑERO"
 	)
 
+static func format_match_clock(seconds: float) -> String:
+	var whole := floori(maxf(0.0, seconds))
+	return "%02d:%02d" % [floori(float(whole) / 60.0), whole % 60]
+
 func _refresh_hud() -> void:
-	score_label.text = "FC Matthias %d - %d Real Enroque" % [score[0], score[1]]
+	var score_text := "FC Matthias %d - %d Real Enroque" % [score[0], score[1]]
+	if score_label.text != score_text:
+		score_label.text = score_text
+	var clock_text := format_match_clock(match_seconds)
+	if match_clock_label.text != clock_text:
+		match_clock_label.text = clock_text
 	if human_set_piece_available():
 		help_label.text = "%s · WASD/Flechas orienta · ESPACIO saca · en móvil toca compañero" % set_piece_kind
 	elif set_piece_active and set_piece_kind == "PENALTI":
