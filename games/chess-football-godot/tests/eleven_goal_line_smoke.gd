@@ -19,9 +19,16 @@ func _initialize() -> void:
 	assert(ChessFootballMath.goal_center(1, eleven) == Vector2(left_x, center_y))
 	assert(ChessFootballMath.in_goal_mouth(Vector2(right_x, center_y), eleven))
 	assert(not ChessFootballMath.in_goal_mouth(
-		Vector2(right_x, center_y + ChessFootballMath.GOAL_HALF_HEIGHT + 1.0), eleven))
+		Vector2(right_x, center_y + ChessFootballMath.goal_half_width(eleven) + 1.0), eleven))
 	# The old goal-plane crossing must not register as XI woodwork.
 	var old_post_y: float = center_y + ChessFootballMath.GOAL_HALF_HEIGHT
+	var xi_post_y: float = center_y + ChessFootballMath.goal_post_center_half_width(eleven)
+	var units_per_metre := eleven.size.x / 105.0
+	assert(is_equal_approx(ChessFootballMath.goal_half_width(eleven) * 2.0 / units_per_metre, 7.32))
+	var bar_lower_face := ChessFootballMath.goal_bar_world_height(eleven) - ChessFootballMath.goal_post_thickness(eleven) * 0.5
+	assert(is_equal_approx(bar_lower_face / ChessFootballMath.PITCH_WORLD_SCALE / units_per_metre, 2.44))
+	assert(ChessFootballMath.goal_half_width(five) == ChessFootballMath.GOAL_HALF_HEIGHT)
+	assert(ChessFootballMath.goal_max_flight_height(five) == ChessFootballMath.GOAL_MAX_FLIGHT_HEIGHT)
 	assert(ChessFootballMath.goal_frame_collision(
 		Vector2(old_x - 22.0, old_post_y),
 		Vector2(old_x + 22.0, old_post_y),
@@ -54,11 +61,11 @@ func _initialize() -> void:
 	assert(not game.goal_restart_active)
 	# A ball over the expanded crossbar or outside the posts cannot score.
 	game.ball.global_position = Vector2(right_x + 22.0, center_y)
-	game.ball.flight_height = ChessFootballMath.GOAL_MAX_FLIGHT_HEIGHT + 5.0
+	game.ball.flight_height = ChessFootballMath.goal_max_flight_height(eleven) + 5.0
 	game._check_goal()
 	assert(game.score == [0, 0])
 	game.ball.flight_height = 0.0
-	game.ball.global_position.y = center_y + ChessFootballMath.GOAL_HALF_HEIGHT + 30.0
+	game.ball.global_position.y = center_y + ChessFootballMath.goal_half_width(eleven) + 30.0
 	game._check_goal()
 	assert(game.score == [0, 0])
 	game.ball.global_position.y = center_y
@@ -75,8 +82,8 @@ func _initialize() -> void:
 	game.goal_restart_active = false
 	game.ball.attach_to(game.teams[0][10])
 	game.ball.release(Vector2.RIGHT, 930.0)
-	var previous := Vector2(right_x - 22.0, old_post_y)
-	game.ball.global_position = Vector2(right_x + 15.0, old_post_y)
+	var previous := Vector2(right_x - 22.0, xi_post_y)
+	game.ball.global_position = Vector2(right_x + 15.0, xi_post_y)
 	game.ball.flight_height = 20.0
 	assert(game._resolve_goal_frame_collision(previous, 20.0) == "post")
 	assert(game.ball.global_position.x < right_x)
@@ -84,8 +91,8 @@ func _initialize() -> void:
 	# The other goal's crossbar uses the same selected pitch as the posts.
 	var left_bar: Dictionary = ChessFootballMath.goal_frame_collision(
 		Vector2(left_x + 25.0, center_y), Vector2(left_x - 25.0, center_y),
-		ChessFootballMath.GOAL_FRAME_CROSSBAR_HEIGHT,
-		ChessFootballMath.GOAL_FRAME_CROSSBAR_HEIGHT, eleven)
+		ChessFootballMath.goal_crossbar_flight_height(eleven),
+		ChessFootballMath.goal_crossbar_flight_height(eleven), eleven)
 	assert(String(left_bar.get("kind", "")) == "crossbar")
 	assert(is_equal_approx(float(left_bar["goal_x"]), left_x))
 	print("FOOTBALL_XI_GOAL_LINE_OK full_pitch=1 no_old_goal=1 woodwork=1 both_sides=1 legacy=unchanged")

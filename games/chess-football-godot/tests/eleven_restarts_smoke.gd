@@ -209,7 +209,7 @@ func _initialize() -> void:
 	var old_near := Vector2(FIVE.end.x + 25.0, FIVE.get_center().y + ChessFootballMath.GOAL_HALF_HEIGHT + 22.0)
 	assert(ChessFootballMath.close_shot_miss_at_goal_line(old_near, 0.0, 0))
 	assert(not ChessFootballMath.close_shot_miss_at_goal_line(old_near, 0.0, 0, XI))
-	var xi_near := Vector2(XI.end.x + 25.0, XI.get_center().y + ChessFootballMath.GOAL_HALF_HEIGHT + 22.0)
+	var xi_near := Vector2(XI.end.x + 25.0, XI.get_center().y + ChessFootballMath.goal_half_width(XI) + 22.0)
 	assert(ChessFootballMath.close_shot_miss_at_goal_line(xi_near, 0.0, 0, XI))
 	# The standard five-a-side match never inherits XI sizes.
 	assert(ChessFootballMath.clamp_to_pitch(Vector2(0.0, 0.0)) == Vector2(100.0, 0.0))

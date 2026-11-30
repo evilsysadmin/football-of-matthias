@@ -1,7 +1,7 @@
 class_name ChessFootball3DPresenter
 extends Node3D
 
-const WORLD_SCALE := 0.014
+const WORLD_SCALE := ChessFootballMath.PITCH_WORLD_SCALE
 const GOAL_POST_HEIGHT := 1.50
 # Presentation-only grass runoff beyond the near sideline. The camera now
 # includes this area during human throw-ins; keeping the same authored pitch
@@ -141,9 +141,9 @@ const XI_KEEPER_SAVE_BALL_REACH := 0.20
 # This changes no movement, velocity, 2D authority, collisions or ball art.
 const BALL_VISUAL_SPIN_PER_PIXEL := 0.004
 # XI only: presentation-space calibration, never the 2D collision radius.
-const XI_BALL_VISUAL_RADIUS := 0.12
+const XI_BALL_VISUAL_RADIUS := ChessFootballMath.XI_BALL_WORLD_RADIUS
 const LEGACY_BALL_VISUAL_RADIUS := 0.16
-const BALL_VISUAL_GROUND_CLEARANCE := 0.02
+const BALL_VISUAL_GROUND_CLEARANCE := ChessFootballMath.BALL_GROUND_CLEARANCE
 
 var match_node: Node
 var camera: Camera3D
@@ -2263,9 +2263,9 @@ func _add_center_circle(color: Color) -> void:
 	add_child(circle)
 
 func _build_goals() -> void:
-	var goal_half := ChessFootballMath.GOAL_HALF_HEIGHT * WORLD_SCALE
-	var post_height := GOAL_POST_HEIGHT
-	var post := 0.075
+	var goal_half := ChessFootballMath.goal_post_center_half_width(match_node.match_pitch) * WORLD_SCALE
+	var post_height := ChessFootballMath.goal_bar_world_height(match_node.match_pitch)
+	var post := ChessFootballMath.goal_post_thickness(match_node.match_pitch)
 	var depth := 1.00
 	var white := Color(0.95, 0.96, 0.94)
 	var net_color := Color(0.58, 0.63, 0.66)
@@ -2916,7 +2916,7 @@ func _build_ball() -> void:
 	aim_mesh.outer_radius = 0.29 if xi_ball else 0.20
 	penalty_aim_marker.mesh = aim_mesh
 	penalty_aim_marker.material_override = _material(Color(1.0, 0.73, 0.16), 0.28)
-	penalty_aim_marker.position.y = GOAL_POST_HEIGHT * 0.55 if xi_ball else 0.040
+	penalty_aim_marker.position.y = ChessFootballMath.goal_bar_world_height(match_node.match_pitch) * 0.55 if xi_ball else 0.040
 	penalty_aim_marker.rotation.z = PI * 0.5 if xi_ball else 0.0
 	penalty_aim_marker.visible = false
 	penalty_aim_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -3578,7 +3578,7 @@ func sync_presentation(delta: float, mode: String) -> void:
 				var aim_direction: float = 1.0 if match_node.set_piece_team_id == 0 else -1.0
 				penalty_aim_marker.position = world_to_stage(
 					match_node.penalty_preview_target(),
-					GOAL_POST_HEIGHT * 0.55,
+					ChessFootballMath.goal_bar_world_height(match_node.match_pitch) * 0.55,
 				) + Vector3(-aim_direction * 0.08, 0.0, 0.0)
 			else:
 				penalty_aim_marker.position = world_to_stage(

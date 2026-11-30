@@ -64,11 +64,41 @@ static func goal_center(attacking_team: int, pitch: Rect2 = PITCH_RECT) -> Vecto
 	var x := pitch.end.x if attacking_team == 0 else pitch.position.x
 	return Vector2(x, pitch.get_center().y)
 
-static func in_goal_mouth(position: Vector2, pitch: Rect2 = PITCH_RECT) -> bool:
-	return absf(position.y - pitch.get_center().y) <= GOAL_HALF_HEIGHT
+# Full-pitch frame geometry. The legacy five-a-side contract is unchanged.
+const PITCH_WORLD_SCALE := 0.014
+const XI_BALL_WORLD_RADIUS := 0.12
+const BALL_GROUND_CLEARANCE := 0.02
 
-static func ball_fits_under_crossbar(flight_height: float) -> bool:
-	return flight_height <= GOAL_MAX_FLIGHT_HEIGHT
+static func goal_half_width(pitch: Rect2 = PITCH_RECT) -> float:
+	return GOAL_HALF_HEIGHT if pitch == PITCH_RECT else regulation_units(3.66, pitch)
+
+static func goal_post_thickness(pitch: Rect2 = PITCH_RECT) -> float:
+	return 0.075 if pitch == PITCH_RECT else regulation_units(0.12, pitch) * PITCH_WORLD_SCALE
+
+static func goal_post_center_half_width(pitch: Rect2 = PITCH_RECT) -> float:
+	return goal_half_width(pitch) if pitch == PITCH_RECT else goal_half_width(pitch) + goal_post_thickness(pitch) / (2.0 * PITCH_WORLD_SCALE)
+
+# World height of the bar centre; the XI lower face is exactly 2.44 m.
+static func goal_bar_world_height(pitch: Rect2 = PITCH_RECT) -> float:
+	return 1.50 if pitch == PITCH_RECT else regulation_units(2.44, pitch) * PITCH_WORLD_SCALE + goal_post_thickness(pitch) * 0.5
+
+static func goal_post_contact_radius(pitch: Rect2 = PITCH_RECT) -> float:
+	return GOAL_FRAME_POST_RADIUS if pitch == PITCH_RECT else (XI_BALL_WORLD_RADIUS + goal_post_thickness(pitch) * 0.5) / PITCH_WORLD_SCALE
+
+static func goal_crossbar_contact_radius(pitch: Rect2 = PITCH_RECT) -> float:
+	return GOAL_FRAME_CROSSBAR_RADIUS if pitch == PITCH_RECT else goal_post_contact_radius(pitch)
+
+static func goal_crossbar_flight_height(pitch: Rect2 = PITCH_RECT) -> float:
+	return GOAL_FRAME_CROSSBAR_HEIGHT if pitch == PITCH_RECT else (goal_bar_world_height(pitch) - XI_BALL_WORLD_RADIUS - BALL_GROUND_CLEARANCE) / PITCH_WORLD_SCALE
+
+static func goal_max_flight_height(pitch: Rect2 = PITCH_RECT) -> float:
+	return GOAL_MAX_FLIGHT_HEIGHT if pitch == PITCH_RECT else goal_crossbar_flight_height(pitch) - goal_crossbar_contact_radius(pitch)
+
+static func in_goal_mouth(position: Vector2, pitch: Rect2 = PITCH_RECT) -> bool:
+	return absf(position.y - pitch.get_center().y) <= goal_half_width(pitch)
+
+static func ball_fits_under_crossbar(flight_height: float, pitch: Rect2 = PITCH_RECT) -> bool:
+	return flight_height <= goal_max_flight_height(pitch)
 
 static func close_shot_miss_at_goal_line(
 	point: Vector2, height: float, attacking_team: int, pitch: Rect2 = PITCH_RECT
@@ -83,14 +113,14 @@ static func close_shot_miss_at_goal_line(
 		return false
 	var offset_y := absf(point.y - pitch.get_center().y)
 	var outside_post := (
-		offset_y > GOAL_HALF_HEIGHT + GOAL_FRAME_POST_RADIUS
-		and offset_y <= GOAL_HALF_HEIGHT + GOAL_FRAME_POST_RADIUS + NEAR_MISS_SIDE_MARGIN
-		and height <= GOAL_FRAME_CROSSBAR_HEIGHT + GOAL_FRAME_CROSSBAR_RADIUS
+		offset_y > goal_half_width(pitch) + goal_post_contact_radius(pitch)
+		and offset_y <= goal_half_width(pitch) + goal_post_contact_radius(pitch) + NEAR_MISS_SIDE_MARGIN
+		and height <= goal_crossbar_flight_height(pitch) + goal_crossbar_contact_radius(pitch)
 	)
 	var above_bar := (
-		offset_y <= GOAL_HALF_HEIGHT - GOAL_FRAME_POST_RADIUS
-		and height > GOAL_FRAME_CROSSBAR_HEIGHT + GOAL_FRAME_CROSSBAR_RADIUS
-		and height <= GOAL_FRAME_CROSSBAR_HEIGHT + GOAL_FRAME_CROSSBAR_RADIUS + NEAR_MISS_ABOVE_MARGIN
+		offset_y <= goal_half_width(pitch) - goal_post_contact_radius(pitch)
+		and height > goal_crossbar_flight_height(pitch) + goal_crossbar_contact_radius(pitch)
+		and height <= goal_crossbar_flight_height(pitch) + goal_crossbar_contact_radius(pitch) + NEAR_MISS_ABOVE_MARGIN
 	)
 	return outside_post or above_bar
 
@@ -115,10 +145,10 @@ static func goal_frame_collision(
 		var ratio: float = clampf((goal_x - previous_position.x) / delta_x, 0.0, 1.0)
 		var contact_y: float = lerpf(previous_position.y, current_position.y, ratio)
 		var contact_height: float = lerpf(previous_height, current_height, ratio)
-		var post_delta: float = absf(absf(contact_y - center_y) - GOAL_HALF_HEIGHT)
+		var post_delta: float = absf(absf(contact_y - center_y) - goal_post_center_half_width(pitch))
 		if (
-			post_delta <= GOAL_FRAME_POST_RADIUS
-			and contact_height <= GOAL_FRAME_CROSSBAR_HEIGHT + GOAL_FRAME_CROSSBAR_RADIUS
+			post_delta <= goal_post_contact_radius(pitch)
+			and contact_height <= goal_crossbar_flight_height(pitch) + goal_crossbar_contact_radius(pitch)
 		):
 			return {
 				"kind": "post",
@@ -129,12 +159,12 @@ static func goal_frame_collision(
 
 		var inside_posts: bool = (
 			absf(contact_y - center_y)
-			<= GOAL_HALF_HEIGHT - GOAL_FRAME_POST_RADIUS * 0.35
+			<= goal_half_width(pitch) - goal_post_contact_radius(pitch) * 0.35
 		)
 		if (
 			inside_posts
-			and absf(contact_height - GOAL_FRAME_CROSSBAR_HEIGHT)
-			<= GOAL_FRAME_CROSSBAR_RADIUS
+			and absf(contact_height - goal_crossbar_flight_height(pitch))
+			<= goal_crossbar_contact_radius(pitch)
 		):
 			return {
 				"kind": "crossbar",

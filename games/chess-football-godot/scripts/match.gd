@@ -1769,8 +1769,8 @@ func _assisted_shot_target(player: Footballer, aim_y: float) -> Vector2:
 	var goal := ChessFootballMath.goal_center(player.team_id, match_pitch)
 	var safe_half_span := maxf(
 		12.0,
-		ChessFootballMath.GOAL_HALF_HEIGHT
-			- ChessFootballMath.GOAL_FRAME_POST_RADIUS
+		ChessFootballMath.goal_half_width(match_pitch)
+			- ChessFootballMath.goal_post_contact_radius(match_pitch)
 			- SHOT_GOAL_POST_MARGIN
 	)
 	var wanted_y := clampf(aim_y, -1.0, 1.0)
@@ -3459,7 +3459,7 @@ func _keeper_defensive_target(player: Footballer) -> Vector2:
 	var reference := ball.carrier.global_position if ball.carrier != null else ball.global_position
 	var danger_distance := absf(reference.x - own_goal.x)
 	var mouth_limit := minf(
-		ChessFootballMath.GOAL_HALF_HEIGHT * KEEPER_TRACK_Y_RATIO,
+		ChessFootballMath.goal_half_width(match_pitch) * KEEPER_TRACK_Y_RATIO,
 		KEEPER_TRACK_MAX_Y,
 	)
 	var coverage := clampf(1.0 - danger_distance / 1500.0, 0.23, 1.0)
@@ -3474,7 +3474,7 @@ func _keeper_defensive_target(player: Footballer) -> Vector2:
 			(line_x - ball.global_position.x) * ball.velocity.y / ball.velocity.x
 		)
 		# An obviously wide shot should not bait the goalkeeper out of position.
-		if absf(intercept_y - own_goal.y) <= ChessFootballMath.GOAL_HALF_HEIGHT + KEEPER_GOAL_COVER_MARGIN:
+		if absf(intercept_y - own_goal.y) <= ChessFootballMath.goal_half_width(match_pitch) + KEEPER_GOAL_COVER_MARGIN:
 			tracked_y = clampf(intercept_y, own_goal.y - mouth_limit, own_goal.y + mouth_limit)
 	return Vector2(line_x, tracked_y)
 
@@ -3602,7 +3602,7 @@ func _keeper_try_save(keeper: Footballer) -> bool:
 		return false
 
 	var own_goal := ChessFootballMath.goal_center(1 - keeper.team_id, match_pitch)
-	if absf(ball.global_position.y - own_goal.y) > ChessFootballMath.GOAL_HALF_HEIGHT + KEEPER_SAVE_Y_MARGIN:
+	if absf(ball.global_position.y - own_goal.y) > ChessFootballMath.goal_half_width(match_pitch) + KEEPER_SAVE_Y_MARGIN:
 		return false
 	if ball.flight_height > KEEPER_SAVE_MAX_HEIGHT:
 		return false
@@ -3819,10 +3819,10 @@ func _ai_xi_has_shot_angle(player: Footballer, goal: Vector2) -> bool:
 	if (goal.x - player.global_position.x) * goalward <= 0.0:
 		return false
 	var upper: Vector2 = Vector2(
-		goal.x, goal.y - ChessFootballMath.GOAL_HALF_HEIGHT
+		goal.x, goal.y - ChessFootballMath.goal_half_width(match_pitch)
 	) - player.global_position
 	var lower: Vector2 = Vector2(
-		goal.x, goal.y + ChessFootballMath.GOAL_HALF_HEIGHT
+		goal.x, goal.y + ChessFootballMath.goal_half_width(match_pitch)
 	) - player.global_position
 	return absf(rad_to_deg(upper.angle_to(lower))) >= AI_XI_SHOT_MIN_MOUTH_ANGLE_DEGREES
 
@@ -5216,9 +5216,9 @@ func _resolve_goal_frame_collision(
 	if kind == "post":
 		var center_y := match_pitch.get_center().y
 		var post_y := center_y + (
-			ChessFootballMath.GOAL_HALF_HEIGHT
+			ChessFootballMath.goal_post_center_half_width(match_pitch)
 			if float(hit["contact_y"]) >= center_y
-			else -ChessFootballMath.GOAL_HALF_HEIGHT
+			else -ChessFootballMath.goal_post_center_half_width(match_pitch)
 		)
 		var glancing_sign := signf(float(hit["contact_y"]) - post_y)
 		if absf(glancing_sign) < 0.01:
@@ -5234,8 +5234,8 @@ func _resolve_goal_frame_collision(
 		)
 		ball.flight_height = minf(
 			ball.flight_height,
-			ChessFootballMath.GOAL_FRAME_CROSSBAR_HEIGHT
-			- ChessFootballMath.GOAL_FRAME_CROSSBAR_RADIUS
+			ChessFootballMath.goal_crossbar_flight_height(match_pitch)
+			- ChessFootballMath.goal_crossbar_contact_radius(match_pitch)
 			- 1.0,
 		)
 		ball.vertical_velocity = -maxf(
@@ -5252,7 +5252,7 @@ func _resolve_goal_frame_collision(
 func _check_goal() -> void:
 	if not ChessFootballMath.in_goal_mouth(ball.global_position, match_pitch):
 		return
-	if not ChessFootballMath.ball_fits_under_crossbar(ball.flight_height):
+	if not ChessFootballMath.ball_fits_under_crossbar(ball.flight_height, match_pitch):
 		return
 	# Do not score as soon as the ball crosses the old 5v5 line while
 	# travelling toward the expanded XI goal. Same path for both pitches.
@@ -5785,8 +5785,8 @@ func _penalty_target(team_id: int, aim_y: float) -> Vector2:
 	var goal := ChessFootballMath.goal_center(team_id, match_pitch)
 	var safe_half_span := maxf(
 		12.0,
-		ChessFootballMath.GOAL_HALF_HEIGHT
-			- ChessFootballMath.GOAL_FRAME_POST_RADIUS
+		ChessFootballMath.goal_half_width(match_pitch)
+			- ChessFootballMath.goal_post_contact_radius(match_pitch)
 			- PENALTY_TARGET_MARGIN
 	)
 	return Vector2(
@@ -5865,7 +5865,7 @@ func _move_human_penalty_keeper(axis: float, delta: float) -> void:
 	if keeper == null or keeper.sent_off:
 		return
 	var goal := ChessFootballMath.goal_center(1, match_pitch)
-	var y_limit := ChessFootballMath.GOAL_HALF_HEIGHT - 14.0
+	var y_limit := ChessFootballMath.goal_half_width(match_pitch) - 14.0
 	var old_y := keeper.global_position.y
 	keeper.global_position.y = clampf(
 		old_y + clampf(axis, -1.0, 1.0) * PENALTY_KEEPER_MOVE_SPEED * delta,
@@ -6082,7 +6082,7 @@ func _check_ball_out() -> void:
 	var beyond_left := point.x < pitch.position.x - RESTART_OUT_MARGIN
 	if not beyond_right and not beyond_left:
 		return
-	if ChessFootballMath.in_goal_mouth(point, match_pitch) and ChessFootballMath.ball_fits_under_crossbar(ball.flight_height):
+	if ChessFootballMath.in_goal_mouth(point, match_pitch) and ChessFootballMath.ball_fits_under_crossbar(ball.flight_height, match_pitch):
 		return
 
 	var attacking_team := 0 if beyond_right else 1
@@ -6275,7 +6275,7 @@ func debug_try_dribble(direction: Vector2) -> bool:
 
 func debug_keeper_track_y_limit() -> float:
 	return minf(
-		ChessFootballMath.GOAL_HALF_HEIGHT * KEEPER_TRACK_Y_RATIO,
+		ChessFootballMath.goal_half_width(match_pitch) * KEEPER_TRACK_Y_RATIO,
 		KEEPER_TRACK_MAX_Y,
 	)
 
