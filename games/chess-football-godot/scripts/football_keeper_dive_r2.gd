@@ -41,11 +41,25 @@ static func frames_from_verified_bytes(payload: PackedByteArray, source: Diction
 	if payload.size() != int(source.get("bytes", -1)):
 		return textures
 	var image := ChessFootballR2AtlasLoader.decode_verified_webp(payload, source, ROOT)
+	return frames_from_verified_image(image, source)
+
+
+# Only call with an Image returned by the SHA-verifying atlas loader.
+# This is the same geometry gate for native review and future Web loading.
+static func frames_from_verified_image(image: Image, source: Dictionary) -> Array[Texture2D]:
+	var textures: Array[Texture2D] = []
 	if image == null or image.get_size() != SHEET_SIZE:
 		return textures
-	var lifts: Array = source.get("lift_px", [])
-	if lifts.size() != 8:
+	if not ChessFootballR2AtlasLoader.valid_metadata(source, ROOT):
 		return textures
+	var lifts: Variant = source.get("lift_px", [])
+	if not lifts is Array or lifts.size() != 8:
+		return textures
+	for lift in lifts:
+		if typeof(lift) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(lift)):
+			return textures
+		if float(lift) < 0.0 or float(lift) > 30.0 or float(lift) != floorf(float(lift)):
+			return textures
 	var crops: Array[Image] = []
 	for index in range(8):
 		var region := image.get_region(Rect2i(index * CELL_SIZE.x, 0, CELL_SIZE.x, CELL_SIZE.y))
@@ -103,3 +117,23 @@ static func save_pose_for(landing: String, remaining: float, total: float, direc
 		"frame": clampi(floori(progress * 8.0), 0, 7),
 		"mirrored": direction < 0.0
 	}
+
+# Install a full verified row atomically. No mutation on missing/invalid
+# textures or an existing animation. The caller owns its per-keeper bank.
+# The authoritative save timer, not SpriteFrames playback, selects frames.
+static func animation_name(action: String) -> StringName:
+	return StringName("keeper_dive_" + action) if action in ACTIONS else &""
+
+
+static func install_verified_row(bank: SpriteFrames, action: String, frames: Array[Texture2D]) -> bool:
+	var name := animation_name(action)
+	if bank == null or name == &"" or frames.size() != 8 or bank.has_animation(name):
+		return false
+	for texture in frames:
+		if texture == null or texture.get_size() != Vector2(CELL_SIZE):
+			return false
+	bank.add_animation(name)
+	bank.set_animation_loop(name, false)
+	for texture in frames:
+		bank.add_frame(name, texture)
+	return true
