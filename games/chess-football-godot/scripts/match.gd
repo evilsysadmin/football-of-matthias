@@ -548,6 +548,12 @@ var pending_tackle_seconds: float = 0.0
 # Opt-in only, no per-frame overlay work while hidden.
 var performance_label: Label
 var performance_refresh_seconds: float = 0.0
+# F2-only monotonic interval between process callbacks, not GPU timings.
+var performance_frame_previous_usec: int = -1
+var performance_frame_max_ms: float = 0.0
+var performance_frame_slow_count: int = 0
+var performance_frame_samples: int = 0
+const PERFORMANCE_SLOW_FRAME_USEC := 33333
 # F2-only local continuity diagnostic. A change of controlled actor must
 # never be counted as movement of the same physical footballer.
 var performance_motion_id: int = 0
@@ -620,6 +626,35 @@ func _set_quick_difficulty(level: String) -> void:
 
 func _ai_cpu_intensity(base: float) -> float:
 	return clampf(base * float(quick_difficulty_profile["effort"]), 0.35, 1.0)
+
+func _process(_delta: float) -> void:
+	if performance_label == null or not performance_label.visible:
+		return
+	# A suspended/unfocused browser tab or a pause is not a gameplay hitch.
+	if pause_menu_open or not get_window().has_focus():
+		performance_frame_previous_usec = -1
+		return
+	_sample_performance_frame(Time.get_ticks_usec())
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		performance_frame_previous_usec = -1
+
+
+func _sample_performance_frame(now_usec: int) -> void:
+	if performance_label == null or not performance_label.visible:
+		return
+	var previous := performance_frame_previous_usec
+	performance_frame_previous_usec = now_usec
+	if previous < 0 or now_usec <= previous:
+		return
+	var elapsed := now_usec - previous
+	performance_frame_samples += 1
+	performance_frame_max_ms = maxf(performance_frame_max_ms, float(elapsed) / 1000.0)
+	if elapsed > PERFORMANCE_SLOW_FRAME_USEC:
+		performance_frame_slow_count += 1
+
 
 func _physics_process(delta: float) -> void:
 	_update_performance_overlay(delta)
@@ -747,6 +782,10 @@ func _toggle_performance_overlay() -> void:
 		return
 	performance_label.visible = not performance_label.visible
 	performance_refresh_seconds = 0.0
+	performance_frame_previous_usec = -1
+	performance_frame_max_ms = 0.0
+	performance_frame_slow_count = 0
+	performance_frame_samples = 0
 	performance_motion_id = 0
 	performance_motion_max_step = 0.0
 	performance_motion_switches = 0
@@ -821,6 +860,9 @@ func _update_performance_overlay(delta: float) -> void:
 	performance_label.text += "\nXI paso máx. %.1f (%s) · Saltos >%.0f: %d" % [
 		performance_actor_max_step, performance_actor_max_identity if not performance_actor_max_identity.is_empty() else "—",
 		PERFORMANCE_ACTOR_LARGE_STEP, performance_actor_large_steps
+	]
+	performance_label.text += "\nIntervalo máx. %.1f ms · >33,3 ms: %d/%d" % [
+		performance_frame_max_ms, performance_frame_slow_count, performance_frame_samples
 	]
 
 func _create_audio() -> void:
@@ -1022,7 +1064,7 @@ func _create_hud() -> void:
 	performance_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	performance_label.offset_left = -440.0
 	performance_label.offset_right = -16.0
-	performance_label.offset_top = -86.0
+	performance_label.offset_top = -106.0
 	performance_label.offset_bottom = -12.0
 	_create_pause_menu(hud)
 
