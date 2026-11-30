@@ -84,3 +84,22 @@ static func grip_offset_px(source: Dictionary, frame: int, mirrored: bool) -> Va
 		return null
 	var horizontal := x - float(CELL_SIZE.x) / 2.0
 	return Vector2(-horizontal if mirrored else horizontal, float(FOOTLINE) - y)
+
+
+# All three landing strips already contain anticipation, takeoff and recovery.
+# Select ONE complete strip, never replay the generic dive before it.
+# The authoritative save timer drives the frame; no presentation delta or
+# independent animation clock. Ordinary catches and invalid states fall back.
+static func save_pose_for(landing: String, remaining: float, total: float, direction: float) -> Dictionary:
+	if landing not in ["belly", "side", "roll"]:
+		return {}
+	if not is_finite(remaining) or not is_finite(total) or not is_finite(direction):
+		return {}
+	if total <= 0.0 or remaining <= 0.0 or remaining > total or is_zero_approx(direction):
+		return {}
+	var progress := clampf(1.0 - remaining / total, 0.0, 1.0)
+	return {
+		"action": "land_" + landing,
+		"frame": clampi(floori(progress * 8.0), 0, 7),
+		"mirrored": direction < 0.0
+	}
