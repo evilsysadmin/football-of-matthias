@@ -330,6 +330,11 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
                 </div>
                 <div className="chess-football-entry__quick-details">
                   <span>11 contra 11</span><span>Campo completo</span>
+                  <label className="chess-football-entry__quick-duration">Duración del partido
+                    <select value={quickDuration} onChange={(event) => setQuickDuration(Number(event.target.value))}>
+                      {FOOTBALL_QUICK_DURATIONS.map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
+                    </select>
+                  </label>
                 </div>
               </div>
               <div className="chess-football-entry__quick-pitch" aria-hidden="true">
@@ -348,11 +353,7 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
             </div>
             <div className="chess-football-entry__quick-section-heading">
               <strong>Intensidad del rival</strong>
-              <label className="chess-football-entry__quick-duration">Duración del partido
-                <select value={quickDuration} onChange={(event) => setQuickDuration(Number(event.target.value))}>
-                  {FOOTBALL_QUICK_DURATIONS.map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
-                </select>
-              </label>
+              <span>Selecciona una dificultad</span>
             </div>
             <div className="chess-football-entry__quick-levels" role="group" aria-label="Dificultad del rival">
               {FOOTBALL_QUICK_DIFFICULTIES.map(({ id, label, description }, index) => (

@@ -438,8 +438,8 @@
   min-width: 0;
 }
 .chess-football-entry__quick-duration select {
-  min-height: 34px;
-  padding: .4rem .65rem;
+  min-height: 26px;
+  padding: .12rem .45rem;
   color: #f3dfb0;
   background: #162e23;
   border: 1px solid #aa9565;
@@ -450,4 +450,11 @@
 @media (max-width: 740px) {
   .chess-football-entry__quick-duration select { min-height: 44px; }
   .chess-football-entry__quick-duration { font-size: .72rem; }
+}
+
+/* Reuse the fixture metadata row: no extra briefing section height. */
+.chess-football-entry__quick-details { align-items: center; }
+@media (min-width: 741px) and (max-height: 820px) {
+  .chess-football-entry[data-football-view="quick-setup"] .chess-football-entry__quick-setup { gap: 12px; padding-block: 18px; }
+  .chess-football-entry__quick-pitch { min-height: 170px; }
 }
