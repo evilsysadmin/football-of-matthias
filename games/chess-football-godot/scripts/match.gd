@@ -424,6 +424,9 @@ var match_finished: bool = false
 # Controlled possession during open play only; loose-ball time is separate.
 var possession_seconds_by_team: Array[float] = [0.0, 0.0]
 var open_play_loose_seconds: float = 0.0
+var halftime_active: bool = false
+var match_half: int = 1
+var opening_kickoff_team: int = 0
 var camera_mode: String = CAMERA_MODE_BROADCAST
 var last_goal_text: String = ""
 var camera_hint_seconds: float = 4.5
@@ -597,7 +600,8 @@ func _ready() -> void:
 	_set_quick_difficulty(QuickDifficulty.read_browser())
 	_spawn_match()
 	_create_audio()
-	_prepare_kickoff(randi_range(0, 1), true)
+	opening_kickoff_team = randi_range(0, 1)
+	_prepare_kickoff(opening_kickoff_team, true)
 	_create_3d_presentation()
 	_create_hud()
 	_refresh_hud()
@@ -633,10 +637,14 @@ func _physics_process(delta: float) -> void:
 		_update_3d_presentation(0.0)
 		return
 	if match_team_size == 11 and match_duration_seconds > 0.0:
-		var remaining := maxf(0.0, match_duration_seconds - elapsed_match_seconds())
+		var deadline := match_duration_seconds * 0.5 if match_half == 1 else match_duration_seconds
+		var remaining := maxf(0.0, deadline - elapsed_match_seconds())
 		if delta >= remaining:
 			match_seconds += remaining
-			_finish_match()
+			if match_half == 1:
+				_begin_halftime()
+			else:
+				_finish_match()
 			return
 	match_seconds += delta
 	_expire_one_two_if_invalid()
@@ -1218,6 +1226,9 @@ func _toggle_pause_menu() -> void:
 		return
 	if match_finished:
 		return
+	if halftime_active:
+		_resume_second_half()
+		return
 	pause_menu_open = not pause_menu_open
 	pause_overlay.visible = pause_menu_open
 	if audio_fx != null:
@@ -1235,12 +1246,10 @@ func _toggle_match_sfx() -> void:
 
 func _menu_change_view() -> void:
 	_toggle_camera_mode()
-	_toggle_pause_menu()
+	if not halftime_active:
+		_toggle_pause_menu()
 
-func _finish_match() -> void:
-	if match_finished:
-		return
-	match_finished = true
+func _freeze_match_interval() -> void:
 	_cancel_shot_charge()
 	_cancel_pass_charge()
 	set_piece_active = false
@@ -1254,15 +1263,47 @@ func _finish_match() -> void:
 			player.velocity = Vector2.ZERO
 	ball.velocity = Vector2.ZERO
 	ball.vertical_velocity = 0.0
-	last_goal_text = "FINAL DEL PARTIDO"
 	action_feedback_seconds = 0.0
 	pause_menu_open = true
 	pause_overlay.show()
-	pause_continue_button.disabled = true
-	pause_subtitle.text = "FINAL · FC Matthias %d - %d Real Enroque" % [score[0], score[1]]
 	if audio_fx != null:
 		audio_fx.play_whistle()
 		audio_fx.set_match_paused(true)
+
+
+func _begin_halftime() -> void:
+	if halftime_active or match_finished or match_half != 1:
+		return
+	halftime_active = true
+	_freeze_match_interval()
+	last_goal_text = "DESCANSO"
+	pause_continue_button.text = "SEGUNDA PARTE"
+	pause_subtitle.text = "DESCANSO · FC Matthias %d - %d Real Enroque" % [score[0], score[1]]
+	pause_continue_button.grab_focus()
+	_update_3d_presentation(0.0)
+	_refresh_hud()
+
+
+func _resume_second_half() -> void:
+	if not halftime_active or match_finished:
+		return
+	halftime_active = false
+	match_half = 2
+	pause_continue_button.text = "CONTINUAR"
+	pause_subtitle.text = "PARTIDO EN PAUSA · " + quick_difficulty.to_upper()
+	_prepare_kickoff(1 - opening_kickoff_team, false)
+	_toggle_pause_menu()
+	_refresh_hud()
+
+
+func _finish_match() -> void:
+	if match_finished:
+		return
+	match_finished = true
+	_freeze_match_interval()
+	last_goal_text = "FINAL DEL PARTIDO"
+	pause_continue_button.disabled = true
+	pause_subtitle.text = "FINAL · FC Matthias %d - %d Real Enroque" % [score[0], score[1]]
 	pause_exit_button.grab_focus()
 	_update_3d_presentation(0.0)
 	_refresh_hud()
@@ -1270,6 +1311,9 @@ func _finish_match() -> void:
 
 func _restart_match() -> void:
 	match_finished = false
+	halftime_active = false
+	match_half = 1
+	pause_continue_button.text = "CONTINUAR"
 	pause_continue_button.disabled = false
 	pause_subtitle.text = "PARTIDO EN PAUSA · " + quick_difficulty.to_upper()
 	match_started_at = match_seconds
@@ -1278,7 +1322,8 @@ func _restart_match() -> void:
 	score = [0, 0]
 	last_goal_text = ""
 	_reset_ai_adaptation()
-	_prepare_kickoff(randi_range(0, 1), true)
+	opening_kickoff_team = randi_range(0, 1)
+	_prepare_kickoff(opening_kickoff_team, true)
 	_refresh_hud()
 	_toggle_pause_menu()
 
@@ -1414,6 +1459,8 @@ func _refresh_hud() -> void:
 		match_clock_label.text = clock_text
 	if match_finished:
 		help_label.text = "FINAL · reinicia o sal del partido"
+	elif halftime_active:
+		help_label.text = "DESCANSO · continúa para empezar la segunda parte"
 	elif human_set_piece_available():
 		help_label.text = "%s · WASD/Flechas orienta · ESPACIO saca · en móvil toca compañero" % set_piece_kind
 	elif set_piece_active and set_piece_kind == "PENALTI":
@@ -6046,7 +6093,7 @@ func mobile_attack_goal_screen_position() -> Vector2:
 	return presentation_3d.attack_goal_screen_position(0)
 
 func mobile_activate_dribble(screen_position: Vector2) -> bool:
-	if match_finished:
+	if match_finished or halftime_active:
 		return false
 	if (
 		presentation_3d == null
@@ -6122,7 +6169,7 @@ func mobile_touch_target(
 	}
 
 func mobile_begin_context_pass(player: Footballer) -> bool:
-	if match_finished:
+	if match_finished or halftime_active:
 		return false
 	if set_piece_active:
 		if not human_set_piece_available():
@@ -6137,7 +6184,7 @@ func mobile_begin_context_pass(player: Footballer) -> bool:
 	return _begin_pass_charge(player)
 
 func mobile_release_context_pass() -> bool:
-	if match_finished:
+	if match_finished or halftime_active:
 		return false
 	if set_piece_active:
 		var target := set_piece_touch_target
@@ -6152,7 +6199,7 @@ func mobile_cancel_context_pass() -> void:
 	_cancel_pass_charge()
 
 func mobile_activate_teammate(player: Footballer) -> bool:
-	if match_finished:
+	if match_finished or halftime_active:
 		return false
 	if set_piece_active or player == null or player.sent_off or player.team_id != 0:
 		return false
@@ -6165,7 +6212,7 @@ func mobile_activate_teammate(player: Footballer) -> bool:
 	return controlled == player
 
 func mobile_activate_opponent(player: Footballer, aggressive: bool = false) -> bool:
-	if match_finished:
+	if match_finished or halftime_active:
 		return false
 	if set_piece_active or player == null or player.sent_off or player.team_id != 1:
 		return false
@@ -6183,7 +6230,7 @@ func mobile_activate_opponent(player: Footballer, aggressive: bool = false) -> b
 	return _try_tackle(controlled, aggressive)
 
 func mobile_begin_context_shot(aim_y: float = 0.0) -> bool:
-	if match_finished:
+	if match_finished or halftime_active:
 		return false
 	var wanted_aim := clampf(aim_y, -1.0, 1.0)
 	if (
@@ -6212,7 +6259,7 @@ func mobile_update_context_shot(aim_y: float) -> void:
 	shot_aim_y_input = wanted_aim
 
 func mobile_release_context_shot() -> bool:
-	if match_finished:
+	if match_finished or halftime_active:
 		return false
 	if not shot_charging:
 		return false
