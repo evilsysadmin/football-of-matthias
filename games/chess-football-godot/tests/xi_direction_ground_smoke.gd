@@ -41,6 +41,19 @@ func _initialize() -> void:
 				normalized_height,
 			])
 
+	assert(is_equal_approx(stage.outfield_display_scale(11, "forward"), 0.90))
+	assert(stage.outfield_display_scale(11, "keeper") == 1.0)
+	assert(stage.outfield_display_scale(5, "forward") == 1.0)
+	for team_id in range(2):
+		var outfield: Footballer = game.teams[team_id][1]
+		var keeper: Footballer = game.teams[team_id][0]
+		var driver: AnimatedSprite3D = stage.player_sprites[outfield.get_instance_id()]
+		var keeper_driver: AnimatedSprite3D = stage.player_sprites[keeper.get_instance_id()]
+		assert(is_equal_approx(driver.pixel_size, stage.PLAYER_PIXEL_SIZE * 0.90))
+		assert(is_equal_approx(keeper_driver.pixel_size, stage.PLAYER_PIXEL_SIZE))
+		var contact := stage.player_nodes[outfield.get_instance_id()].get_node("ContactShadow") as MeshInstance3D
+		assert((contact.mesh as QuadMesh).size.is_equal_approx(Vector2(0.74, 0.46) * 0.90))
+
 	# The XI ball is visually proportional to the approved sprites, while
 	# its collision/possession authority and the legacy 5v5 remain unchanged.
 	var xi_ball_mesh := stage.ball_node.mesh as SphereMesh
