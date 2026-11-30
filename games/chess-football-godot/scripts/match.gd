@@ -1364,6 +1364,7 @@ func _restart_match() -> void:
 	open_play_loose_seconds = 0.0
 	score = [0, 0]
 	last_goal_text = ""
+	ball.reset_shot_statistics()
 	_reset_ai_adaptation()
 	opening_kickoff_team = randi_range(0, 1)
 	_prepare_kickoff(opening_kickoff_team, true)
@@ -3835,6 +3836,7 @@ func _keeper_try_save(keeper: Footballer) -> bool:
 	if audio_fx != null:
 		audio_fx.play_keeper_save(spectacular_save)
 	keeper.begin_keeper_hold(KEEPER_HOLD_SECONDS)
+	ball.record_keeper_shot_stop(keeper)
 	ball.attach_to(keeper)
 	if keeper.team_id == 0:
 		_select_player(keeper)
