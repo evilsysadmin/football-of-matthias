@@ -3159,9 +3159,10 @@ func sync_presentation(delta: float, mode: String) -> void:
 						wanted_animation = &"fall_recover"
 				# Kickoff is a dead-ball wait, not a pass wind-up. The
 				# authoritative release tick clears kickoff_active before
-				# playing the kick. Suppress stale pass poses only; retain carry, dribble and fall visuals.
+				# playing the kick. Suppress stale XI pass poses only; retain legacy 5v5, carry, dribble and fall visuals.
 				if (
-					match_node.kickoff_active and match_node.ball.carrier == player
+					match_node.match_team_size == 11 and match_node.kickoff_active
+					and match_node.ball.carrier == player
 					and player.role != "keeper" and String(wanted_animation).begins_with("pass")
 				):
 					var waiting_idle := ChessFootballRunDirection.animation_for(&"idle", run_view)
