@@ -43,9 +43,12 @@ const XI_HUMAN_TACKLE_BUFFER_APPROACH_DOT := 0.50
 # XI-only physical E contact: body centre distance, not the ball's anchor.
 # Below normal running separation and outside any tackle-hitbox shortcuts.
 const XI_DRIBBLE_BODY_CONTACT_RADIUS := 48.0
+# Edge-of-body contact is a stumble, not a full knockdown. No tackle immunity.
+const XI_DRIBBLE_BODY_FALL_RADIUS := 36.0
+const XI_DRIBBLE_BODY_CARRIER_FALL_CLOSING_SPEED := 320.0
 const XI_DRIBBLE_BODY_MIN_CLOSING_SPEED := 115.0
 const XI_DRIBBLE_BODY_FALL_CLOSING_SPEED := 255.0
-const XI_DRIBBLE_BODY_DOUBLE_FALL_CLOSING_SPEED := 355.0
+const XI_DRIBBLE_BODY_DOUBLE_FALL_CLOSING_SPEED := 385.0
 const XI_DRIBBLE_BODY_POKE_POWER := 270.0
 const SLIDE_TACKLE_FORWARD_BONUS := 26.0
 const SLIDE_TACKLE_HALF_WIDTH_BONUS := 4.0
@@ -4891,10 +4894,14 @@ func _update_active_tackle_contacts() -> void:
 static func xi_dribble_body_outcome(distance: float, closing: float, rival_speed: float) -> String:
 	if distance > XI_DRIBBLE_BODY_CONTACT_RADIUS or closing < XI_DRIBBLE_BODY_MIN_CLOSING_SPEED:
 		return ""
+	if distance > XI_DRIBBLE_BODY_FALL_RADIUS:
+		return "stumble"
 	if closing >= XI_DRIBBLE_BODY_DOUBLE_FALL_CLOSING_SPEED and rival_speed >= 115.0:
 		return "both_down"
-	if closing >= XI_DRIBBLE_BODY_FALL_CLOSING_SPEED:
-		return "carrier_down" if rival_speed >= 165.0 else "defender_down"
+	if closing >= XI_DRIBBLE_BODY_CARRIER_FALL_CLOSING_SPEED and rival_speed >= 165.0:
+		return "carrier_down"
+	if closing >= XI_DRIBBLE_BODY_FALL_CLOSING_SPEED and rival_speed < 165.0:
+		return "defender_down"
 	return "stumble"
 
 

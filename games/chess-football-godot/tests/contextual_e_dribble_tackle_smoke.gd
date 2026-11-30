@@ -323,6 +323,9 @@ func _initialize() -> void:
 	assert(game.xi_dribble_body_outcome(30.0, 155.0, 0.0) == "stumble")
 	assert(game.xi_dribble_body_outcome(30.0, 290.0, 0.0) == "defender_down")
 	assert(game.xi_dribble_body_outcome(30.0, 450.0, 180.0) == "both_down")
+	assert(game.xi_dribble_body_outcome(44.0, 440.0, 185.0) == "stumble")
+	assert(game.xi_dribble_body_outcome(30.0, 290.0, 185.0) == "stumble")
+	assert(game.xi_dribble_body_outcome(30.0, 340.0, 185.0) == "carrier_down")
 	carrier = game.teams[0][10]
 	var opponent: Footballer = game.teams[1][5]
 	game._select_player(carrier)
@@ -340,6 +343,20 @@ func _initialize() -> void:
 	carrier.velocity = Vector2.RIGHT * 255.0
 	opponent.velocity = Vector2.LEFT * 185.0
 	game.ball.attach_to(carrier)
+	# Real match contact path: a fast peripheral brush does not eject the ball.
+	opponent.global_position = center + Vector2(44.0, 0.0)
+	assert(game._update_xi_dribble_body_contacts() == "stumble")
+	assert(game.ball.carrier == carrier and game.controlled == carrier)
+	assert(carrier.xi_collision_down_seconds == 0.0 and opponent.xi_collision_down_seconds == 0.0)
+	# Restore the same pair to a fresh, truly close head-on impact.
+	carrier.xi_collision_guard_seconds = 0.0
+	opponent.xi_collision_guard_seconds = 0.0
+	carrier.contact_stun_seconds = 0.0
+	opponent.contact_stun_seconds = 0.0
+	carrier.dribble_burst_seconds = carrier.XI_DRIBBLE_CUT_SECONDS * 0.52
+	carrier.velocity = Vector2.RIGHT * 255.0
+	opponent.velocity = Vector2.LEFT * 185.0
+	opponent.global_position = center + Vector2(34.0, 0.0)
 	assert(game._update_xi_dribble_body_contacts() == "both_down")
 	assert(game.ball.carrier == null and not carrier.has_ball)
 	assert(carrier.xi_collision_down_seconds >= 0.80 and opponent.xi_collision_down_seconds >= 0.75)
