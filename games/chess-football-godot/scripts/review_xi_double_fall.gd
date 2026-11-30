@@ -72,8 +72,10 @@ func _initialize() -> void:
 			athlete.xi_collision_down_seconds = 0.0
 			if athlete != carrier and athlete != defender and athlete.global_position.distance_to(centre) < 180.0:
 				athlete.global_position += Vector2(0, 280)
-	carrier.global_position = centre - Vector2(20, 0)
-	defender.global_position = centre + Vector2(20, 0)
+	# A full collision must be within the new 36-unit fall radius.
+	# Peripheral 40-unit contact now correctly produces only a stumble.
+	carrier.global_position = centre - Vector2(16, 0)
+	defender.global_position = centre + Vector2(16, 0)
 	game._select_player(carrier)
 	game.ball.release(Vector2.ZERO, 0.0)
 	game.ball.global_position = centre
