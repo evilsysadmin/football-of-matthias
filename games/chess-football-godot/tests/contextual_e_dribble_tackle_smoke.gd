@@ -66,6 +66,16 @@ func _initialize() -> void:
 	assert(absf(xi_footprint - legacy_footprint) < 0.004)
 	assert(is_equal_approx(carrier.dribble_touch_distance, carrier.DRIBBLE_FEINT_TOUCH))
 	assert(game.ball.carrier == carrier)
+	# Repeating E during an active animation must preserve its cue.
+	assert(not game._try_dribble(Vector2.RIGHT))
+	assert(game.action_feedback_text == "AMAGO")
+	# A genuine cooldown after the animation should explain the refusal.
+	carrier.dribble_burst_seconds = 0.0
+	carrier.dribble_cooldown_seconds = 0.20
+	assert(not game._try_dribble(Vector2.RIGHT))
+	assert(game.action_feedback_text == "REGATE · RECUPERANDO")
+	assert(is_equal_approx(carrier.dribble_cooldown_seconds, 0.20))
+	assert(game.ball.carrier == carrier)
 	_reset_dribble(carrier)
 	game._handle_contextual_e(Vector2.UP, false)
 	assert(game.action_feedback_text == "RECORTE")
