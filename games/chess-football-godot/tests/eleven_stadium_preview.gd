@@ -255,6 +255,11 @@ func _initialize() -> void:
 	assert(game.view_label.anchor_left == 1.0)
 	assert(game.goal_label.anchor_left == 0.5)
 	assert(game.shot_meter_label.anchor_left == 0.5)
+	var scoreboard := game.get_node("MatchHud/ScoreboardPanel") as Panel
+	var clock := scoreboard.get_node("MatchClock") as Label
+	assert(scoreboard.visible and clock.visible and game.score_label.visible)
+	assert(clock.text == game.format_match_clock(game.match_seconds))
+	assert(clock.position.x + clock.size.x <= scoreboard.size.x)
 	var controls_panel := game.get_node("MatchHud/MatchControlsPanel") as Panel
 	assert(controls_panel.anchor_right == 1.0)
 	# Live central play gets a closer lens, restoring the original safe

@@ -183,6 +183,29 @@ func _initialize() -> void:
 	assert(score_panel.size == Vector2(622, 48))
 	assert(controls_panel.size == Vector2(1248, 29))
 	assert(match_node.score_label.get_parent() == score_panel)
+	var match_clock := score_panel.get_node_or_null("MatchClock") as Label
+	assert(match_clock != null and match_clock.visible)
+	assert(match_clock.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(match_node.score_label.position.x + match_node.score_label.size.x <= match_clock.position.x)
+	assert(match_clock.position.x + match_clock.size.x <= score_panel.size.x)
+	var original_seconds: float = match_node.match_seconds
+	var original_score: Array = match_node.score.duplicate()
+	match_node.match_seconds = 0.0
+	match_node.score = [0, 0]
+	match_node.debug_refresh_hud()
+	assert(match_clock.text == "00:00")
+	assert(match_node.score_label.text == "FC Matthias 0 - 0 Real Enroque")
+	match_node.match_seconds = 65.9
+	match_node.score = [2, 1]
+	match_node.debug_refresh_hud()
+	assert(match_clock.text == "01:05")
+	assert(match_node.score_label.text == "FC Matthias 2 - 1 Real Enroque")
+	match_node.match_seconds = 5400.0
+	match_node.debug_refresh_hud()
+	assert(match_clock.text == "90:00")
+	match_node.match_seconds = original_seconds
+	match_node.score = original_score
+	match_node.debug_refresh_hud()
 	assert(match_node.help_label.get_parent() == controls_panel)
 	assert(match_node.debug_pause_button_text() == "MENÚ")
 	assert(ChessFootballMath.PITCH_RECT.size.x >= 2400.0)
