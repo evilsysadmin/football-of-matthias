@@ -49,6 +49,8 @@ func _initialize() -> void:
 				var contact_frame := -1
 				var foul := false
 				var loose_frames := 0
+				var body_contacts: Dictionary = {}
+				var carrier_fell := false
 				var played := 0
 				var prior_tackle: float = 0.0
 				for frame_index in range(FRAMES):
@@ -63,6 +65,12 @@ func _initialize() -> void:
 						tackle_attempts += 1
 					prior_tackle = presser.tackle_cooldown_seconds
 					game._update_active_tackle_contacts()
+					# Same ordering as the live match. A real body clash can
+					# happen even if no defender commits an explicit tackle.
+					var body_outcome: String = game._update_xi_dribble_body_contacts()
+					if not body_outcome.is_empty():
+						body_contacts[body_outcome] = int(body_contacts.get(body_outcome, 0)) + 1
+					carrier_fell = carrier_fell or carrier.xi_collision_down_seconds > 0.0
 					game.ball.tick_ball(DT)
 					game._update_pending_tackle_claim(DT)
 					game._try_claim_loose_ball()
@@ -97,7 +105,7 @@ func _initialize() -> void:
 				# A clean physical contact cannot be manufactured by a
 				# presentation-only animation or by reading a helper value.
 				if contact_frame >= 0:
-					assert(tackle_attempts > 0 or game.ball.carrier != carrier)
+					assert(tackle_attempts > 0 or not body_contacts.is_empty() or game.ball.carrier != carrier)
 				assert(played >= 1 and played <= FRAMES)
 				assert(not is_nan(minimum_gap))
 				rows.append({
@@ -109,6 +117,8 @@ func _initialize() -> void:
 					"tackle_attempts": tackle_attempts,
 					"contact_frame": contact_frame,
 					"loose_frames": loose_frames,
+					"body_contacts": body_contacts,
+					"carrier_fell": carrier_fell,
 					"first_gap": snappedf(first_gap, 0.1),
 					"minimum_gap": snappedf(minimum_gap, 0.1),
 					"attacker_advance": snappedf(carrier.global_position.x - origin.x, 0.1),
@@ -140,6 +150,21 @@ func _initialize() -> void:
 	assert(int(normal["recovered"]) >= 1,
 		"At least one poorly timed action must remain defensible by the CPU")
 	var matrix: Dictionary = {}
+	var body_summary: Dictionary = {}
+	for item in rows:
+		var action_key := String(item["difficulty"]) + "/" + String(item["action"])
+		var summary: Dictionary = body_summary.get(action_key, {"trials": 0, "falls": 0, "contacts": {}})
+		summary["trials"] = int(summary["trials"]) + 1
+		if bool(item["carrier_fell"]):
+			summary["falls"] = int(summary["falls"]) + 1
+		var contacts: Dictionary = summary["contacts"]
+		var recorded: Dictionary = item["body_contacts"]
+		for kind in recorded:
+			contacts[kind] = int(contacts.get(kind, 0)) + int(recorded[kind])
+		summary["contacts"] = contacts
+		body_summary[action_key] = summary
+		if String(item["action"]) != "cut":
+			assert(recorded.is_empty(), "Body-cut collision must not trigger during other actions")
 	for item in rows:
 		var key := String(item["difficulty"]) + "/" + String(item["approach"])
 		if not matrix.has(key):
@@ -313,6 +338,7 @@ func _initialize() -> void:
 		"frames_per_scenario": FRAMES,
 		"matrix": matrix,
 		"outcome_counts": outcome_counts,
+		"body_summary": body_summary,
 		"rows": rows
 	}))
 	print("FOOTBALL_XI_LIVE_DRIBBLE_DUELS_OK")
@@ -350,6 +376,8 @@ func _reset_duel(
 			actor.dribble_cooldown_seconds = 0.0
 			actor.dribble_burst_seconds = 0.0
 			actor.contact_stun_seconds = 0.0
+			actor.xi_collision_down_seconds = 0.0
+			actor.xi_collision_guard_seconds = 0.0
 			actor.stamina = actor.STAMINA_MAX
 			actor.sprint_exhausted = false
 	var center := XI.get_center()
