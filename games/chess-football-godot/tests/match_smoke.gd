@@ -2037,6 +2037,25 @@ func _initialize() -> void:
 	assert(match_node._best_switch_candidate() == switch_second)
 	print("SMOKE_STAGE=manual-player-switch")
 
+	# Menu restart resets the public match clock, never the internal AI time.
+	if not match_node.debug_pause_menu_open():
+		match_node.debug_toggle_pause_menu()
+	match_node.match_seconds = 125.75
+	match_node.score = [3, 2]
+	match_node.debug_refresh_hud()
+	var before_restart: float = match_node.match_seconds
+	match_node._physics_process(1.0)
+	assert(match_node.match_seconds == before_restart, "Pause advanced the internal clock")
+	assert(match_node.match_clock_label.text == "02:05")
+	match_node._restart_match()
+	assert(match_node.match_seconds == before_restart, "Restart rewound AI time")
+	assert(match_node.elapsed_match_seconds() == 0.0)
+	assert(match_node.match_clock_label.text == "00:00")
+	assert(match_node.score == [0, 0])
+	assert(match_node.kickoff_active and not match_node.debug_pause_menu_open())
+	match_node._physics_process(1.25)
+	assert(is_equal_approx(match_node.elapsed_match_seconds(), 1.25))
+	assert(match_node.match_clock_label.text == "00:01")
 	print("chess-football godot smoke: OK")
 	quit(0)
 

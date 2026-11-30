@@ -412,6 +412,8 @@ var ball: FootballBall
 var controlled: Footballer
 var score := [0, 0]
 var match_seconds: float = 0.0
+# Internal AI/cooldown time stays monotonic across menu restarts.
+var match_started_at: float = 0.0
 var camera_mode: String = CAMERA_MODE_BROADCAST
 var last_goal_text: String = ""
 var camera_hint_seconds: float = 4.5
@@ -1205,10 +1207,12 @@ func _menu_change_view() -> void:
 	_toggle_pause_menu()
 
 func _restart_match() -> void:
+	match_started_at = match_seconds
 	score = [0, 0]
 	last_goal_text = ""
 	_reset_ai_adaptation()
 	_prepare_kickoff(randi_range(0, 1), true)
+	_refresh_hud()
 	_toggle_pause_menu()
 
 func _exit_to_host() -> void:
@@ -1304,6 +1308,9 @@ func _xi_pass_charge_label() -> String:
 		receiver_name.left(18) if not receiver_name.is_empty() else "COMPAÑERO"
 	)
 
+func elapsed_match_seconds() -> float:
+	return maxf(0.0, match_seconds - match_started_at)
+
 static func format_match_clock(seconds: float) -> String:
 	var whole := floori(maxf(0.0, seconds))
 	return "%02d:%02d" % [floori(float(whole) / 60.0), whole % 60]
@@ -1312,7 +1319,7 @@ func _refresh_hud() -> void:
 	var score_text := "FC Matthias %d - %d Real Enroque" % [score[0], score[1]]
 	if score_label.text != score_text:
 		score_label.text = score_text
-	var clock_text := format_match_clock(match_seconds)
+	var clock_text := format_match_clock(elapsed_match_seconds())
 	if match_clock_label.text != clock_text:
 		match_clock_label.text = clock_text
 	if human_set_piece_available():
