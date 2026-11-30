@@ -6104,7 +6104,8 @@ func _check_ball_out() -> void:
 		var corner_x := pitch.end.x - RESTART_GOAL_LINE_INSET if beyond_right else pitch.position.x + RESTART_GOAL_LINE_INSET
 		_prepare_set_piece("CÓRNER", attacking_team, Vector2(corner_x, corner_y))
 	else:
-		var goal_kick_x := pitch.end.x - 120.0 if beyond_right else pitch.position.x + 120.0
+		var goal_kick_depth := ChessFootballMath.goal_area_depth(pitch) if match_team_size == 11 else 120.0
+		var goal_kick_x := pitch.end.x - goal_kick_depth if beyond_right else pitch.position.x + goal_kick_depth
 		_prepare_set_piece("SAQUE DE PUERTA", defending_team, Vector2(goal_kick_x, pitch.get_center().y))
 
 func _kickoff_position(team_id: int, player: Footballer) -> Vector2:
