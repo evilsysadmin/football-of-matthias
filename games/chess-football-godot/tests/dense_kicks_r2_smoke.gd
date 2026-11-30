@@ -292,6 +292,7 @@ func _initialize() -> void:
 	# The actual live camera must still widen the pitch at the touchline,
 	# but the same stationary raster must keep a comparable screen height.
 	_check_dense_broadcast_size(game, stage)
+	_check_dense_kickoff_waiting_pose(game, stage)
 	stage._dense_live_outfield_installed = false
 	print("FOOTBALL_DENSE_LIVE_PASS_CONTACT_OK clubs=2 immediate_release=true contact_frame=7 recovery=true")
 	await _dense_diagonal_live(game, stage)
@@ -625,3 +626,36 @@ func _check_dense_positional_boundary(game: Node2D, stage: ChessFootball3DPresen
 		runner.velocity = Vector2.ZERO
 	stage._dense_live_outfield_installed = false
 	print("FOOTBALL_DENSE_POSITIONAL_BOUNDARY_OK clubs=2 lines=2 tangential=true raw_target=true idle=true")
+
+
+# Actual kickoff freeze/release, using the same verified Dense kick bank.
+# A stale previous pass is deliberately injected to test the hold guard.
+func _check_dense_kickoff_waiting_pose(game: Node2D, stage: ChessFootball3DPresenter) -> void:
+	for club in range(2):
+		game.debug_prepare_kickoff(club)
+		var starter: Footballer = game.ball.carrier
+		assert(starter != null and starter.team_id == club)
+		var id := starter.get_instance_id()
+		var driver: AnimatedSprite3D = stage.player_sprites[id]
+		var material: StandardMaterial3D = stage.xi_raster_meshes[id].material_override
+		var start: Vector2 = starter.global_position
+		starter.play_action("pass", 0.60)
+		stage.sync_presentation(0.0, "broadcast")
+		assert(String(driver.animation).begins_with("idle"))
+		var waiting_animation := driver.animation
+		assert(material.albedo_texture == driver.sprite_frames.get_frame_texture(waiting_animation, driver.frame))
+		game._update_kickoff(game.KICKOFF_FREEZE_SECONDS * 0.5)
+		stage.sync_presentation(0.0, "broadcast")
+		assert(game.kickoff_active and game.ball.carrier == starter)
+		assert(driver.animation == waiting_animation and starter.global_position == start)
+		# Same actual release path as normal gameplay, no test-only kick.
+		game.debug_force_kickoff_ready()
+		stage.sync_presentation(0.0, "broadcast")
+		assert(not game.kickoff_active and game.ball.carrier == null)
+		assert(game.ball.velocity.length() > 0.0)
+		assert(driver.animation == &"pass" and driver.frame == 7)
+		assert(material.albedo_texture == driver.sprite_frames.get_frame_texture(&"pass", 7))
+		assert(starter.global_position == start)
+		starter.action_lock_seconds = 0.0
+		starter._sync_locomotion(false)
+	print("FOOTBALL_DENSE_KICKOFF_WAIT_OK clubs=2 waiting_idle=true release_pass=true")
