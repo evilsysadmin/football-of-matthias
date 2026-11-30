@@ -20,7 +20,7 @@ const CAMERA_MODE_TACTICAL := "tactical"
 const TACKLE_ATTEMPT_RANGE := 94.0
 # Standing XI tackles need nearby bodies as well as a legal boot/ball cone.
 # Separate input/approach range from actual contact; never steal at a distance.
-const XI_STANDING_TACKLE_BODY_RANGE := 58.0
+const XI_STANDING_TACKLE_BODY_RANGE := 64.0
 const TACKLE_HITBOX_FORWARD := 48.0
 const TACKLE_HITBOX_FORWARD_BONUS := 16.0
 const TACKLE_HITBOX_BACK := 12.0
@@ -4538,10 +4538,17 @@ func _tackle_hitbox(
 	}
 
 func _standing_tackle_body_reachable(tackler: Footballer, victim: Footballer, aggressive: bool = false) -> bool:
+	if match_team_size != 11 or aggressive or tackler.tackle_aggressive_active():
+		return true
+	if tackler.global_position.distance_squared_to(victim.global_position) <= XI_STANDING_TACKLE_BODY_RANGE * XI_STANDING_TACKLE_BODY_RANGE:
+		return true
+	# A real outside-foot cut/feint can put the ball beyond the carrier's body.
+	# A defender already at the ball must still be able to make a legal poke.
+	# The ordinary direction/clean/foul cone still applies after this check.
+	var target := _tackle_contact_target(victim)
 	return (
-		match_team_size != 11 or aggressive or tackler.tackle_aggressive_active()
-		or tackler.global_position.distance_squared_to(victim.global_position)
-			<= XI_STANDING_TACKLE_BODY_RANGE * XI_STANDING_TACKLE_BODY_RANGE
+		target != victim.global_position
+		and tackler.global_position.distance_squared_to(target) <= 34.0 * 34.0
 	)
 
 

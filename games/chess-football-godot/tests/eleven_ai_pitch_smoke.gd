@@ -1130,7 +1130,7 @@ func _initialize() -> void:
 	assert(not lane_presser.tackle_active())
 	assert(lane_presser.tackle_cooldown_seconds == 0.0)
 	# Fast standing tackle cone reaches the ball, but bodies are too far apart.
-	lane_presser.global_position = lane_owner.global_position + Vector2(63.0, 0.0)
+	lane_presser.global_position = lane_owner.global_position + Vector2(67.0, 0.0)
 	lane_presser.velocity = Vector2.LEFT * lane_presser.base_speed * 1.35
 	game.ball.possession_seconds = 1.0
 	assert(bool(game._tackle_hitbox(lane_presser, lane_owner.global_position)["inside"]))
