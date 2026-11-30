@@ -3157,6 +3157,16 @@ func sync_presentation(delta: float, mode: String) -> void:
 						and not sprite.sprite_frames.get_animation_loop(&"fall_recover")
 					):
 						wanted_animation = &"fall_recover"
+				# Kickoff is a dead-ball wait, not a pass wind-up. The
+				# authoritative release tick clears kickoff_active before
+				# playing the kick. Suppress stale XI pass poses only; retain legacy 5v5, carry, dribble and fall visuals.
+				if (
+					match_node.match_team_size == 11 and match_node.kickoff_active
+					and match_node.ball.carrier == player
+					and player.role != "keeper" and String(wanted_animation).begins_with("pass")
+				):
+					var waiting_idle := ChessFootballRunDirection.animation_for(&"idle", run_view)
+					wanted_animation = waiting_idle if sprite.sprite_frames.has_animation(waiting_idle) else &"idle"
 				var save_before_catch := xi_keeper_dive_before_catch(
 					match_node.match_team_size, player == holding_keeper,
 					_keeper_catch_r2_loaded.has(int(player.team_id)),
@@ -4587,13 +4597,18 @@ func _sync_player_secondary_motion(
 	if player.keeper_save_active() and sprite.animation != &"keeper_catch":
 		var save_progress := 1.0 - player.keeper_save_ratio()
 		var save_weight := sin(PI * clampf(save_progress, 0.0, 1.0))
-		lateral_sway = player.keeper_save_direction * 0.23 * save_weight
-		bob = maxf(bob, 0.075 * save_weight)
+		# Preserve legacy rendering. XI fallback anticipates dedicated authored
+		# dive frames: central catches barely lean, edge saves extend sideways.
+		var extension := player.keeper_dive_extension if match_node.match_team_size == 11 else 0.0
+		var dive_strength := smoothstep(0.20, 0.95, extension) if match_node.match_team_size == 11 else 0.0
+		lateral_sway = player.keeper_save_direction * lerpf(0.08, 0.48, dive_strength) * save_weight if match_node.match_team_size == 11 else player.keeper_save_direction * 0.23 * save_weight
+		bob = maxf(bob, lerpf(0.035, 0.16, dive_strength) * save_weight if match_node.match_team_size == 11 else 0.075 * save_weight)
 		stretch_x = lerpf(stretch_x, 1.12, save_weight)
 		stretch_y = lerpf(stretch_y, 0.87, save_weight)
+		var dive_angle := lerpf(12.0, 78.0, dive_strength) if match_node.match_team_size == 11 else 38.0
 		tilt_degrees = lerpf(
 			tilt_degrees,
-			player.keeper_save_direction * 38.0,
+			player.keeper_save_direction * dive_angle,
 			save_weight,
 		)
 

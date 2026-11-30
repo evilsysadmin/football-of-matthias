@@ -258,7 +258,7 @@ func _initialize() -> void:
 	var scoreboard := game.get_node("MatchHud/ScoreboardPanel") as Panel
 	var clock := scoreboard.get_node("MatchClock") as Label
 	assert(scoreboard.visible and clock.visible and game.score_label.visible)
-	assert(clock.text == game.format_match_clock(game.elapsed_match_seconds()))
+	assert(clock.text == game.format_match_clock(game.football_clock_seconds()))
 	assert(clock.position.x + clock.size.x <= scoreboard.size.x)
 	var controls_panel := game.get_node("MatchHud/MatchControlsPanel") as Panel
 	assert(controls_panel.anchor_right == 1.0)

@@ -419,7 +419,8 @@ var match_seconds: float = 0.0
 # Internal AI/cooldown time stays monotonic across menu restarts.
 var match_started_at: float = 0.0
 # Quick XI matches: real simulation seconds, zero opts out for a sandbox.
-@export var match_duration_seconds: float = 300.0
+@export var match_duration_seconds: float = 600.0
+const FOOTBALL_REGULATION_SECONDS := 90.0 * 60.0
 var match_finished: bool = false
 # Controlled possession during open play only; loose-ball time is separate.
 var possession_seconds_by_team: Array[float] = [0.0, 0.0]
@@ -1467,6 +1468,18 @@ func _xi_pass_charge_label() -> String:
 func elapsed_match_seconds() -> float:
 	return maxf(0.0, match_seconds - match_started_at)
 
+# Display only. Never feed this scaled time into AI, movement or cooldowns.
+func football_clock_seconds() -> float:
+	var elapsed := elapsed_match_seconds()
+	if match_team_size != 11 or match_duration_seconds <= 0.0:
+		return elapsed
+	if match_finished:
+		return FOOTBALL_REGULATION_SECONDS
+	if halftime_active:
+		return FOOTBALL_REGULATION_SECONDS * 0.5
+	return clampf(elapsed / match_duration_seconds, 0.0, 1.0) * FOOTBALL_REGULATION_SECONDS
+
+
 static func format_match_clock(seconds: float) -> String:
 	var whole := floori(maxf(0.0, seconds))
 	return "%02d:%02d" % [floori(float(whole) / 60.0), whole % 60]
@@ -1498,7 +1511,7 @@ func _refresh_hud() -> void:
 	var score_text := "FC Matthias %d - %d Real Enroque" % [score[0], score[1]]
 	if score_label.text != score_text:
 		score_label.text = score_text
-	var clock_text := format_match_clock(elapsed_match_seconds())
+	var clock_text := format_match_clock(football_clock_seconds())
 	if match_clock_label.text != clock_text:
 		match_clock_label.text = clock_text
 	if match_finished:
@@ -1670,6 +1683,8 @@ func _handle_human(delta: float) -> void:
 			pass_charge_seconds = minf(PASS_CHARGE_SECONDS, pass_charge_seconds + delta)
 
 func _begin_shot_charge(initial_aim_y: float = 0.0) -> void:
+	if controlled != null and controlled.keeper_dive_recovery_active():
+		return
 	_cancel_pass_charge()
 	shot_charging = true
 	shot_charge_seconds = 0.0
@@ -1708,6 +1723,8 @@ func _shot_profile_name(ratio: float) -> String:
 	return "PEPINAZO"
 
 func _begin_pass_charge(target: Footballer) -> bool:
+	if controlled != null and controlled.keeper_dive_recovery_active():
+		return false
 	if (
 		target == null
 		or target.sent_off
@@ -1727,7 +1744,7 @@ func _begin_pass_charge(target: Footballer) -> bool:
 	return true
 
 func _begin_directional_pass_charge(input_direction: Vector2) -> bool:
-	if controlled == null or ball.carrier != controlled:
+	if controlled == null or ball.carrier != controlled or controlled.keeper_dive_recovery_active():
 		return false
 	_cancel_shot_charge()
 	var wanted := input_direction
@@ -1920,7 +1937,7 @@ func _release_charged_pass() -> bool:
 	var ratio := _pass_charge_ratio()
 	var power := _pass_power_from_ratio(ratio)
 	_cancel_pass_charge()
-	if passer == null or ball.carrier != passer:
+	if passer == null or ball.carrier != passer or passer.keeper_dive_recovery_active():
 		return false
 	_clear_one_two()
 	var release_direction := aim_direction
@@ -2043,7 +2060,7 @@ func _release_charged_shot() -> void:
 	shot_charging = false
 	shot_charge_seconds = 0.0
 	shot_aim_y_input = 0.0
-	if ball.carrier != controlled:
+	if ball.carrier != controlled or controlled == null or controlled.keeper_dive_recovery_active():
 		return
 	var target := _assisted_shot_target(controlled, aim_y)
 	var power := _shot_power_from_ratio(ratio) * controlled.shot_power_multiplier()
@@ -3809,6 +3826,8 @@ func _is_spectacular_keeper_save(keeper: Footballer) -> bool:
 func _keeper_try_save(keeper: Footballer) -> bool:
 	if keeper.sent_off or keeper.role != "keeper" or ball.carrier != null:
 		return false
+	if keeper.keeper_dive_recovery_active():
+		return false
 	if ball.velocity.length() < KEEPER_SAVE_MIN_SPEED:
 		return false
 
@@ -3832,10 +3851,15 @@ func _keeper_try_save(keeper: Footballer) -> bool:
 	if absf(dive_direction) < 0.01:
 		dive_direction = 1.0
 	var spectacular_save := _is_spectacular_keeper_save(keeper)
-	keeper.begin_keeper_save(dive_direction, 0.58)
+	var legal_reach := KEEPER_SAVE_RANGE * keeper.keeper_reflex_multiplier()
+	var lateral_extension := clampf(absf(ball.global_position.y - keeper.global_position.y) / legal_reach, 0.0, 1.0)
+	keeper.begin_keeper_save(dive_direction, 0.58, lateral_extension)
 	if audio_fx != null:
 		audio_fx.play_keeper_save(spectacular_save)
-	keeper.begin_keeper_hold(KEEPER_HOLD_SECONDS)
+	var hold_duration := KEEPER_HOLD_SECONDS
+	if keeper.keeper_dive_recovery_active():
+		hold_duration = maxf(hold_duration, keeper.keeper_save_total + 0.14)
+	keeper.begin_keeper_hold(hold_duration)
 	ball.record_keeper_shot_stop(keeper)
 	ball.attach_to(keeper)
 	if keeper.team_id == 0:
@@ -4816,7 +4840,7 @@ func _update_xi_cut_duel_followthrough() -> void:
 
 
 func _try_dribble(direction: Vector2, sprinting: bool = false) -> bool:
-	if controlled == null or ball.carrier != controlled:
+	if controlled == null or ball.carrier != controlled or controlled.keeper_dive_recovery_active():
 		return false
 	# On XI, a rejected E (cooldown/stun) must not eat an already-held
 	# Space pass. An ACCEPTED E still overrides/cancels that pass normally.
@@ -6277,6 +6301,8 @@ func mobile_activate_opponent(player: Footballer, aggressive: bool = false) -> b
 func mobile_begin_context_shot(aim_y: float = 0.0) -> bool:
 	if match_finished or halftime_active:
 		return false
+	if controlled != null and controlled.keeper_dive_recovery_active():
+		return false
 	var wanted_aim := clampf(aim_y, -1.0, 1.0)
 	if (
 		set_piece_active
@@ -6402,6 +6428,12 @@ func _prepare_kickoff(team_id: int, is_initial: bool) -> void:
 
 	for id in range(2):
 		for player in teams[id]:
+			if player.keeper_dive_landing != "none":
+				player.keeper_dive_landing = "none"
+				player.keeper_dive_extension = 0.0
+				player.keeper_save_seconds = 0.0
+				player.keeper_hold_seconds = 0.0
+				player.action_lock_seconds = 0.0
 			player.global_position = _kickoff_position(id, player)
 			player.velocity = Vector2.ZERO
 

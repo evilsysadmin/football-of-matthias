@@ -144,6 +144,9 @@ var keeper_hold_seconds: float = 0.0
 var keeper_save_seconds: float = 0.0
 var keeper_save_total: float = 0.0
 var keeper_save_direction: float = 1.0
+# Lateral component of a legal save, normalized to the actual skill-bound reach.
+var keeper_dive_extension: float = 0.0
+var keeper_dive_landing: String = "none"
 var last_sprinting: bool = false
 var stamina: float = STAMINA_MAX
 var sprint_exhausted: bool = false
@@ -324,6 +327,9 @@ func _plant_xi_pass_feet() -> void:
 
 
 func move_human(delta: float, direction: Vector2, sprinting: bool) -> void:
+	if keeper_dive_recovery_active():
+		velocity = Vector2.ZERO
+		return
 	xi_positional_settled = false
 	_xi_positional_target_valid = false
 	if xi_collision_down_seconds > 0.0:
@@ -451,6 +457,9 @@ func move_human(delta: float, direction: Vector2, sprinting: bool) -> void:
 	_sync_locomotion(actual_sprint or dribbling)
 
 func move_ai(delta: float, target: Vector2, intensity: float = 1.0, settle_at_target: bool = false) -> void:
+	if keeper_dive_recovery_active():
+		velocity = Vector2.ZERO
+		return
 	var positional := settle_at_target and match_pitch == Formation.ELEVEN_PITCH_RECT and role != "keeper" and not has_ball
 	if not positional or xi_collision_down_seconds > 0.0 or sent_off:
 		xi_positional_settled = false
@@ -896,11 +905,40 @@ func contact_stun_ratio() -> float:
 func begin_keeper_hold(duration: float = 0.72) -> void:
 	keeper_hold_seconds = maxf(duration, 0.0)
 
-func begin_keeper_save(direction: float, duration: float = 0.58) -> void:
-	keeper_save_total = maxf(duration, 0.05)
+# Deterministic landing quality: high technique converts a demanding save
+# into a faster controlled recovery. No RNG or extra save range here.
+static func xi_keeper_landing_for(keeping: int, extension: float) -> String:
+	if extension < 0.65:
+		return "none"
+	if keeping >= 85:
+		return "roll"
+	if keeping >= 60:
+		return "side"
+	return "belly"
+
+
+static func xi_keeper_landing_extra_seconds(landing: String) -> float:
+	match landing:
+		"roll": return 0.08
+		"side": return 0.20
+		"belly": return 0.40
+	return 0.0
+
+
+func keeper_dive_recovery_active() -> bool:
+	return role == "keeper" and keeper_dive_landing != "none" and keeper_save_active()
+
+
+func begin_keeper_save(direction: float, duration: float = 0.58, extension: float = 0.0) -> void:
+	keeper_dive_extension = clampf(extension, 0.0, 1.0)
+	keeper_dive_landing = (
+		xi_keeper_landing_for(scouting_keeping, keeper_dive_extension)
+		if match_pitch == Formation.ELEVEN_PITCH_RECT else "none"
+	)
+	keeper_save_total = maxf(duration, 0.05) + xi_keeper_landing_extra_seconds(keeper_dive_landing)
 	keeper_save_seconds = keeper_save_total
 	keeper_save_direction = -1.0 if direction < 0.0 else 1.0
-	play_action("tackle", duration)
+	play_action("tackle", keeper_save_total)
 
 func keeper_hold_active() -> bool:
 	return keeper_hold_seconds > 0.0
