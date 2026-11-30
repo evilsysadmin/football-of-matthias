@@ -3751,7 +3751,9 @@ func _keeper_try_save(keeper: Footballer) -> bool:
 	if absf(dive_direction) < 0.01:
 		dive_direction = 1.0
 	var spectacular_save := _is_spectacular_keeper_save(keeper)
-	keeper.begin_keeper_save(dive_direction, 0.58)
+	var legal_reach := KEEPER_SAVE_RANGE * keeper.keeper_reflex_multiplier()
+	var lateral_extension := clampf(absf(ball.global_position.y - keeper.global_position.y) / legal_reach, 0.0, 1.0)
+	keeper.begin_keeper_save(dive_direction, 0.58, lateral_extension)
 	if audio_fx != null:
 		audio_fx.play_keeper_save(spectacular_save)
 	keeper.begin_keeper_hold(KEEPER_HOLD_SECONDS)

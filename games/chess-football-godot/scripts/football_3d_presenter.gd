@@ -4587,13 +4587,18 @@ func _sync_player_secondary_motion(
 	if player.keeper_save_active() and sprite.animation != &"keeper_catch":
 		var save_progress := 1.0 - player.keeper_save_ratio()
 		var save_weight := sin(PI * clampf(save_progress, 0.0, 1.0))
-		lateral_sway = player.keeper_save_direction * 0.23 * save_weight
-		bob = maxf(bob, 0.075 * save_weight)
+		# Preserve legacy rendering. XI fallback anticipates dedicated authored
+		# dive frames: central catches barely lean, edge saves extend sideways.
+		var extension := player.keeper_dive_extension if match_node.match_team_size == 11 else 0.0
+		var dive_strength := smoothstep(0.20, 0.95, extension) if match_node.match_team_size == 11 else 0.0
+		lateral_sway = player.keeper_save_direction * lerpf(0.08, 0.48, dive_strength) * save_weight if match_node.match_team_size == 11 else player.keeper_save_direction * 0.23 * save_weight
+		bob = maxf(bob, lerpf(0.035, 0.16, dive_strength) * save_weight if match_node.match_team_size == 11 else 0.075 * save_weight)
 		stretch_x = lerpf(stretch_x, 1.12, save_weight)
 		stretch_y = lerpf(stretch_y, 0.87, save_weight)
+		var dive_angle := lerpf(12.0, 78.0, dive_strength) if match_node.match_team_size == 11 else 38.0
 		tilt_degrees = lerpf(
 			tilt_degrees,
-			player.keeper_save_direction * 38.0,
+			player.keeper_save_direction * dive_angle,
 			save_weight,
 		)
 

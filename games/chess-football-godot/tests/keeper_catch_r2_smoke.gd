@@ -203,6 +203,7 @@ func _initialize() -> void:
 		assert(xi_game._keeper_try_save(keeper),
 			"Close, goalward shot should activate the existing legal save")
 		assert(xi_game.ball.carrier == keeper and keeper.keeper_save_active())
+		assert(is_zero_approx(keeper.keeper_dive_extension), "Central save is not a full horizontal dive")
 		xi_presenter.sync_presentation(0.06, "broadcast")
 		assert(sprite.animation == &"tackle",
 			"The R2 catch cannot instantly replace the real goalkeeper dive")
@@ -238,5 +239,24 @@ func _initialize() -> void:
 		assert(sprite.animation != &"keeper_catch")
 		assert(xi_presenter.ball_shadow.visible)
 	assert(xi_game.score == xi_score)
+	# Skill changes the actual legal reach. The same near-limit shot is
+	# unreachable for a novice but becomes a real lateral save for a veteran.
+	for team_id in range(2):
+		var keeper: Footballer = xi_game.teams[team_id][0]
+		var toward_field := 1.0 if team_id == 0 else -1.0
+		var original_keeping := keeper.scouting_keeping
+		var reach: float = xi_game.KEEPER_SAVE_RANGE
+		xi_game.ball.release(Vector2(-toward_field, 0.0), 880.0)
+		xi_game.ball.global_position = keeper.global_position + Vector2(toward_field * 5.0, reach)
+		keeper.scouting_keeping = 30
+		assert(not xi_game._keeper_try_save(keeper))
+		keeper.scouting_keeping = 99
+		assert(xi_game._keeper_try_save(keeper))
+		assert(keeper.keeper_dive_extension > 0.90)
+		assert(keeper.keeper_save_direction > 0.0)
+		assert(xi_game.ball.carrier == keeper)
+		keeper.scouting_keeping = original_keeping
+		xi_game.ball.release(Vector2.RIGHT, 0.0)
+	print("FOOTBALL_KEEPER_DIVE_REACH_OK skill_bound=true central_vs_lateral=true both_teams=true")
 	print("football keeper catch R2 two-sheet staging, 8 poses and fallback: OK")
 	quit(0)
