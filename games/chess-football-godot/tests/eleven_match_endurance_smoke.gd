@@ -145,8 +145,25 @@ func _initialize() -> void:
 	assert(game.score[0] + game.score[1] >= initial_goals + 1)
 	print("FOOTBALL_XI_ENDURANCE_60S_OK ticks=%d active=%d loose=%d cpu=%d human=%d moving_cpu=%d ids=22" % [
 		TICKS, active, loose, cpu, human, moving_cpu])
-	# Exercise the real physics deadline without waiting five wall minutes.
-	assert(not game.match_finished)
+	# Exercise both real physics deadlines without waiting five wall minutes.
+	assert(not game.match_finished and game.match_half == 1)
+	game.match_duration_seconds = (game.elapsed_match_seconds() + STEP * 0.5) * 2.0
+	var interval_score: Array = game.score.duplicate()
+	game._physics_process(STEP)
+	assert(game.halftime_active and game.pause_menu_open and not game.match_finished)
+	assert(game.match_half == 1 and game.pause_continue_button.text == "SEGUNDA PARTE")
+	assert(is_equal_approx(game.elapsed_match_seconds(), game.match_duration_seconds * 0.5))
+	var interval_clock: float = game.match_seconds
+	game._physics_process(1.0)
+	assert(game.match_seconds == interval_clock and game.score == interval_score)
+	assert(not game.mobile_begin_context_shot())
+	game._menu_change_view()
+	assert(game.halftime_active and game.pause_menu_open)
+	game._toggle_pause_menu()
+	assert(not game.halftime_active and not game.pause_menu_open and game.match_half == 2)
+	assert(game.kickoff_active and game.kickoff_team_id == 1 - game.opening_kickoff_team)
+	assert(game.score == interval_score and game.match_seconds == interval_clock)
+	assert(game.pause_continue_button.text == "CONTINUAR")
 	game.match_duration_seconds = game.elapsed_match_seconds() + STEP * 0.5
 	var final_score: Array = game.score.duplicate()
 	game._physics_process(STEP)
@@ -165,8 +182,9 @@ func _initialize() -> void:
 	assert(not game.mobile_activate_teammate(game.teams[0][10]))
 	game._restart_match()
 	assert(not game.match_finished and not game.pause_menu_open)
+	assert(game.match_half == 1 and not game.halftime_active)
 	assert(not game.pause_continue_button.disabled and game.kickoff_active)
 	assert(game.elapsed_match_seconds() == 0.0 and game.score == [0, 0])
 	assert(game.match_seconds == final_clock)
-	print("FOOTBALL_XI_FULL_TIME_OK final_score=true clock_clamped=true frozen=true restart=true")
+	print("FOOTBALL_XI_FULL_TIME_OK final_score=true clock_clamped=true frozen=true restart=true halftime=true alternate_kickoff=true")
 	quit(0)
