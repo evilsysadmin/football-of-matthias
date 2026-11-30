@@ -717,12 +717,22 @@ try {
   // Ordinary XI boot MUST install the complete Dense outfield from PCK.
   // No localhost art preview flag is set for this boot.
   await page.goto('about:blank');
+  const denseCacheReceipt = page.waitForEvent('console', {
+    predicate: line => line.text().includes('FOOTBALL_DENSE_VISUAL_CACHE_READY'),
+    timeout: 90000
+  });
   const liveDenseReceipt = page.waitForEvent('console', {
     predicate: line => line.text().includes('FOOTBALL_XI_DENSE_LIVE_INSTALLED clubs=2 outfield=20 directions=5 kicks=4 falls=2 source=pck'),
     timeout: 90000
   });
   await page.goto(url + '#football-ci-eleven=1', {waitUntil: 'domcontentloaded', timeout: 30000});
+  const cacheLine = (await denseCacheReceipt).text();
   await liveDenseReceipt;
+  const cacheCounts = cacheLine.match(/tones=(\d+) rear_sources=(\d+) numbered=(\d+) ms=(\d+)/);
+  if (!cacheCounts || Number(cacheCounts[1]) < 40 || Number(cacheCounts[2]) !== 96 || Number(cacheCounts[3]) < 960) {
+    throw new Error('Dense visual cache incomplete before XI play: ' + cacheLine);
+  }
+  console.log(cacheLine);
   await page.waitForFunction(() => window.__chessFootballWebReady === true, null, {timeout: 60000});
   const held = await page.evaluate(() => ({hero: window.__chessFootballHeroV5Receipts.length, oldActions: window.__chessFootballActionPoseReceipts.length}));
   if (held.hero || held.oldActions || failures.length) {
