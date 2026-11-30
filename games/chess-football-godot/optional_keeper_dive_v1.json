@@ -1,0 +1,153 @@
+{
+  "version": 1,
+  "art_revision": 2,
+  "enabled": false,
+  "bucket": "football",
+  "prefix": "atlases/v1/",
+  "review_cdn_base": "https://pub-cda6a24cd2f94f7eaaf4d112351bf526.r2.dev/atlases/v1",
+  "cell": {
+    "width": 160,
+    "height": 144
+  },
+  "columns": 8,
+  "rows": 1,
+  "footline": 130,
+  "entries": [
+    {
+      "team": "fc_matthias",
+      "action": "dive",
+      "file": "fc_matthias_keeper_dive_v1.webp",
+      "sha256": "019791168c025b7459578463f1a5231e8fc8e371ebdb21d1aaf81ba0b2e74919",
+      "bytes": 80290,
+      "lift_px": [
+        0,
+        0,
+        0,
+        7,
+        14,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "team": "fc_matthias",
+      "action": "land_belly",
+      "file": "fc_matthias_keeper_land_belly_v1.webp",
+      "sha256": "5d1e8b6b38aea2dce89199c9fc48630926cefd5d0982d637cca67e3c4ca9c21a",
+      "bytes": 74594,
+      "lift_px": [
+        0,
+        0,
+        3,
+        12,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "team": "fc_matthias",
+      "action": "land_roll",
+      "file": "fc_matthias_keeper_land_roll_v1.webp",
+      "sha256": "f8e381c8492bea673c62ab678ca5444eab932b2f957a33908f9a156d4fd5d5f5",
+      "bytes": 72538,
+      "lift_px": [
+        0,
+        0,
+        3,
+        12,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "team": "fc_matthias",
+      "action": "land_side",
+      "file": "fc_matthias_keeper_land_side_v1.webp",
+      "sha256": "610a773ea30de97480a982ef20633641ec3c90e0364b92214c9b7ebb23662b72",
+      "bytes": 79354,
+      "lift_px": [
+        0,
+        0,
+        3,
+        12,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "team": "real_enroque",
+      "action": "dive",
+      "file": "real_enroque_keeper_dive_v1.webp",
+      "sha256": "663f4faa5e4f4fe67176822db570789a611d0a8e32a4e038ff149c1d96b97a58",
+      "bytes": 75564,
+      "lift_px": [
+        0,
+        0,
+        0,
+        7,
+        14,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "team": "real_enroque",
+      "action": "land_belly",
+      "file": "real_enroque_keeper_land_belly_v1.webp",
+      "sha256": "4b4aad2398cbee8f21f2f4985a31695e7db7db189c6baa63800da9a96eadc916",
+      "bytes": 70464,
+      "lift_px": [
+        0,
+        0,
+        3,
+        12,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "team": "real_enroque",
+      "action": "land_roll",
+      "file": "real_enroque_keeper_land_roll_v1.webp",
+      "sha256": "abf6310bf69a0ba9b2cc5618128eddb918558e9bbe6adc1950025289fb6bd970",
+      "bytes": 68348,
+      "lift_px": [
+        0,
+        0,
+        3,
+        12,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "team": "real_enroque",
+      "action": "land_side",
+      "file": "real_enroque_keeper_land_side_v1.webp",
+      "sha256": "6200e59ab5f94c7e35ee45fb5fcd8368b3ff02c129a90813e9e27b2f53c88580",
+      "bytes": 78658,
+      "lift_px": [
+        0,
+        0,
+        3,
+        12,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ]
+}

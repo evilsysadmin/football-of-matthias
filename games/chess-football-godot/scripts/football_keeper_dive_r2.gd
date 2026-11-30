@@ -1,0 +1,59 @@
+class_name ChessFootballKeeperDiveR2
+extends RefCounted
+
+# Candidate-only decoder. No live request or SpriteFrames mutation until
+# reviewed goalkeeper mechanics, grip anchors and visual timing are merged.
+const META_PATH := "res://optional_keeper_dive_v1.json"
+const CELL_SIZE := Vector2i(160, 144)
+const SHEET_SIZE := Vector2i(1280, 144)
+const ACTIONS := ["dive", "land_belly", "land_side", "land_roll"]
+const ROOT := "https://pub-cda6a24cd2f94f7eaaf4d112351bf526.r2.dev/atlases/v1/"
+
+
+static func metadata() -> Dictionary:
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(META_PATH))
+	return parsed if parsed is Dictionary else {}
+
+
+static func review_entry(team_id: int, action: String) -> Dictionary:
+	if team_id not in [0, 1] or action not in ACTIONS:
+		return {}
+	var config := metadata()
+	if config.get("bucket") != "football" or config.get("prefix") != "atlases/v1/" or config.get("review_cdn_base") != ROOT.trim_suffix("/"):
+		return {}
+	var team := "fc_matthias" if team_id == 0 else "real_enroque"
+	var expected := "%s_keeper_%s_v1.webp" % [team, action]
+	for entry in config.get("entries", []):
+		if entry is Dictionary and entry.get("team") == team and entry.get("action") == action and entry.get("file") == expected:
+			var selected: Dictionary = entry.duplicate(true)
+			selected["url"] = ROOT + expected
+			selected["cell"] = {"width": CELL_SIZE.x, "height": CELL_SIZE.y}
+			selected["columns"] = 8
+			selected["rows"] = 1
+			if ChessFootballR2AtlasLoader.valid_metadata(selected, ROOT):
+				return selected
+	return {}
+
+
+static func frames_from_verified_bytes(payload: PackedByteArray, source: Dictionary) -> Array[Texture2D]:
+	var textures: Array[Texture2D] = []
+	if payload.size() != int(source.get("bytes", -1)):
+		return textures
+	var image := ChessFootballR2AtlasLoader.decode_verified_webp(payload, source, ROOT)
+	if image == null or image.get_size() != SHEET_SIZE:
+		return textures
+	var lifts: Array = source.get("lift_px", [])
+	if lifts.size() != 8:
+		return textures
+	var crops: Array[Image] = []
+	for index in range(8):
+		var region := image.get_region(Rect2i(index * CELL_SIZE.x, 0, CELL_SIZE.x, CELL_SIZE.y))
+		var bounds := region.get_used_rect()
+		if bounds.position.x < 5 or bounds.end.x > 155 or bounds.position.y < 4:
+			return []
+		if bounds.size.x < 40 or bounds.size.y < 25 or bounds.end.y != 130 - int(lifts[index]):
+			return []
+		crops.append(region)
+	for crop in crops:
+		textures.append(ImageTexture.create_from_image(crop))
+	return textures
