@@ -119,6 +119,7 @@ var dribble_origin_position: Vector2 = Vector2.ZERO
 # XI human cut retains a bounded, stamina-paying running exit after E's
 # planted foot. This is normal physical sprint, NOT a dribble protection flag.
 const XI_CUT_EXIT_RUN_SECONDS := 0.42
+const XI_CUT_SKILLED_EXIT_BONUS_SECONDS := 0.12
 var xi_cut_exit_run_seconds: float = 0.0
 # A stationary XI E feint needs a real, brief run out of its second planted
 # boot. Use normal sprint physics and stamina, not a scripted dodge or shield.
@@ -637,6 +638,14 @@ func can_dribble() -> bool:
 		and tackle_recovery_seconds <= 0.0
 	)
 
+func xi_cut_exit_duration() -> float:
+	# Skilled control sustains the existing stamina-paid run a little longer.
+	# No faster sprint, instant acceleration, or physical tackle immunity.
+	return XI_CUT_EXIT_RUN_SECONDS + XI_CUT_SKILLED_EXIT_BONUS_SECONDS * clampf(
+		(float(scouting_technique) - 75.0) / 20.0, 0.0, 1.0
+	)
+
+
 func start_dribble(direction: Vector2, kind: String = "cut") -> bool:
 	if not can_dribble() or kind not in ["feint", "cut", "burst"]:
 		return false
@@ -673,7 +682,7 @@ func start_dribble(direction: Vector2, kind: String = "cut") -> bool:
 	)
 	dribble_burst_seconds = dribble_duration_seconds
 	xi_cut_exit_run_seconds = (
-		dribble_duration_seconds + XI_CUT_EXIT_RUN_SECONDS
+		dribble_duration_seconds + xi_cut_exit_duration()
 		if kind == "cut" and match_pitch == Formation.ELEVEN_PITCH_RECT
 		and role != "keeper" else 0.0
 	)
