@@ -10,14 +10,42 @@ func _initialize() -> void:
 	assert(Difficulty.duration_seconds_from_hash("#football-difficulty=hard&football-team-size=11&football-duration=3") == 180.0)
 	assert(Difficulty.duration_seconds_from_hash("#football-duration=10") == 600.0)
 	assert(Difficulty.duration_seconds_from_hash("#football-duration=15") == 900.0)
+	assert(Difficulty.duration_seconds_from_hash("#football-duration=5") == 300.0)
+	assert(Difficulty.duration_seconds_from_hash("#football-duration=30") == 1800.0)
 	for invalid in ["", "#football-duration=0", "#football-duration=99", "#football-duration=10.0", "#football-duration=3&football-duration=15", "#football-duration=&football-duration=10"]:
-		assert(Difficulty.duration_seconds_from_hash(invalid) == 300.0)
+		assert(Difficulty.duration_seconds_from_hash(invalid) == 600.0)
 	var scene := load("res://main.tscn") as PackedScene
 	assert(scene != null)
 	var match_node = scene.instantiate()
 	root.add_child(match_node)
 	await process_frame
 	await process_frame
+	# Pure clock projection on an initialized match; native 5v5 is unchanged.
+	var original_time: float = match_node.match_seconds
+	var original_duration: float = match_node.match_duration_seconds
+	assert(original_duration == 600.0)
+	match_node.match_team_size = 11
+	for duration: float in [180.0, 300.0, 600.0, 900.0, 1800.0]:
+		match_node.match_duration_seconds = duration
+		for fraction: float in [0.0, 0.25, 0.5, 0.75, 1.0, 1.2]:
+			match_node.match_seconds = duration * fraction
+			assert(is_equal_approx(match_node.football_clock_seconds(), minf(fraction, 1.0) * 5400.0))
+			assert(is_equal_approx(match_node.elapsed_match_seconds(), duration * fraction))
+		match_node.match_seconds = duration * 0.5
+		match_node.debug_refresh_hud()
+		assert(match_node.match_clock_label.text == "45:00")
+		match_node.match_seconds = duration
+		match_node.debug_refresh_hud()
+		assert(match_node.match_clock_label.text == "90:00")
+	match_node.match_duration_seconds = 0.0
+	match_node.match_seconds = 65.9
+	assert(is_equal_approx(match_node.football_clock_seconds(), 65.9))
+	match_node.match_team_size = 5
+	match_node.match_duration_seconds = original_duration
+	assert(is_equal_approx(match_node.football_clock_seconds(), 65.9))
+	match_node.match_seconds = original_time
+	match_node.debug_refresh_hud()
+	print("FOOTBALL_XI_ARCADE_CLOCK_OK durations=5 regulation=90 real_time_unchanged=true legacy=true")
 	var cpu_speed: float = match_node.teams[1][4].base_speed
 	var home_speed: float = match_node.teams[0][4].base_speed
 	var normal_interval: float = match_node._ai_adaptive_decision_interval()

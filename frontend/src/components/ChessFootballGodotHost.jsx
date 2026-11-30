@@ -25,7 +25,7 @@ function readMobileViewport() {
   };
 }
 
-export default function ChessFootballGodotHost({ onExit, difficulty = 'normal', durationMinutes = 5 }) {
+export default function ChessFootballGodotHost({ onExit, difficulty = 'normal', durationMinutes = 10 }) {
   const frameRef = useRef(null);
   const [attempt, setAttempt] = useState(0);
   const [runtimeReady, setRuntimeReady] = useState(false);

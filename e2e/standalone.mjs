@@ -124,10 +124,10 @@ try{
   const kickoff=page.getByRole('button',{name:/Saltar al campo · 11v11 · Experto/});
   assert.ok(await kickoff.isVisible());
   const durationPicker=page.getByLabel('Duración del partido');
-  assert.equal(await durationPicker.inputValue(),'5');
-  await durationPicker.selectOption('10');
   assert.equal(await durationPicker.inputValue(),'10');
-  await durationPicker.selectOption('5');
+  await durationPicker.selectOption('30');
+  assert.equal(await durationPicker.inputValue(),'30');
+  await durationPicker.selectOption('10');
   // Discoverability without a modal over the active match or a changed
   // kickoff position. Keyboard and touch guidance must remain readable.
   const controlGuide=page.locator('.chess-football-entry__quick-controls');
@@ -285,13 +285,13 @@ try{
    await versionInfo.locator('summary').click();
   }
   const stagingDuration=page.getByLabel('Duración del partido');
-  assert.equal(await stagingDuration.inputValue(),'5');
-  await stagingDuration.selectOption('10');
+  assert.equal(await stagingDuration.inputValue(),'10');
+  await stagingDuration.selectOption('15');
   await page.screenshot({path:resolve(out,viewport.width+'-staging-xi-setup.png')});
   await page.getByRole('button',{name:'Saltar al campo · 11v11 · Difícil'}).click();
   const frame=page.locator('iframe.chess-football-godot-host__frame');
   await frame.waitFor();
-  assert.equal(await frame.getAttribute('src'),runtimeIndex+'#football-difficulty=hard&football-team-size=11&football-duration=10');
+  assert.equal(await frame.getAttribute('src'),runtimeIndex+'#football-difficulty=hard&football-team-size=11&football-duration=15');
   assert.equal(await frame.getAttribute('referrerpolicy'),'origin');
   await page.waitForFunction(()=>document.querySelector('.chess-football-godot-host')?.dataset.runtimeReady==='true');
   assert.equal(await page.locator('.chess-football-godot-host__fallback').count(),0);
@@ -324,7 +324,7 @@ try{
   assert.equal(await page.locator('.chess-football-entry__quick-team-size').count(),0);
   // Stale Godot runtimes that claim five players per side cannot start.
   legacyHandshake=true;
-  await page.getByLabel('Duración del partido').selectOption('5');
+  await page.getByLabel('Duración del partido').selectOption('10');
   await page.getByRole('button',{name:'Saltar al campo · 11v11 · Difícil'}).click();
   await page.getByRole('alert').getByRole('heading',{name:'Chess Football no ha arrancado'}).waitFor();
   assert.equal(await page.locator('.chess-football-godot-host').getAttribute('data-runtime-ready'),'false');

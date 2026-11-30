@@ -332,7 +332,7 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
                   <span>11 contra 11</span><span>Campo completo</span>
                   <label className="chess-football-entry__quick-duration">Duración del partido
                     <select value={quickDuration} onChange={(event) => setQuickDuration(Number(event.target.value))}>
-                      {FOOTBALL_QUICK_DURATIONS.map((minutes) => <option key={minutes} value={minutes}>{minutes} min</option>)}
+                      {FOOTBALL_QUICK_DURATIONS.map((minutes) => <option key={minutes} value={minutes}>{minutes} min reales</option>)}
                     </select>
                   </label>
                 </div>

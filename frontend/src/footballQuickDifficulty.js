@@ -6,8 +6,8 @@ export const FOOTBALL_QUICK_DIFFICULTIES = Object.freeze([
   Object.freeze({ id: 'expert', label: 'Experto', description: 'Reacción rápida y presión exigente.' }),
 ]);
 export const DEFAULT_FOOTBALL_QUICK_DIFFICULTY = 'normal';
-export const FOOTBALL_QUICK_DURATIONS = Object.freeze([3, 5, 10, 15]);
-export const DEFAULT_FOOTBALL_QUICK_DURATION = 5;
+export const FOOTBALL_QUICK_DURATIONS = Object.freeze([3, 5, 10, 15, 30]);
+export const DEFAULT_FOOTBALL_QUICK_DURATION = 10;
 export function normalizeFootballQuickDuration(value) {
   return FOOTBALL_QUICK_DURATIONS.includes(value) ? value : DEFAULT_FOOTBALL_QUICK_DURATION;
 }
