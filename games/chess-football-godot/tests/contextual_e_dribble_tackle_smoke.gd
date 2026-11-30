@@ -249,15 +249,20 @@ func _initialize() -> void:
 	carrier.scouting_technique = 75
 	assert(carrier.start_dribble(Vector2.RIGHT))
 	var neutral_cooldown := carrier.dribble_cooldown_seconds
+	var neutral_exit := carrier.xi_cut_exit_run_seconds - carrier.dribble_duration_seconds
+	assert(is_equal_approx(neutral_exit, carrier.XI_CUT_EXIT_RUN_SECONDS))
 	assert(is_equal_approx(neutral_cooldown, carrier.DRIBBLE_COOLDOWN_SECONDS))
 	_reset_dribble(carrier)
 	carrier.scouting_technique = 99
 	assert(carrier.start_dribble(Vector2.RIGHT))
 	var expert_cooldown := carrier.dribble_cooldown_seconds
+	assert(is_equal_approx(carrier.xi_cut_exit_run_seconds - carrier.dribble_duration_seconds,
+		neutral_exit + carrier.XI_CUT_SKILLED_EXIT_BONUS_SECONDS))
 	_reset_dribble(carrier)
 	carrier.scouting_technique = 30
 	assert(carrier.start_dribble(Vector2.RIGHT))
 	var novice_cooldown := carrier.dribble_cooldown_seconds
+	assert(is_equal_approx(carrier.xi_cut_exit_run_seconds - carrier.dribble_duration_seconds, neutral_exit))
 	assert(expert_cooldown < neutral_cooldown and neutral_cooldown < novice_cooldown)
 	assert(novice_cooldown <= neutral_cooldown * 1.18 + 0.0001)
 	_reset_dribble(carrier)

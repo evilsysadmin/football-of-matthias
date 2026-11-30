@@ -2263,7 +2263,7 @@ func _ai_xi_dribble_tackle_read_ready(victim: Footballer) -> bool:
 		return true
 	if victim.dribble_mode == "cut" and victim.xi_cut_exit_run_seconds > 0.0:
 		var elapsed: float = (
-			victim.dribble_duration_seconds + victim.XI_CUT_EXIT_RUN_SECONDS
+			victim.dribble_duration_seconds + victim.xi_cut_exit_duration()
 			- victim.xi_cut_exit_run_seconds
 		)
 		var required: float = (

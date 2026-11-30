@@ -71,7 +71,7 @@ func _initialize() -> void:
 			0.0, carrier.dribble_duration_seconds - read_seconds - 0.01
 		)
 		carrier.xi_cut_exit_run_seconds = (
-			carrier.dribble_duration_seconds + carrier.XI_CUT_EXIT_RUN_SECONDS
+			carrier.dribble_duration_seconds + carrier.xi_cut_exit_duration()
 			- read_seconds - 0.01
 		)
 		if level == "normal":
@@ -81,7 +81,7 @@ func _initialize() -> void:
 			0.0, carrier.dribble_duration_seconds - legal_tackle_read - 0.01
 		)
 		carrier.xi_cut_exit_run_seconds = (
-			carrier.dribble_duration_seconds + carrier.XI_CUT_EXIT_RUN_SECONDS
+			carrier.dribble_duration_seconds + carrier.xi_cut_exit_duration()
 			- legal_tackle_read - 0.01
 		)
 		assert(game._ai_xi_dribble_tackle_read_ready(carrier))
@@ -246,7 +246,7 @@ func _initialize() -> void:
 	game.ball.attach_to(carrier)
 	assert(carrier.start_dribble(Vector2(1.0, 0.76), "cut"))
 	carrier.dribble_burst_seconds = carrier.dribble_duration_seconds * 0.15
-	carrier.xi_cut_exit_run_seconds = carrier.dribble_burst_seconds + carrier.XI_CUT_EXIT_RUN_SECONDS
+	carrier.xi_cut_exit_run_seconds = carrier.dribble_burst_seconds + carrier.xi_cut_exit_duration()
 	game.ball.xi_carry_distance = game.ball.XI_TOUCH_STRIDE_DISTANCE * 0.5
 	game.ball.tick_ball(0.0)
 	var real_foot_ball: Vector2 = game.ball.global_position
