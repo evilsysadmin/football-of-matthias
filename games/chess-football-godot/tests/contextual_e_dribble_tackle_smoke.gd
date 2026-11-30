@@ -338,7 +338,9 @@ func _initialize() -> void:
 	assert(game.xi_dribble_body_outcome(30.0, 155.0, 0.0) == "stumble")
 	assert(game.xi_dribble_body_outcome(30.0, 290.0, 0.0) == "defender_down")
 	assert(game.xi_dribble_body_outcome(30.0, 450.0, 180.0) == "both_down")
-	assert(game.xi_dribble_body_outcome(44.0, 440.0, 185.0) == "stumble")
+	assert(game.xi_dribble_body_outcome(44.0, 440.0, 185.0) == "brush")
+	assert(game.xi_dribble_body_outcome(game.XI_DRIBBLE_BODY_FALL_RADIUS + 0.1, 200.0, 185.0) == "brush")
+	assert(game.xi_dribble_body_outcome(game.XI_DRIBBLE_BODY_FALL_RADIUS, 200.0, 185.0) == "stumble")
 	assert(game.xi_dribble_body_outcome(30.0, 290.0, 185.0) == "stumble")
 	assert(game.xi_dribble_body_outcome(30.0, 340.0, 185.0) == "carrier_down")
 	carrier = game.teams[0][10]
@@ -360,7 +362,7 @@ func _initialize() -> void:
 	game.ball.attach_to(carrier)
 	# Real match contact path: a fast peripheral brush does not eject the ball.
 	opponent.global_position = center + Vector2(44.0, 0.0)
-	assert(game._update_xi_dribble_body_contacts() == "stumble")
+	assert(game._update_xi_dribble_body_contacts() == "brush")
 	assert(game.ball.carrier == carrier and game.controlled == carrier)
 	assert(carrier.xi_collision_down_seconds == 0.0 and opponent.xi_collision_down_seconds == 0.0)
 	assert(carrier.dribble_active(), "Peripheral brush must not cancel the cut")
