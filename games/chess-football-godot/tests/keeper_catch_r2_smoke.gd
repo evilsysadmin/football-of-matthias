@@ -230,10 +230,30 @@ func _initialize() -> void:
 		xi_presenter.sync_presentation(0.0, "broadcast")
 		assert(sprite.frame == 7)
 		assert(xi_game.ball.carrier == keeper)
-		assert(xi_presenter.ball_node.position.distance_to(
-			xi_presenter.world_to_stage(keeper.global_position, xi_presenter.KEEPER_CATCH_HEIGHT)
-			+ Vector3(0, 0, xi_presenter.KEEPER_CATCH_FRONT)
-		) < 0.03)
+		# The final grip belongs to the actual perspective-scaled XI quad,
+		# not to a fixed player-world belly offset. Test both lenses.
+		for view in ["broadcast", "tactical"]:
+			xi_presenter.sync_presentation(0.0, view)
+			var quad: MeshInstance3D = xi_presenter.xi_raster_meshes[keeper.get_instance_id()]
+			var panel := quad.mesh as QuadMesh
+			var camera := xi_game.get_viewport().get_camera_3d()
+			var up := camera.global_transform.basis.y.normalized() if view == "tactical" else Vector3.UP
+			var plane_grip := quad.global_position + up * (
+				panel.size.y * quad.scale.y * 0.10
+			)
+			var displayed: Vector3 = xi_presenter.ball_node.global_position
+			assert(camera.unproject_position(displayed).distance_to(
+				camera.unproject_position(plane_grip)
+			) < 0.5, "Held ball must project to the visible grip landmark")
+			var right := camera.global_transform.basis.x.normalized()
+			if view == "broadcast":
+				right.y = 0.0
+				right = right.normalized()
+			var normal := right.cross(up).normalized()
+			assert(absf((displayed - plane_grip).dot(normal)) >=
+				xi_presenter.XI_BALL_VISUAL_RADIUS, "Ball must clear the keeper plane")
+			assert(xi_game.ball.carrier == keeper)
+		xi_presenter.sync_presentation(0.0, "broadcast")
 		xi_game.ball.release(Vector2.RIGHT, 200.0)
 		xi_presenter.sync_presentation(0.0, "broadcast")
 		assert(sprite.animation != &"keeper_catch")
