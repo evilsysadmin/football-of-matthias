@@ -2011,6 +2011,47 @@ func _vision_tactical_read(packed: PackedScene) -> void:
 		low.scouting_vision = 75
 		assert(is_equal_approx(low.vision_decision_multiplier(), 1.0))
 		assert(low.xi_vision_read_target(centre, 0.0, true, 789) == centre)
+	# Same actor, same observed space, identical pace: vision alone
+	# determines whether the leading outlet commits the sprint.
+	game.kickoff_active = false
+	game.goal_restart_active = false
+	game.set_piece_active = false
+	for club in range(2):
+		var sign_x := 1.0 if club == 0 else -1.0
+		var owner: Footballer = game.teams[club][10]
+		var runner: Footballer = game.teams[club][8]
+		var recycle: Footballer = game.teams[club][6]
+		var marker: Footballer = game.teams[1 - club][4]
+		var centre: Vector2 = game.match_pitch.get_center()
+		for team in game.teams:
+			for actor: Footballer in team:
+				actor.global_position = centre + Vector2(0, -420.0)
+				actor.velocity = Vector2.ZERO
+		owner.global_position = centre
+		runner.global_position = centre + Vector2(80.0 * sign_x, 200.0)
+		marker.global_position = runner.global_position + Vector2(-85.0 * sign_x, 80.0)
+		game._select_player(owner if club == 0 else game.teams[0][10])
+		game.ball.attach_to(owner)
+		if club == 0:
+			game.ai_xi_human_support_slots = [runner, recycle]
+		else:
+			game.ai_xi_support_rank_slots = [runner, recycle]
+		var destination := centre + Vector2(330.0 * sign_x, 200.0)
+		runner.scouting_vision = 60
+		assert(not game._ai_xi_vision_support_run(runner, destination))
+		runner.scouting_vision = 95
+		runner.stamina = runner.STAMINA_MAX
+		assert(game._ai_xi_vision_support_run(runner, destination), "Skilled lead must see an open forward escape")
+		assert(not game._ai_xi_vision_support_run(recycle, destination))
+		runner.stamina = 10.0
+		assert(not game._ai_xi_vision_support_run(runner, destination))
+		runner.stamina = runner.STAMINA_MAX
+		marker.global_position = destination
+		assert(not game._ai_xi_vision_support_run(runner, destination), "Vision cannot sprint into a marked target")
+		marker.global_position = runner.global_position + Vector2(-85.0 * sign_x, 80.0)
+		game.ball.release(Vector2.ZERO, 0.0)
+		assert(not game._ai_xi_vision_support_run(runner, destination))
+	print("FOOTBALL_XI_VISION_OFFBALL_RUN_OK both_clubs=true open_space=true stamina=true possession_guard=true recycler_unchanged=true")
 	print("FOOTBALL_XI_VISION_READ_OK clubs=2 identity_catalog=true neutral_fallback=true bounded=true critical_roles_unfiltered=true")
 	game.queue_free()
 
