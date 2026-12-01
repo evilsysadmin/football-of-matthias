@@ -367,6 +367,47 @@ func _initialize() -> void:
 	))
 	# Rendering cadence must not mutate physics or move any actor.
 	assert(is_equal_approx(runner.velocity.length(), runner.base_speed))
+	# Exercise the real XI presenter with test-only copied textures.
+	# These rows are routing fixtures, NOT new authored art.
+	game.kickoff_active = false
+	game.goal_restart_active = false
+	game.set_piece_active = false
+	for club in range(2):
+		var kicker: Footballer = game.teams[club][10]
+		var key: int = kicker.get_instance_id()
+		var sprite: AnimatedSprite3D = stage.player_sprites[key]
+		var original_bank := sprite.sprite_frames
+		var bank := original_bank.duplicate() as SpriteFrames
+		sprite.sprite_frames = bank
+		kicker.velocity = Vector2.ZERO
+		kicker.play_action("shoot", 0.8, "chip")
+		stage.sync_presentation(0.0, "broadcast")
+		assert(sprite.animation == &"shoot")
+		var sample := bank.get_frame_texture(&"shoot", 0)
+		bank.add_animation(&"shoot_chip")
+		bank.set_animation_loop(&"shoot_chip", false)
+		for frame in range(7):
+			bank.add_frame(&"shoot_chip", sample)
+		assert(stage.xi_shot_variant_animation(bank, "chip") == &"shoot")
+		bank.add_frame(&"shoot_chip", sample)
+		bank.set_animation_loop(&"shoot_chip", true)
+		assert(stage.xi_shot_variant_animation(bank, "chip") == &"shoot")
+		bank.set_animation_loop(&"shoot_chip", false)
+		assert(stage.xi_shot_variant_animation(bank, "chip") == &"shoot_chip")
+		assert(stage.xi_shot_variant_animation(bank, "unknown") == &"shoot")
+		kicker.play_action("shoot", 0.8, "chip")
+		var position: Vector2 = kicker.global_position
+		stage.sync_presentation(0.0, "broadcast")
+		assert(sprite.animation == &"shoot_chip" and sprite.frame == 0)
+		kicker.advance_action_clock(0.4)
+		stage.sync_presentation(0.0, "broadcast")
+		assert(sprite.animation == &"shoot_chip" and sprite.frame >= 3)
+		assert(kicker.global_position == position and kicker.visual.animation == &"shoot")
+		kicker.advance_action_clock(0.5)
+		stage.sync_presentation(0.0, "broadcast")
+		assert(sprite.animation != &"shoot_chip")
+		sprite.sprite_frames = original_bank
+	print("FOOTBALL_XI_SHOT_VARIANT_ROUTING_OK both_clubs=true incomplete_fallback=true action_clock=true")
 	# 5v5 stays on the original Sprite3D renderer and has no XI quads.
 	var small = scene.instantiate()
 	small.match_team_size = 5
