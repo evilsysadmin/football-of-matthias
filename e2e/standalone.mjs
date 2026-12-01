@@ -261,9 +261,16 @@ try{
   assert.ok(await report.getByText('Sin partidos todavía',{exact:false}).isVisible());
   assert.equal(await report.locator('dt').count(),8);
   assert.equal(await report.locator('progress').count(),9);
+  const venue=report.getByLabel('Balance por sede');
+  const desk=statsPage.getByRole('region',{name:'Panel del despacho'});
+  const identity=desk.locator('.football-manager-desk__identity');
+  assert.ok(await identity.getByText('Jornada 0 de 10 · Temporada en curso',{exact:true}).isVisible());
+  assert.equal(await venue.getByText('Aún no hay partidos.',{exact:true}).count(),2);
   await statsPage.getByRole('button',{name:'Simular siguiente jornada'}).click();
   assert.ok(!(await report.getByText('Sin partidos todavía',{exact:false}).isVisible()));
-  assert.ok(await report.getByText('1 titularidades',{exact:false}).first().isVisible());
+  assert.equal(await report.getByText(/^1 titularidad · Fatiga/).count(),5);
+  assert.equal(await venue.getByText('Aún no hay partidos.',{exact:true}).count(),1);
+  assert.equal(await venue.getByText(/^1 partido · /).count(),1);
   await report.locator('summary').evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest'}));
   assert.equal(await statsPage.locator('.chess-football-entry').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
   await statsPage.screenshot({path:resolve(out,viewport.width+'-season-team-stats.png')});
@@ -281,6 +288,24 @@ try{
   await statsPage.getByRole('button',{name:'Simular siguiente jornada'}).click();
   assert.ok(await report.getByText('Mejoras: Remate 92 → 93 (+1)',{exact:true}).isVisible());
   await report.screenshot({path:resolve(out,viewport.width+'-earned-training-gains.png')});
+  // Exercise the real complete-season lifecycle, not just an isolated label.
+  for(let round=3;round<10;round++) {
+    await statsPage.getByRole('button',{name:'Simular siguiente jornada',exact:true}).click();
+  }
+  assert.ok(await identity.getByText('Jornada 10 de 10 · Temporada completada',{exact:true}).isVisible());
+  assert.ok(await statsPage.getByRole('button',{name:'Liga completada',exact:true}).isDisabled());
+  await statsPage.getByRole('button',{name:'Estadísticas',exact:true}).click();
+  assert.equal(await venue.getByText(/^5 partidos · /).count(),2);
+  assert.equal(await venue.getByText('Aún no hay partidos.',{exact:true}).count(),0);
+  await report.locator('summary').evaluate(el=>el.scrollIntoView({block:'start',inline:'nearest'}));
+  await statsPage.screenshot({path:resolve(out,viewport.width+'-completed-season-stats.png')});
+  await identity.scrollIntoViewIfNeeded();
+  await statsPage.screenshot({path:resolve(out,viewport.width+'-completed-season-desk.png')});
+  await statsPage.getByRole('button',{name:'Comenzar temporada 2',exact:true}).click();
+  assert.ok(await identity.getByText('Jornada 0 de 10 · Temporada en curso',{exact:true}).isVisible());
+  await statsPage.getByRole('button',{name:'Estadísticas',exact:true}).click();
+  assert.equal(await venue.getByText('Aún no hay partidos.',{exact:true}).count(),2);
+  assert.equal(await report.getByText(/^0 titularidades · Fatiga/).count(),9);
   assert.equal(statsErrors.length,0,statsErrors.join('\n'));
   await statsPage.close();
  }
