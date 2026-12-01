@@ -152,8 +152,8 @@ const AI_XI_PASS_CLOSE_PRESS_RADIUS := 170.0
 const AI_XI_PASS_CALM_ERROR_MULTIPLIER := 0.22
 const AI_XI_PASS_DANGER_DELAY := 0.10
 const AI_XI_PASS_CLOSE_DELAY := 0.26
-const AI_XI_PASS_GOOD_FORWARD_DELAY := 0.45
-const AI_XI_PASS_BUILDUP_DELAY := 0.66
+const AI_XI_PASS_GOOD_FORWARD_DELAY := 0.60
+const AI_XI_PASS_BUILDUP_DELAY := 0.85
 const AI_DRIBBLE_LOOKAHEAD := 290.0
 # When every real ground pass is blocked, the XI CPU carrier may steer
 # around one forward defender via a short, physically reachable diagonal.
@@ -2290,9 +2290,24 @@ func _update_ai(delta: float) -> void:
 				target = _ai_xi_vision_run_destination(player, target)
 				if _ai_xi_vision_support_run(player, target):
 					intensity = maxf(intensity, 1.0)
-			# Only the opposing team changes effort; human teammates remain unchanged.
+			# Difficulty may sharpen a real press or an earned run. Ordinary
+			# positioning should not become an all-match sprint on Expert.
+			var ordinary_cpu_run: bool = (
+				match_team_size == 11 and team_id == 1
+				and player != ball.carrier and player != presser
+				and player != cover and player != pass_receiver
+				and intensity < Footballer.AI_SPRINT_INTENSITY
+			)
 			if team_id == 1:
 				intensity = _ai_cpu_intensity(intensity)
+				if ordinary_cpu_run:
+					intensity = minf(intensity, 0.90)
+				elif match_team_size == 11 and ball.carrier == player:
+					# The carrier controls the ball at cruising pace in space;
+					# a nearby challenger still earns the original sprint burst.
+					var challenger: Footballer = _nearest_opponent_to(player)
+					if challenger == null or player.global_position.distance_to(challenger.global_position) > AI_XI_PASS_CLOSE_PRESS_RADIUS:
+						intensity = minf(intensity, 0.82)
 			# Positional support/shape players on either team should arrive
 			# without overshooting and repeatedly reversing their gait.
 			# Preserve pursuit, receiver, carrier, cover and committed runs.
@@ -4085,13 +4100,18 @@ func _ai_live_pass_receiver() -> Footballer:
 	return ai_intended_pass_receiver
 
 
+# A ground pass should spend time crossing a real XI triangle. This is
+# used by release, receiver lead and lane prediction, so all three see the
+# same physical pace. Manual charged passes and 5v5 retain their power.
+func _ai_xi_pass_power(distance: float) -> float:
+	return clampf(300.0 + distance * 1.30, 430.0, 1000.0)
+
+
 func _ai_xi_pass_aim_point(passer: Footballer, receiver: Footballer) -> Vector2:
 	if receiver.velocity.length() < AI_XI_PASS_RUN_MIN_SPEED:
 		return receiver.global_position
 	var separation: float = passer.global_position.distance_to(receiver.global_position)
-	var launch_power: float = clampf(
-		190.0 + separation * 2.25, PASS_MIN_POWER, PASS_MAX_POWER
-	) * passer.pass_power_multiplier()
+	var launch_power: float = _ai_xi_pass_power(separation) * passer.pass_power_multiplier()
 	# A bounded first estimate of ground-ball travel time. Only the
 	# receiver's current velocity is used: no speed buffs or future steering.
 	var horizon: float = minf(
@@ -4133,9 +4153,7 @@ func _ai_xi_pass_lane_clear(passer: Footballer, receiver: Footballer) -> bool:
 		# A defender crossing the corridor may reach it before this ground
 		# pass does. Predict only from the real movement already underway,
 		# over a short horizon; this never alters anyone's physical reach.
-		var pass_speed: float = clampf(
-			190.0 + sqrt(length_sq) * 2.25, PASS_MIN_POWER, PASS_MAX_POWER
-		) * passer.pass_power_multiplier()
+		var pass_speed: float = _ai_xi_pass_power(sqrt(length_sq)) * passer.pass_power_multiplier()
 		var flight_seconds: float = minf(
 			sqrt(length_sq) * t / maxf(pass_speed * 0.85, 1.0),
 			AI_XI_PASS_PREDICTION_MAX_SECONDS
@@ -4394,10 +4412,10 @@ func _ai_attack(player: Footballer) -> void:
 			audio_fx.play_pass()
 		var pass_power := 540.0
 		if match_team_size == 11:
-			# Apply the same charged-pass power limits available to the
-			# human. Reach depends on physical distance, not magic homing.
+			# Reach depends on the real distance and the same pace used
+			# by the receiver and lane forecasts.
 			var distance: float = player.global_position.distance_to(pass_destination)
-			pass_power = clampf(190.0 + distance * 2.25, PASS_MIN_POWER, PASS_MAX_POWER)
+			pass_power = _ai_xi_pass_power(distance)
 			ai_intended_pass_receiver = target
 			ai_intended_pass_until = match_seconds + AI_XI_PASS_RECEIVER_SECONDS
 		# XI releases from the actual first-touch ball position, just as
@@ -6779,9 +6797,13 @@ func _prepare_kickoff(team_id: int, is_initial: bool) -> void:
 				player.keeper_dive_extension = 0.0
 				player.keeper_save_seconds = 0.0
 				player.keeper_hold_seconds = 0.0
-				player.action_lock_seconds = 0.0
 			player.global_position = _kickoff_position(id, player)
 			player.velocity = Vector2.ZERO
+			# A previous goal's shot/pass follow-through must not appear
+			# while the next taker waits at the centre spot.
+			player.action_lock_seconds = 0.0
+			player.action_visual_duration_seconds = 0.0
+			player._sync_locomotion(false)
 
 	var center: Vector2 = match_pitch.get_center()
 	var starter_index := 10 if match_team_size == 11 else 2
