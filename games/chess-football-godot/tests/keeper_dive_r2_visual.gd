@@ -1,8 +1,8 @@
 extends SceneTree
 
-# Offline candidate review only: use the actual XI stadium, keeper proxy,
-# contact shadow and camera. No runtime animation selection or ball authority
-# changes; the independent ball is hidden because grip anchors are not ready.
+# Offline candidate review: capture every verified row on the real XI keeper,
+# then select frames during a legal save through the actual presenter. The
+# independent ball stays hidden in candidate pose montages; no ball rule changes.
 const TILE := Vector2i(160, 160)
 
 func _initialize() -> void:
@@ -146,7 +146,54 @@ func _initialize() -> void:
 			var name := String(meta["file"]).trim_suffix(".webp") + "-godot-review.png"
 			assert(montage.save_png(output_dir.path_join(name)) == OK)
 			print("FOOTBALL_KEEPER_DIVE_CAPTURE ", name)
+		# Exercise a real legal save through match authority after all four
+		# verified rows are installed. The visible frame follows its save timer.
+		keeper.set_process(false)
+		keeper.set_physics_process(false)
+		game.ball.set_process(false)
+		game.ball.set_physics_process(false)
+		game.ball.release(Vector2.RIGHT, 0.0)
+		var save_direction := 1.0 if team_id == 0 else -1.0
+		game.ball.global_position = centre + Vector2(0.0, save_direction * 50.0)
+		game.ball.velocity = Vector2(-650.0 if team_id == 0 else 650.0, 0.0)
+		game.ball.flight_height = 0.0
+		assert(game.debug_try_keeper_save(keeper))
+		assert(game.ball.carrier == keeper and keeper.keeper_dive_recovery_active())
+		var live_action := "land_" + keeper.keeper_dive_landing
+		var live_animation := ChessFootballKeeperDiveR2.animation_name(live_action)
+		var live_bank := sprite.sprite_frames
+		assert(live_bank.has_animation(live_animation))
+		var live_montage := Image.create(TILE.x * 4, TILE.y * 2, false, Image.FORMAT_RGBA8)
+		var fixed_foot_y := -INF
+		for frame_id in range(8):
+			keeper.keeper_save_seconds = keeper.keeper_save_total * (1.0 - (float(frame_id) + 0.5) / 8.0)
+			presenter.sync_presentation(0.0, "broadcast")
+			await process_frame
+			await RenderingServer.frame_post_draw
+			assert(sprite.animation == live_animation and sprite.frame == frame_id)
+			assert(sprite.flip_h == (save_direction < 0.0))
+			assert(is_zero_approx(sprite.rotation.z))
+			assert(material.albedo_texture == live_bank.get_frame_texture(live_animation, frame_id))
+			assert(game.ball.carrier == keeper and keeper.global_position == centre)
+			if frame_id == 0:
+				fixed_foot_y = sprite.position.y
+			else:
+				assert(absf(sprite.position.y - fixed_foot_y) < 0.001)
+			var live_image := viewport.get_texture().get_image()
+			var live_anchor := camera.unproject_position(proxy.global_position + Vector3(0, 0.8, 0))
+			var live_corner := Vector2i(live_anchor) - TILE / 2
+			assert(live_corner.x >= 0 and live_corner.y >= 0)
+			assert(live_corner.x + TILE.x <= live_image.get_width() and live_corner.y + TILE.y <= live_image.get_height())
+			live_montage.blit_rect(live_image, Rect2i(live_corner, TILE), Vector2i(
+				(frame_id % 4) * TILE.x, int(frame_id / 4.0) * TILE.y
+			))
+		keeper.keeper_save_seconds = 0.0
+		presenter.sync_presentation(0.0, "broadcast")
+		assert(not String(sprite.animation).begins_with("keeper_dive_"))
+		live_montage.resize(live_montage.get_width() * 3, live_montage.get_height() * 3, Image.INTERPOLATE_NEAREST)
+		assert(live_montage.save_png(output_dir.path_join("keeper-live-save-%d.png" % team_id)) == OK)
+		print("FOOTBALL_KEEPER_LIVE_SAVE_CAPTURE team=%d landing=%s frames=8" % [team_id, live_action])
 		keeper.global_position = old_position
 	assert(captures == 64 and game.score == score_before and game.match_seconds == time_before)
-	print("FOOTBALL_KEEPER_DIVE_VISUAL_OK sheets=8 poses=64 fixed_ground=true review_only=true")
+	print("FOOTBALL_KEEPER_DIVE_VISUAL_OK sheets=8 poses=64 live_saves=2 fixed_ground=true review_only=true")
 	quit(0)
