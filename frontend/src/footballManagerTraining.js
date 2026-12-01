@@ -1,6 +1,6 @@
 // Pre-match coaching has bounded scoring/defensive effects or genuine rest.
 // Neither hidden XP nor fabricated match statistics are involved.
-import { evaluateFootballLineup, getFootballFatigue } from './footballManagerRoster.js';
+import { evaluateFootballLineup, getFootballFatigue, advanceFootballFatigue } from './footballManagerRoster.js';
 
 export const FOOTBALL_TRAINING_PLANS = Object.freeze([
   Object.freeze({ id: 'standard', label: 'Rutina normal', description: 'Sin bonificaciones ni fatiga extra.', attack: 0, defense: 0, extraFatigue: 0, recovery: 0 }),
@@ -24,4 +24,18 @@ export function prepareFootballTraining(roster, lineup, fatigue = {}, planId = '
     defenseBonus: plan.defense,
     kickoffFatigue,
   });
+}
+
+/** Read-only forecast of deterministic fatigue, not a result prediction.
+ * The same training and post-match transitions are used by the simulator. */
+export function footballTrainingFatiguePreview(roster, lineup, fatigue = {}, planId = 'standard') {
+  const practice = prepareFootballTraining(roster, lineup, fatigue, planId);
+  const after = advanceFootballFatigue(roster, lineup, practice.kickoffFatigue);
+  const starters = new Set(lineup);
+  return Object.freeze(roster.map(player => Object.freeze({
+    id: player.id, name: player.name, starting: starters.has(player.id),
+    current: getFootballFatigue(fatigue, player.id),
+    kickoff: practice.kickoffFatigue[player.id],
+    after: after[player.id],
+  })));
 }

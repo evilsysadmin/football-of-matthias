@@ -1145,9 +1145,11 @@ func _initialize() -> void:
 	assert(game.ball.carrier == lane_owner and lane_owner.contact_stun_seconds <= 0.0)
 	game.debug_update_active_tackle_contacts()
 	assert(game.ball.carrier == lane_owner)
-	# The old 64-unit cap still permitted distant ordinary challenges.
+	# Isolate the bypass fix from numerical balance changes: the
+	# ordinary 64-unit gate remains the same on both sides of the limit.
 	lane_presser.global_position = lane_owner.global_position + Vector2(63.0, 0.0)
-	assert(bool(game._tackle_hitbox(lane_presser, lane_owner.global_position)["inside"]))
+	assert(game._standing_tackle_body_reachable(lane_presser, lane_owner))
+	lane_presser.global_position = lane_owner.global_position + Vector2(65.0, 0.0)
 	assert(not game._standing_tackle_body_reachable(lane_presser, lane_owner))
 	game.debug_update_active_tackle_contacts()
 	assert(game.ball.carrier == lane_owner and lane_owner.contact_stun_seconds <= 0.0)
@@ -1159,7 +1161,7 @@ func _initialize() -> void:
 	lane_owner.dribble_mode = "cut"
 	lane_owner.dribble_burst_seconds = 0.12
 	lane_presser.global_position = lane_owner.global_position + Vector2(85.0, 0.0)
-	game.ball.global_position = lane_owner.global_position + Vector2(22.0, 0.0)
+	game.ball.global_position = lane_owner.global_position + Vector2(20.0, 0.0)
 	assert(game._tackle_contact_target(lane_owner) == game.ball.global_position)
 	assert(not game._standing_tackle_body_reachable(lane_presser, lane_owner))
 	game.debug_update_active_tackle_contacts()

@@ -137,6 +137,32 @@ func _initialize() -> void:
 		else:
 			assert(game.ball.velocity.length() > ground_speed)
 			assert(game.ball.vertical_velocity <= 140.0)
+	# A carrying player can have the ball ahead and to the side after a
+	# turn. Every straight XI shot must start at that exact world position,
+	# and its initial ray must aim at the selected goal point, not at a
+	# parallel ray offset by the carrier's body-to-ball distance.
+	for sample in [["auto", ""], ["ground", "shot_ground_modifier"], ["chip", "shot_chip_modifier"], ["power", "sprint"]]:
+		var modifier: String = sample[1]
+		for side in [-1.0, 1.0]:
+			game.ball.attach_to(shooter)
+			game.ball.global_position = shooter.global_position + Vector2(32.0, side * 48.0)
+			var kick_origin: Vector2 = game.ball.global_position
+			var target: Vector2 = game.debug_assisted_shot_target(shooter, side * 0.6)
+			if not modifier.is_empty():
+				Input.action_press(modifier)
+			game._begin_desktop_shot_charge(side * 0.6)
+			if not modifier.is_empty():
+				Input.action_release(modifier)
+			assert(game.xi_shot_style == sample[0])
+			game.shot_charge_seconds = 0.75 * game.SHOT_CHARGE_SECONDS
+			game.debug_release_charged_shot()
+			assert(game.ball.global_position == kick_origin)
+			assert(game.ball.velocity.normalized().is_equal_approx((target - kick_origin).normalized()))
+			assert(game.ball.shot_curve_rate == 0.0)
+			var parameters: Vector2 = game._xi_shot_parameters(sample[0], 0.75)
+			var expected_lift: float = game._safe_shot_lift_from_origin(kick_origin, target, game.ball.velocity.length(), parameters.y)
+			assert(is_equal_approx(game.ball.vertical_velocity, expected_lift))
+	print("FOOTBALL_XI_PHYSICAL_KICK_ORIGIN_OK straight_styles=4 both_sides=true no_teleport=true")
 	# X+Enter latches a real signed curve, with no mid-flight homing.
 	# Each side uses the actual shot release and advances physical ticks.
 	assert(InputMap.has_action("shot_finesse_modifier"))

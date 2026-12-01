@@ -19,6 +19,7 @@ import './FootballQuickSetup.css';
 import ReleaseUpdateNotice from './ReleaseUpdateNotice.jsx';
 import FootballSaveTransfer from './FootballSaveTransfer.jsx';
 import FootballManagerDesk from './FootballManagerDesk.jsx';
+import FootballTrainingPreview from './FootballTrainingPreview.jsx';
 import FootballLineupPitch from './FootballLineupPitch.jsx';
 import FootballSquadCompare from './FootballSquadCompare.jsx';
 
@@ -609,6 +610,7 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
                     ))}
                   </div>
                   <p role="status">{FOOTBALL_TRAINING_PLANS.find((plan) => plan.id === journal?.nextTraining)?.description}</p>
+                  <FootballTrainingPreview roster={roster} lineup={startingFive} fatigue={season.managerFatigue} training={journal?.nextTraining || 'standard'} />
                 </details>
               </section>
             ) : null}
