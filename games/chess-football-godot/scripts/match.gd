@@ -6591,18 +6591,30 @@ func _update_xi_throw_sequence(delta: float) -> bool:
 		return false
 	if xi_throw_phase == "collect":
 		if _xi_throw_walk_to(ball.global_position, delta):
+			# Stop at the actual ball before lifting it. Collection and
+			# return are separate poses, never a sliding pickup.
+			set_piece_player.velocity = Vector2.ZERO
+			set_piece_player._sync_locomotion(false)
 			ball.attach_to(set_piece_player, true)
+			xi_throw_phase = "pickup"
+			xi_throw_elapsed = 0.0
+		return true
+	if xi_throw_phase == "pickup":
+		xi_throw_elapsed += maxf(delta, 0.0)
+		var pickup := clampf(xi_throw_elapsed / XI_THROW_PICKUP_SECONDS, 0.0, 1.0)
+		var lift_progress := smoothstep(0.0, 1.0, pickup)
+		ball.global_position = set_piece_player.global_position + xi_throw_inward * (14.0 * lift_progress)
+		ball.flight_height = XI_THROW_HOLD_HEIGHT * lift_progress
+		if pickup >= 1.0:
 			xi_throw_phase = "carry"
 			xi_throw_elapsed = 0.0
 		return true
 	if xi_throw_phase == "carry":
 		var stance := xi_throw_line - xi_throw_inward * XI_THROW_STANCE_OUTSIDE
 		var arrived := _xi_throw_walk_to(stance, delta)
-		xi_throw_elapsed += maxf(delta, 0.0)
-		var pickup := clampf(xi_throw_elapsed / XI_THROW_PICKUP_SECONDS, 0.0, 1.0)
-		ball.global_position = set_piece_player.global_position + xi_throw_inward * (14.0 * pickup)
-		ball.flight_height = XI_THROW_HOLD_HEIGHT * pickup
-		if arrived and pickup >= 1.0:
+		ball.global_position = set_piece_player.global_position + xi_throw_inward * 14.0
+		ball.flight_height = XI_THROW_HOLD_HEIGHT
+		if arrived:
 			set_piece_player.velocity = Vector2.ZERO
 			set_piece_player._sync_locomotion(false)
 			xi_throw_phase = "ready"

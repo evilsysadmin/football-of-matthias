@@ -21,7 +21,7 @@ func _verify_spread(game: Node) -> void:
 	for team_id in range(2):
 		var positions: Array[Vector2] = []
 		for player in game.teams[team_id]:
-			var thrower_outside: bool = game.set_piece_kind == "SAQUE DE BANDA" and game.set_piece_player == player and game.xi_throw_phase in ["collect", "carry", "ready", "windup"]
+			var thrower_outside: bool = game.set_piece_kind == "SAQUE DE BANDA" and game.set_piece_player == player and game.xi_throw_phase in ["collect", "pickup", "carry", "ready", "windup"]
 			assert(XI.has_point(player.global_position) or thrower_outside)
 			if player.sent_off:
 				continue
@@ -72,6 +72,28 @@ func _initialize() -> void:
 			if teammate.global_position.distance_to(game.set_piece_spot) < 425.0:
 				nearby += 1
 	assert(nearby >= 2)
+	# Exercise the exact pickup phase before the dead-ball return walk.
+	for step in range(600):
+		if game.xi_throw_phase != "collect":
+			break
+		game._update_set_piece(1.0 / 60.0)
+	assert(game.xi_throw_phase == "pickup")
+	assert(game.ball.carrier == thrower and game.ball.global_position == exit_point)
+	assert(thrower.global_position == exit_point and thrower.velocity == Vector2.ZERO)
+	var pickup_position: Vector2 = thrower.global_position
+	game._update_set_piece(game.XI_THROW_PICKUP_SECONDS * 0.5)
+	assert(game.xi_throw_phase == "pickup")
+	assert(thrower.global_position == pickup_position and thrower.velocity == Vector2.ZERO)
+	assert(is_equal_approx(game.ball.flight_height, game.XI_THROW_HOLD_HEIGHT * 0.5))
+	assert(not game._release_outfield_set_piece())
+	game._update_set_piece(game.XI_THROW_PICKUP_SECONDS)
+	assert(game.xi_throw_phase == "carry")
+	assert(thrower.global_position == pickup_position)
+	assert(game.ball.flight_height == game.XI_THROW_HOLD_HEIGHT)
+	game._update_set_piece(1.0 / 60.0)
+	assert(thrower.global_position.distance_to(pickup_position) <= game.XI_THROW_COLLECT_SPEED / 60.0 + 0.01)
+	assert(game.ball.flight_height == game.XI_THROW_HOLD_HEIGHT)
+	print("FOOTBALL_XI_STATIONARY_THROW_PICKUP_OK grounded_contact=true distinct_carry=true")
 	game.debug_force_set_piece_ready()
 	assert(game.human_set_piece_available())
 	assert(game.ball.carrier == thrower and game.ball.flight_height == game.XI_THROW_HOLD_HEIGHT)
