@@ -363,6 +363,8 @@ const XI_THROW_WINDUP_SECONDS := 0.24
 const XI_THROW_HOLD_HEIGHT := 75.0
 const XI_THROW_RELEASE_HEIGHT := 125.0
 const XI_THROW_LIFT := 100.0
+const XI_THROW_MIN_POWER := 160.0
+const XI_THROW_MAX_POWER := 780.0
 const RESTART_GOAL_KICK_POWER := 620.0
 const RESTART_CORNER_POWER := 650.0
 const RESTART_CORNER_LIFT := 230.0
@@ -558,6 +560,7 @@ var xi_throw_line := Vector2.ZERO
 var xi_throw_inward := Vector2.ZERO
 var xi_throw_elapsed: float = 0.0
 var xi_throw_direction := Vector2.ZERO
+var xi_throw_power: float = RESTART_THROW_POWER
 var xi_throw_receiver: Footballer = null
 var penalty_human_ready: bool = false
 var penalty_aim_y: float = 0.0
@@ -6556,6 +6559,7 @@ func _reset_xi_throw() -> void:
 	xi_throw_phase = ""
 	xi_throw_elapsed = 0.0
 	xi_throw_direction = Vector2.ZERO
+	xi_throw_power = RESTART_THROW_POWER
 	xi_throw_receiver = null
 
 
@@ -6639,10 +6643,21 @@ func _update_xi_throw_sequence(delta: float) -> bool:
 	return false
 
 
+# Approximate airborne horizontal travel from the real release height
+# with the existing gravity and exponential air friction. This is a
+# one-time power choice, not a homing trajectory or guaranteed reception.
+static func xi_throw_power_for_distance(distance: float) -> float:
+	var gravity := FootballBall.BALL_GRAVITY
+	var flight := (XI_THROW_LIFT + sqrt(XI_THROW_LIFT * XI_THROW_LIFT + 2.0 * gravity * XI_THROW_RELEASE_HEIGHT)) / gravity
+	var decay := -60.0 * log(FootballBall.AIR_FRICTION)
+	var travel_per_speed := (1.0 - exp(-decay * flight)) / decay
+	return clampf(distance / maxf(0.01, travel_per_speed), XI_THROW_MIN_POWER, XI_THROW_MAX_POWER)
+
+
 func _finish_xi_throw() -> void:
 	var receiver := xi_throw_receiver
 	ball.global_position = xi_throw_line
-	ball.release(xi_throw_direction, RESTART_THROW_POWER, XI_THROW_LIFT)
+	ball.release(xi_throw_direction, xi_throw_power, XI_THROW_LIFT)
 	ball.flight_height = XI_THROW_RELEASE_HEIGHT
 	set_piece_active = false
 	last_goal_text = ""
@@ -6750,10 +6765,17 @@ func _release_outfield_set_piece(
 		power = RESTART_GOAL_KICK_POWER
 		lift = 70.0
 	if xi_throw:
+		# Targeted throws aim from the real overhead release projection,
+		# not from the thrower standing outside the line. Manual directional
+		# input stays unassisted with the existing fixed throw speed.
+		if receiver != null and (explicit_target != null or directional_aim.length_squared() <= 0.0324):
+			direction = receiver.global_position - xi_throw_line
+			power = xi_throw_power_for_distance(direction.length())
 		# Commit once, correcting even outward aim to enter the field.
 		if direction.normalized().dot(xi_throw_inward) < 0.20:
 			direction = Vector2(direction.normalized().x, xi_throw_inward.y * 0.35)
 		xi_throw_direction = direction.normalized()
+		xi_throw_power = power
 		xi_throw_receiver = receiver
 		xi_throw_phase = "windup"
 		xi_throw_elapsed = 0.0

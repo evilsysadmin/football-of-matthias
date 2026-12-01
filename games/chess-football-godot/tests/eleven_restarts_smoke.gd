@@ -120,6 +120,39 @@ func _initialize() -> void:
 	assert(game.ball.flight_height == game.XI_THROW_RELEASE_HEIGHT and rival_thrower.visual.animation != &"pass")
 	assert(game.ball.last_touch_team_id == 1)
 	print("FOOTBALL_XI_THROW_SEQUENCE_OK both_sides=true bounded_collection=true elevated_release=true no_foot_kick=true")
+	# Explicit receiver throws: compare physical first landing, not just
+	# a helper return. Mirror both touchlines and test short/long options.
+	for side in [-1.0, 1.0]:
+		for distance in [180.0, 310.0]:
+			var inward := Vector2(0.0, -side)
+			var line := XI.get_center() + Vector2(0.0, side * XI.size.y * 0.5)
+			_deliver(game, 1, line - inward * 32.0)
+			game.debug_force_set_piece_ready()
+			assert(game.human_set_piece_available())
+			var recipient: Footballer = null
+			for teammate in game.teams[0]:
+				if teammate != game.set_piece_player and teammate.role != "keeper" and not teammate.sent_off:
+					recipient = teammate
+					break
+			assert(recipient != null)
+			recipient.global_position = line + Vector2(0.6, -side * 0.8) * distance
+			var target: Vector2 = recipient.global_position
+			assert(game._release_outfield_set_piece(recipient))
+			assert(game.xi_throw_direction.is_equal_approx((target - line).normalized()))
+			assert(is_equal_approx(game.xi_throw_power, game.xi_throw_power_for_distance(distance)))
+			game._update_set_piece(game.XI_THROW_WINDUP_SECONDS + 0.01)
+			assert(not game.set_piece_active and game.ball.carrier == null)
+			assert(game.ball.global_position == line)
+			assert(game.ball.velocity.normalized().is_equal_approx((target - line).normalized()))
+			for flight_tick in range(90):
+				game.ball.tick_ball(1.0 / 60.0)
+				if game.ball.flight_height <= 0.0:
+					break
+			assert(game.ball.flight_height <= 0.0)
+			assert(game.ball.global_position.distance_to(target) < 20.0)
+	assert(game.xi_throw_power_for_distance(0.0) == game.XI_THROW_MIN_POWER)
+	assert(game.xi_throw_power_for_distance(10000.0) == game.XI_THROW_MAX_POWER)
+	print("FOOTBALL_XI_THROW_RANGE_OK physical_landing=true mirrored=true short_long=true bounded=true")
 	# Reproduce the previously intermittent out-of-bounds corner taker
 	# with BOTH inherited facings at all four corners. Force only facing,
 	# not the placement or ball anchor that the real restart computes.
