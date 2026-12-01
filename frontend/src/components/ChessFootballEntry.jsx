@@ -19,6 +19,7 @@ import './FootballQuickSetup.css';
 import ReleaseUpdateNotice from './ReleaseUpdateNotice.jsx';
 import FootballSaveTransfer from './FootballSaveTransfer.jsx';
 import FootballManagerDesk from './FootballManagerDesk.jsx';
+import FootballSquadCompare from './FootballSquadCompare.jsx';
 
 const ChessFootballGodotHost = lazy(() => import('./ChessFootballGodotHost.jsx'));
 
@@ -94,6 +95,7 @@ function FootballSquadDevelopment({ players, club }) {
         </dl>
         <p>Medias de los perfiles mostrados, no estadísticas de rendimiento en partidos.</p>
       </details> : null}
+      <FootballSquadCompare key={`${club?.id || "legacy"}:${scope}`} rows={rows} />
       <ul>
         {rows.map((player) => (
           <li key={player.id}>

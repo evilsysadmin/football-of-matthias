@@ -109,3 +109,21 @@ export function footballSquadSummary(rows) {
     })),
   };
 }
+
+/** Compare exactly two currently displayed identities. No synthetic overall,
+ * no extrapolation of match performance and no mutation of roster order. */
+export function footballCompareSquadPlayers(rows, leftId, rightId) {
+  if (!Array.isArray(rows) || !leftId || !rightId || leftId === rightId) return null;
+  const left = rows.find(player => player.id === leftId);
+  const right = rows.find(player => player.id === rightId);
+  if (!left || !right) return null;
+  return {
+    left, right,
+    attributes: FOOTBALL_TEAM_SCOUTING_ATTRIBUTES.map(({key,label}) => {
+      const a = left.scouting?.[key], b = right.scouting?.[key];
+      const valid = value => Number.isInteger(value) && value >= 1 && value <= 99;
+      return { key, label, left: valid(a) ? a : null, right: valid(b) ? b : null,
+        difference: valid(a) && valid(b) ? a - b : null };
+    }),
+  };
+}
