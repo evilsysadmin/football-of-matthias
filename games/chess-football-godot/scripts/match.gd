@@ -542,6 +542,7 @@ var card_notice: String = ""
 var shot_charging: bool = false
 var shot_charge_seconds: float = 0.0
 var shot_aim_y_input: float = 0.0
+var xi_shot_style: String = "auto"
 var pass_charging: bool = false
 var pass_charge_seconds: float = 0.0
 var pass_target: Footballer = null
@@ -1432,7 +1433,7 @@ func contextual_help_text(touch: bool = false) -> String:
 		return (
 			"ATACAS · compañero: pase · portería: tiro · césped libre: regate"
 			if touch else
-			"ATACAS · Space pase · Enter tiro · E quieto: amago · E en marcha: recorte · F toque largo"
+			"ATACAS · Space pase · Enter tiro (Shift potente / Ctrl raso / C vaselina) · E quieto: amago · E en marcha: recorte · F toque largo"
 		)
 	if ball.carrier.team_id == 0:
 		return "ATACAMOS · toca un compañero para controlarlo" if touch else "ATACAMOS · Q/Tab cambia jugador · WASD mueve · Shift sprint"
@@ -1564,7 +1565,7 @@ func _refresh_hud() -> void:
 		if pass_charging:
 			shot_meter_label.text = _xi_pass_charge_label()
 		elif shot_charging:
-			shot_meter_label.text = _shot_profile_name(_shot_charge_ratio())
+			shot_meter_label.text = _xi_shot_style_label(_shot_charge_ratio())
 		else:
 			shot_meter_label.text = "POTENCIA"
 	var view_name := "BROADCAST 3D" if camera_mode == CAMERA_MODE_BROADCAST else "TÁCTICA AÉREA"
@@ -1686,7 +1687,7 @@ func _handle_human(delta: float) -> void:
 
 	if Input.is_action_just_pressed("shoot_ball") and ball.carrier == controlled:
 		_cancel_pass_charge()
-		_begin_shot_charge(direction.y)
+		_begin_desktop_shot_charge(direction.y)
 	if shot_charging:
 		shot_charge_seconds = minf(SHOT_CHARGE_SECONDS, shot_charge_seconds + delta)
 		if absf(direction.y) > 0.18:
@@ -1710,15 +1711,17 @@ func _handle_human(delta: float) -> void:
 				pass_target = null
 			pass_charge_seconds = minf(PASS_CHARGE_SECONDS, pass_charge_seconds + delta)
 
-func _begin_shot_charge(initial_aim_y: float = 0.0) -> void:
+func _begin_shot_charge(initial_aim_y: float = 0.0, style: String = "auto") -> void:
 	if controlled != null and controlled.keeper_dive_recovery_active():
 		return
 	_cancel_pass_charge()
+	xi_shot_style = style if match_team_size == 11 and not set_piece_active and style in ["ground", "chip", "power"] else "auto"
 	shot_charging = true
 	shot_charge_seconds = 0.0
 	shot_aim_y_input = clampf(initial_aim_y, -1.0, 1.0)
 
 func _cancel_shot_charge() -> void:
+	xi_shot_style = "auto"
 	shot_charging = false
 	shot_charge_seconds = 0.0
 	shot_aim_y_input = 0.0
@@ -1749,6 +1752,50 @@ func _shot_profile_name(ratio: float) -> String:
 	if r < SHOT_BLAST_MIN_RATIO:
 		return "TIRO"
 	return "PEPINAZO"
+
+# Explicit shot technique is independent of the existing charge curve.
+# The default and all five-a-side/penalty mechanics remain unchanged.
+# Capture the modifier when Enter starts charging, not when it is released.
+# A player may let go of Shift while aiming without changing the technique.
+func _begin_desktop_shot_charge(initial_aim_y: float) -> void:
+	var style := "auto"
+	if match_team_size == 11 and not set_piece_active and controlled != null and controlled.role != "keeper":
+		# Explicit loft takes priority, then grounded drive, then power.
+		if Input.is_action_pressed("shot_chip_modifier"):
+			style = "chip"
+		elif Input.is_action_pressed("shot_ground_modifier"):
+			style = "ground"
+		elif Input.is_action_pressed("sprint"):
+			style = "power"
+	_begin_shot_charge(initial_aim_y, style)
+
+
+func _xi_shot_style_label(ratio: float) -> String:
+	if match_team_size == 11 and not set_piece_active:
+		if xi_shot_style == "ground":
+			return "RASO"
+		if xi_shot_style == "chip":
+			return "VASELINA"
+		if xi_shot_style == "power":
+			return "PEPINAZO DIRECTO"
+	return _shot_profile_name(ratio)
+
+
+func _xi_shot_parameters(style: String, ratio: float) -> Vector2:
+	var r := clampf(ratio, 0.0, 1.0)
+	var power := _shot_power_from_ratio(r)
+	var lift := _shot_lift_from_ratio(r)
+	if match_team_size == 11:
+		if style == "ground":
+			lift = 0.0
+		elif style == "chip":
+			power = lerpf(400.0, 780.0, r)
+			lift = lerpf(350.0, 590.0, r)
+		elif style == "power":
+			power = lerpf(1050.0, SHOT_MAX_POWER, r)
+			lift = lerpf(80.0, 140.0, r)
+	return Vector2(power, lift)
+
 
 func _begin_pass_charge(target: Footballer) -> bool:
 	if controlled != null and controlled.keeper_dive_recovery_active():
@@ -2085,25 +2132,21 @@ func _release_charged_shot() -> void:
 		return
 	var ratio := _shot_charge_ratio()
 	var aim_y := shot_aim_y_input
-	shot_charging = false
-	shot_charge_seconds = 0.0
-	shot_aim_y_input = 0.0
+	var style := xi_shot_style if match_team_size == 11 and not set_piece_active else "auto"
+	var feedback := _xi_shot_style_label(ratio) if style != "auto" else "TIRO"
+	_cancel_shot_charge()
 	if ball.carrier != controlled or controlled == null or controlled.keeper_dive_recovery_active():
 		return
 	var target := _assisted_shot_target(controlled, aim_y)
-	var power := _shot_power_from_ratio(ratio) * controlled.shot_power_multiplier()
-	var lift := _safe_shot_lift(
-		controlled,
-		target,
-		power,
-		_shot_lift_from_ratio(ratio)
-	)
+	var parameters := _xi_shot_parameters(style, ratio)
+	var power := parameters.x * controlled.shot_power_multiplier()
+	var lift := _safe_shot_lift(controlled, target, power, parameters.y)
 	controlled.play_action("shoot", lerpf(0.58, 0.82, ratio))
 	if audio_fx != null:
 		audio_fx.play_shot(ratio)
 	_record_ai_pressure(0, 2.0)
 	ball.release(target - controlled.global_position, power, lift, true)
-	_show_action_feedback("TIRO")
+	_show_action_feedback(feedback)
 
 func _update_ai(delta: float) -> void:
 	if (
