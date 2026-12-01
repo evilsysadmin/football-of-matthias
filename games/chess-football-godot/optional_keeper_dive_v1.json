@@ -28,6 +28,19 @@
         0,
         0,
         0
+      ],
+      "grip_px": [
+        null,
+        null,
+        null,
+        null,
+        [
+          143.5,
+          72.5
+        ],
+        null,
+        null,
+        null
       ]
     },
     {
@@ -45,6 +58,19 @@
         0,
         0,
         0
+      ],
+      "grip_px": [
+        null,
+        null,
+        null,
+        [
+          143.5,
+          74.5
+        ],
+        null,
+        null,
+        null,
+        null
       ]
     },
     {
@@ -62,6 +88,19 @@
         0,
         0,
         0
+      ],
+      "grip_px": [
+        null,
+        null,
+        null,
+        [
+          143.5,
+          74.5
+        ],
+        null,
+        null,
+        null,
+        null
       ]
     },
     {
@@ -79,6 +118,19 @@
         0,
         0,
         0
+      ],
+      "grip_px": [
+        null,
+        null,
+        null,
+        [
+          126.5,
+          54.5
+        ],
+        null,
+        null,
+        null,
+        null
       ]
     },
     {
@@ -96,6 +148,19 @@
         0,
         0,
         0
+      ],
+      "grip_px": [
+        null,
+        null,
+        null,
+        null,
+        [
+          143.5,
+          72.5
+        ],
+        null,
+        null,
+        null
       ]
     },
     {
@@ -113,6 +178,19 @@
         0,
         0,
         0
+      ],
+      "grip_px": [
+        null,
+        null,
+        null,
+        [
+          143.5,
+          74.5
+        ],
+        null,
+        null,
+        null,
+        null
       ]
     },
     {
@@ -130,6 +208,19 @@
         0,
         0,
         0
+      ],
+      "grip_px": [
+        null,
+        null,
+        null,
+        [
+          143.5,
+          74.5
+        ],
+        null,
+        null,
+        null,
+        null
       ]
     },
     {
@@ -147,6 +238,19 @@
         0,
         0,
         0
+      ],
+      "grip_px": [
+        null,
+        null,
+        null,
+        [
+          127.5,
+          53.5
+        ],
+        null,
+        null,
+        null,
+        null
       ]
     }
   ]
