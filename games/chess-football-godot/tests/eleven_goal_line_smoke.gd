@@ -121,6 +121,9 @@ func _initialize() -> void:
 		game.debug_release_charged_shot()
 		assert(game.ball.carrier == null and game.ball.last_release_was_shot)
 		assert(game.xi_shot_style == "auto")
+		assert(shooter.xi_active_shot_art_style() == style)
+		assert(shooter.visual.animation == &"shoot")
+		assert(is_equal_approx(shooter.action_lock_seconds, lerpf(0.58, 0.82, ratio)))
 		if style == "ground":
 			ground_speed = game.ball.velocity.length()
 			assert(game.ball.vertical_velocity == 0.0)
@@ -150,6 +153,10 @@ func _initialize() -> void:
 		game.debug_release_charged_shot()
 		assert(game.ball.carrier == null and game.ball.last_release_was_shot)
 		assert(signf(game.ball.shot_curve_rate) == signf(aim))
+		assert(shooter.xi_active_shot_art_style() == "finesse")
+		assert(game.xi_shot_style == "auto")
+		shooter.advance_action_clock(0.15)
+		assert(shooter.xi_active_shot_art_style() == "finesse")
 		var initial_direction: Vector2 = game.ball.velocity.normalized()
 		for step in range(12):
 			game.ball.tick_ball(1.0 / 60.0)
@@ -182,6 +189,18 @@ func _initialize() -> void:
 	assert(game.xi_shot_style == "auto")
 	game._cancel_shot_charge()
 	game.match_team_size = 11
+	# A subsequent ordinary real shot must not inherit the previous
+	# finesse identity, even if it is released before the old lock expires.
+	game.ball.attach_to(shooter)
+	game._begin_desktop_shot_charge(0.0)
+	game.shot_charge_seconds = 0.4 * game.SHOT_CHARGE_SECONDS
+	game.debug_release_charged_shot()
+	assert(shooter.xi_active_shot_art_style() == "auto")
+	assert(shooter.visual.animation == &"shoot")
+	assert(game.ball.shot_curve_rate == 0.0)
+	shooter.advance_action_clock(1.0)
+	assert(shooter.xi_active_shot_art_style() == "auto")
+	print("FOOTBALL_XI_SHOT_ART_LIVE_OK committed=true fallback=true no_stale_style=true")
 	print("FOOTBALL_XI_SHOT_STYLES_OK ground=true chip=true power=true modifier_latched=true legacy=true")
 	print("FOOTBALL_XI_GOAL_LINE_OK full_pitch=1 no_old_goal=1 woodwork=1 both_sides=1 legacy=unchanged")
 	quit(0)

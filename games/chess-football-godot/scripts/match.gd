@@ -2171,7 +2171,9 @@ func _release_charged_shot() -> void:
 	var parameters := _xi_shot_parameters(style, ratio)
 	var power := parameters.x * controlled.shot_power_multiplier()
 	var lift := _safe_shot_lift(controlled, target, power, parameters.y)
-	controlled.play_action("shoot", lerpf(0.58, 0.82, ratio))
+	# Latch the committed technique on the actor before releasing possession.
+	# The old shoot bank and physical lock remain the fallback.
+	controlled.play_action("shoot", lerpf(0.58, 0.82, ratio), style)
 	if audio_fx != null:
 		audio_fx.play_shot(ratio)
 	_record_ai_pressure(0, 2.0)
