@@ -27,6 +27,10 @@ const BALL_GRAVITY := 1120.0
 const AIR_FRICTION := 0.992
 const GROUND_BOUNCE := 0.24
 const MIN_BOUNCE_SPEED := 82.0
+# Signed horizontal angular velocity, separate from visual roll.
+const XI_MAX_SHOT_CURVE := 0.85
+const XI_SHOT_CURVE_DECAY := 1.1
+var shot_curve_rate: float = 0.0
 var spin_direction: float = 1.0
 var reclaim_block_player: Footballer = null
 var reclaim_block_seconds: float = 0.0
@@ -44,6 +48,7 @@ var contact_reclaim_block_player: Footballer = null
 var contact_reclaim_block_seconds: float = 0.0
 
 func attach_to(player: Footballer, preserve_contact: bool = false) -> void:
+	shot_curve_rate = 0.0
 	last_counted_shot_team = -1
 	last_release_was_shot = false
 	shot_flight_seconds = 0.0
@@ -71,7 +76,7 @@ func attach_to(player: Footballer, preserve_contact: bool = false) -> void:
 		and player.role != "keeper"):
 		global_position = player.global_position + player.ball_anchor()
 
-func release(direction: Vector2, power: float, lift_velocity: float = 0.0, is_shot: bool = false) -> void:
+func release(direction: Vector2, power: float, lift_velocity: float = 0.0, is_shot: bool = false, curve_rate: float = 0.0) -> void:
 	# Tracking is sound-only and resets on every release, not just touches.
 	last_release_was_shot = is_shot
 	shot_flight_seconds = 0.0
@@ -79,6 +84,11 @@ func release(direction: Vector2, power: float, lift_velocity: float = 0.0, is_sh
 	contact_reclaim_block_player = null
 	contact_reclaim_block_seconds = 0.0
 	var previous_carrier: Footballer = carrier
+	# Only explicitly requested airborne XI outfield shots can curve.
+	# Ordinary releases, passes, rebounds and the historical fixture reset it.
+	shot_curve_rate = 0.0
+	if is_shot and power > 0.0 and lift_velocity > 0.0 and is_finite(curve_rate) and previous_carrier != null and previous_carrier.role != "keeper" and previous_carrier.match_pitch == FootballMatchFormation.ELEVEN_PITCH_RECT:
+		shot_curve_rate = clampf(curve_rate, -XI_MAX_SHOT_CURVE, XI_MAX_SHOT_CURVE)
 	last_counted_shot_team = -1
 	if is_shot and power > 0.0 and previous_carrier != null:
 		var shooter_team: int = previous_carrier.team_id
@@ -182,7 +192,22 @@ func tick_ball(delta: float) -> void:
 	# Ball collision/restarts are resolved explicitly by match.gd. Move with the
 	# delta passed into this simulation step instead of CharacterBody2D's hidden
 	# physics delta so runtime and deterministic smoke use identical kinematics.
-	global_position += velocity * delta
+	# Airborne spin rotates the actual horizontal velocity; no homing,
+	# target correction or energy gain. Integrate the decaying angular
+	# rate analytically and use its midpoint heading for displacement.
+	var turn := 0.0
+	if shot_curve_rate != 0.0:
+		if flight_height <= 0.0 or velocity.length_squared() < 16.0:
+			shot_curve_rate = 0.0
+		elif delta > 0.0:
+			var decay := exp(-XI_SHOT_CURVE_DECAY * delta)
+			turn = shot_curve_rate * (1.0 - decay) / XI_SHOT_CURVE_DECAY
+			shot_curve_rate *= decay
+	if turn != 0.0:
+		global_position += velocity.rotated(turn * 0.5) * delta
+		velocity = velocity.rotated(turn)
+	else:
+		global_position += velocity * delta
 	rotation += velocity.length() * delta * 0.012 * spin_direction
 	var active_friction := AIR_FRICTION if flight_height > 0.0 else (fast_ball_friction if velocity.length() >= FAST_BALL_THRESHOLD else friction)
 	velocity *= pow(active_friction, delta * 60.0)
