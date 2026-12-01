@@ -2829,7 +2829,7 @@ func _build_player_proxies() -> void:
 # only appears while the keeper actually possesses the ball. Its narrow shirt
 # sleeves lead into dark glove backs and smaller painted palms: no floating
 # yellow spheres or thick tubular forearms at broadcast distance.
-func _xi_authored_keeper_grip_target(keeper: Footballer, fallback: Vector3) -> Vector3:
+func _xi_authored_keeper_grip_target(keeper: Footballer, fallback: Vector3, mode: String) -> Vector3:
 	var key := int(keeper.get_instance_id())
 	var sprite: AnimatedSprite3D = player_sprites.get(key)
 	var quad: MeshInstance3D = xi_raster_meshes.get(key)
@@ -3583,7 +3583,7 @@ func sync_presentation(delta: float, mode: String) -> void:
 				+ Vector3(catch_offset, 0.0, KEEPER_CATCH_FRONT)
 			)
 			if match_node.match_team_size == 11 and _keeper_catch_r2_loaded.has(int(holding_keeper.team_id)):
-				target = _xi_authored_keeper_grip_target(holding_keeper, target)
+				target = _xi_authored_keeper_grip_target(holding_keeper, target, mode)
 			if keeper_catch_carrier_id != current_keeper_id:
 				keeper_catch_carrier_id = current_keeper_id
 				keeper_catch_elapsed = 0.0
