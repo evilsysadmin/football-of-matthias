@@ -73,13 +73,21 @@ func _initialize() -> void:
 			var bytes := FileAccess.get_file_as_bytes(pack_dir.path_join(String(meta["file"])))
 			var frames := ChessFootballKeeperDiveR2.frames_from_verified_bytes(bytes, meta)
 			assert(frames.size() == 8)
-			var animation := StringName("review_keeper_" + action)
+			var animation := ChessFootballKeeperDiveR2.animation_name(action)
 			var bank := sprite.sprite_frames
 			assert(not bank.has_animation(animation))
-			bank.add_animation(animation)
-			bank.set_animation_loop(animation, false)
-			for texture in frames:
-				bank.add_frame(animation, texture)
+			var incomplete: Array[Texture2D] = frames.duplicate()
+			incomplete.pop_back()
+			assert(not ChessFootballKeeperDiveR2.install_verified_row(bank, action, incomplete))
+			assert(not bank.has_animation(animation))
+			var wrong_size: Array[Texture2D] = frames.duplicate()
+			wrong_size[0] = ordinary_texture
+			assert(not ChessFootballKeeperDiveR2.install_verified_row(bank, action, wrong_size))
+			assert(not bank.has_animation(animation))
+			assert(not ChessFootballKeeperDiveR2.install_verified_row(bank, "unknown", frames))
+			assert(ChessFootballKeeperDiveR2.install_verified_row(bank, action, frames))
+			assert(not ChessFootballKeeperDiveR2.install_verified_row(bank, action, frames))
+			assert(bank.get_frame_count(animation) == 8 and not bank.get_animation_loop(animation))
 			sprite.play(animation)
 			sprite.pause()
 			# Preserve standing anatomical scale and authored 130px ground
