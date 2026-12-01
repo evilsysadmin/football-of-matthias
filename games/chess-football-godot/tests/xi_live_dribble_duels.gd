@@ -142,6 +142,9 @@ func _initialize() -> void:
 		var counts: Dictionary = outcome_counts[level]
 		counts[result] = int(counts[result]) + 1
 		outcome_counts[level] = counts
+	# Print measured outcomes before any balance assertion, so a failed run
+	# preserves the exact physical scenarios without relaxing the gate.
+	print("FOOTBALL_XI_DUEL_LAB_DIAGNOSTIC " + JSON.stringify({"counts": outcome_counts, "rows": rows}))
 	var normal: Dictionary = outcome_counts["normal"]
 	assert(int(normal["retained"]) >= 3 and int(normal["retained"]) <= 6,
 		"Normal XI fixed 1v1 matrix must reward some skill without gifting all balls")
