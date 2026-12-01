@@ -25,7 +25,7 @@ const CAMERA_MODE_TACTICAL := "tactical"
 const TACKLE_ATTEMPT_RANGE := 94.0
 # Standing XI tackles need nearby bodies as well as a legal boot/ball cone.
 # Separate input/approach range from actual contact; never steal at a distance.
-const XI_STANDING_TACKLE_BODY_RANGE := 64.0
+const XI_STANDING_TACKLE_BODY_RANGE := 57.0
 const TACKLE_HITBOX_FORWARD := 48.0
 const TACKLE_HITBOX_FORWARD_BONUS := 16.0
 const TACKLE_HITBOX_BACK := 12.0
@@ -4797,12 +4797,10 @@ func _tackle_hitbox(
 func _standing_tackle_body_reachable(tackler: Footballer, victim: Footballer, aggressive: bool = false) -> bool:
 	if match_team_size != 11 or aggressive or tackler.tackle_aggressive_active():
 		return true
-	if tackler.global_position.distance_squared_to(victim.global_position) <= XI_STANDING_TACKLE_BODY_RANGE * XI_STANDING_TACKLE_BODY_RANGE:
-		return true
-	# E cut/feint already samples the real displaced ball, not a phantom
-	# torso target. Preserve its existing directional boot-contact geometry
-	# and attempt radius rather than imposing a second, incompatible range.
-	return _tackle_contact_target(victim) != victim.global_position
+	# A displaced E cut/feint ball is contestable only if the physical
+	# contact target itself is reachable. No exception to the radius.
+	var target := _tackle_contact_target(victim)
+	return tackler.global_position.distance_squared_to(target) <= XI_STANDING_TACKLE_BODY_RANGE * XI_STANDING_TACKLE_BODY_RANGE
 
 
 func _tackle_attempt_range(tackler: Footballer, aggressive_override: bool = false) -> float:

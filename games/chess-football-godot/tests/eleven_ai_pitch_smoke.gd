@@ -1145,6 +1145,32 @@ func _initialize() -> void:
 	assert(game.ball.carrier == lane_owner and lane_owner.contact_stun_seconds <= 0.0)
 	game.debug_update_active_tackle_contacts()
 	assert(game.ball.carrier == lane_owner)
+	# The old 64-unit cap still permitted distant ordinary challenges.
+	lane_presser.global_position = lane_owner.global_position + Vector2(58.0, 0.0)
+	assert(bool(game._tackle_hitbox(lane_presser, lane_owner.global_position)["inside"]))
+	assert(not game._standing_tackle_body_reachable(lane_presser, lane_owner))
+	game.debug_update_active_tackle_contacts()
+	assert(game.ball.carrier == lane_owner and lane_owner.contact_stun_seconds <= 0.0)
+	# Exercise the displaced-ball gate without changing the existing
+	# dribble timeline or the subsequent clean-contact fixture.
+	var previous_mode: String = lane_owner.dribble_mode
+	var previous_burst: float = lane_owner.dribble_burst_seconds
+	var previous_ball: Vector2 = game.ball.global_position
+	lane_owner.dribble_mode = "cut"
+	lane_owner.dribble_burst_seconds = 0.12
+	lane_presser.global_position = lane_owner.global_position + Vector2(85.0, 0.0)
+	game.ball.global_position = lane_owner.global_position + Vector2(27.0, 0.0)
+	assert(game._tackle_contact_target(lane_owner) == game.ball.global_position)
+	assert(not game._standing_tackle_body_reachable(lane_presser, lane_owner))
+	game.debug_update_active_tackle_contacts()
+	assert(game.ball.carrier == lane_owner)
+	# A physically closer exposed ball is still contestable despite the
+	# carrier's distance; no artificial immunity for dribbling.
+	game.ball.global_position = lane_owner.global_position + Vector2(45.0, 0.0)
+	assert(game._standing_tackle_body_reachable(lane_presser, lane_owner))
+	lane_owner.dribble_mode = previous_mode
+	lane_owner.dribble_burst_seconds = previous_burst
+	game.ball.global_position = previous_ball
 	# Reset only the deliberately launched miss before existing near-contact tests.
 	lane_presser.tackle_active_seconds = 0.0
 	lane_presser.tackle_cooldown_seconds = 0.0
