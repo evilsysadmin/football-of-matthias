@@ -145,13 +145,33 @@ func _initialize() -> void:
 	# Print measured outcomes before any balance assertion, so a failed run
 	# preserves the exact physical scenarios without relaxing the gate.
 	print("FOOTBALL_XI_DUEL_LAB_DIAGNOSTIC " + JSON.stringify({"counts": outcome_counts, "rows": rows}))
-	var normal: Dictionary = outcome_counts["normal"]
-	assert(int(normal["retained"]) >= 3 and int(normal["retained"]) <= 6,
-		"Normal XI fixed 1v1 matrix must reward some skill without gifting all balls")
-	assert(int(normal["loose"]) + int(normal["recovered"]) >= 2,
-		"Normal XI must still be able to contest a human dribble")
-	assert(int(normal["recovered"]) >= 1,
-		"At least one poorly timed action must remain defensible by the CPU")
+	# End-of-window possession is not uninterrupted dribbling. The
+	# attacker can lose the ball and subsequently reclaim it legally.
+	# Maintain 3..6 clean escapes and >=2 physical disruptions on Normal.
+	# Nearby recovery by either team, height/speed limits and unreachable
+	# balls are tested independently in xi_committed_tackle_smoke.gd.
+	# Require actual CPU possession in the Hard live duel matrix as well.
+	var normal_clean_escapes := 0
+	var normal_disruptions := 0
+	for item in rows:
+		if String(item["difficulty"]) != "normal":
+			continue
+		if String(item["result"]) == "retained" and int(item["loose_frames"]) == 0:
+			normal_clean_escapes += 1
+		if int(item["loose_frames"]) > 0 or String(item["result"]) == "recovered":
+			assert(int(item["contact_frame"]) >= 0)
+			normal_disruptions += 1
+	assert(normal_clean_escapes >= 3 and normal_clean_escapes <= 6,
+		"Normal XI must reward skill without gifting uninterrupted possession")
+	assert(normal_disruptions >= 2,
+		"Normal XI must physically dispossess the human in at least two scenarios")
+	assert(int(outcome_counts["hard"]["recovered"]) >= 1,
+		"At least one Hard XI duel must end in actual CPU possession")
+	print("FOOTBALL_XI_DUEL_PHYSICAL_CONTESTS " + JSON.stringify({
+		"normal_clean_escapes": normal_clean_escapes,
+		"normal_disruptions": normal_disruptions,
+		"hard_recovered": outcome_counts["hard"]["recovered"]
+	}))
 	var matrix: Dictionary = {}
 	var body_summary: Dictionary = {}
 	for item in rows:
