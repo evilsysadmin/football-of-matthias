@@ -236,7 +236,7 @@ func _initialize() -> void:
 			xi_presenter.sync_presentation(0.0, view)
 			var quad: MeshInstance3D = xi_presenter.xi_raster_meshes[keeper.get_instance_id()]
 			var panel := quad.mesh as QuadMesh
-			var camera := xi_game.get_viewport().get_camera_3d()
+			var camera: Camera3D = xi_game.get_viewport().get_camera_3d()
 			var up := camera.global_transform.basis.y.normalized() if view == "tactical" else Vector3.UP
 			var plane_grip := quad.global_position + up * (
 				panel.size.y * quad.scale.y * 0.10
