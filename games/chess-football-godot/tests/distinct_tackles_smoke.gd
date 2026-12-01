@@ -50,6 +50,40 @@ func _initialize() -> void:
 		# The new visual state does not redefine cooldown, card or physics rules.
 		assert(is_equal_approx(player.tackle_cooldown_seconds, 1.45))
 		assert(is_equal_approx(player.tackle_recovery_seconds, 0.68))
+	# Isolate the XI actor lifecycle from the legacy visual fixture above.
+	var slider: Footballer = match_node.teams[0][1]
+	slider.set_process(false)
+	slider.match_pitch = FootballMatchFormation.ELEVEN_PITCH_RECT
+	slider.has_ball = false
+	slider.action_lock_seconds = 0.0
+	slider.tackle_cooldown_seconds = 0.0
+	slider.contact_stun_seconds = 0.0
+	slider.stamina = slider.STAMINA_MAX
+	assert(slider.start_xi_slide(Vector2.RIGHT))
+	assert(slider.xi_slide_recovery_active())
+	slider._process(slider.XI_SLIDE_ACTIVE_SECONDS + 0.01)
+	assert(not slider.xi_slide_motion_active() and slider.xi_slide_recovery_active())
+	var recovery_point: Vector2 = slider.global_position
+	slider.move_human(1.0 / 60.0, Vector2.UP, true)
+	assert(slider.global_position == recovery_point and slider.velocity == Vector2.ZERO)
+	slider.move_ai(1.0 / 60.0, recovery_point + Vector2(100, 0), 1.0)
+	assert(slider.global_position == recovery_point and slider.velocity == Vector2.ZERO)
+	slider._process(slider.XI_SLIDE_RECOVERY_SECONDS)
+	assert(not slider.xi_slide_recovery_active())
+	slider.tackle_cooldown_seconds = 0.0
+	assert(slider.start_xi_slide(Vector2.LEFT))
+	var paid_stamina: float = slider.stamina
+	var paid_cooldown: float = slider.tackle_cooldown_seconds
+	slider.cancel_xi_slide()
+	assert(not slider.xi_slide_motion_active() and not slider.xi_slide_recovery_active())
+	assert(slider.velocity == Vector2.ZERO and slider.xi_tackle_launch_heading == Vector2.ZERO)
+	assert(slider.stamina == paid_stamina and slider.tackle_cooldown_seconds == paid_cooldown)
+	slider.tackle_cooldown_seconds = 0.0
+	assert(slider.start_xi_slide(Vector2.RIGHT))
+	slider.xi_collision_fall(Vector2.LEFT, 0.65)
+	assert(not slider.xi_slide_motion_active() and not slider.xi_slide_recovery_active())
+	assert(slider.xi_collision_down_seconds >= 0.65)
+	print("FOOTBALL_XI_SLIDE_RECOVERY_OK grounded=true cancel_without_refund=true fall_cancels=true")
 	print("football separate standing/slide tackles with canonical fallback: OK")
 	quit(0)
 

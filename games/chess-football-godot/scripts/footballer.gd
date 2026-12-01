@@ -67,6 +67,8 @@ const XI_SLIDE_ACTIVE_SECONDS := 0.42
 const XI_SLIDE_RECOVERY_SECONDS := 0.82
 const XI_SLIDE_STAMINA_COST := 10.0
 var xi_slide_committed: bool = false
+# Recovery survives the end of motion, including early ball/body impact.
+var xi_slide_recovering: bool = false
 var xi_slide_launch_speed: float = 0.0
 const DRIBBLE_BURST_SECONDS := 0.22
 # XI E in motion is a planted SIDE CUT, not a 1.52x sprint.
@@ -288,6 +290,8 @@ func _process(delta: float) -> void:
 	xi_cut_exit_run_seconds = maxf(0.0, xi_cut_exit_run_seconds - delta)
 	xi_feint_exit_run_seconds = maxf(0.0, xi_feint_exit_run_seconds - delta)
 	tackle_recovery_seconds = maxf(0.0, tackle_recovery_seconds - delta)
+	if tackle_recovery_seconds <= 0.0:
+		xi_slide_recovering = false
 	tackle_active_seconds = maxf(0.0, tackle_active_seconds - delta)
 	tackle_contact_delay_seconds = maxf(0.0, tackle_contact_delay_seconds - delta)
 	if tackle_active_seconds <= 0.0:
@@ -350,6 +354,9 @@ func move_human(delta: float, direction: Vector2, sprinting: bool) -> void:
 		return
 	if xi_slide_motion_active():
 		_move_xi_slide()
+		return
+	if xi_slide_recovery_active():
+		velocity = Vector2.ZERO
 		return
 	if xi_pass_plant_active():
 		_plant_xi_pass_feet()
@@ -486,6 +493,9 @@ func move_ai(delta: float, target: Vector2, intensity: float = 1.0, settle_at_ta
 	if xi_slide_motion_active():
 		_move_xi_slide()
 		return
+	if xi_slide_recovery_active():
+		velocity = Vector2.ZERO
+		return
 	ai_target = target
 	if xi_pass_plant_active():
 		_xi_positional_target_valid = false
@@ -616,6 +626,7 @@ func start_tackle(aggressive: bool = false, contact_delay: float = 0.0) -> bool:
 	if not can_tackle():
 		return false
 	xi_slide_committed = false
+	xi_slide_recovering = false
 	xi_slide_launch_speed = 0.0
 	# Sample BEFORE the tackle launch reduces the current velocity. This
 	# uses the same approach/facing as the existing first-frame hitbox.
@@ -657,6 +668,7 @@ func start_xi_slide(direction: Vector2) -> bool:
 	if not start_tackle(true, 0.06):
 		return false
 	xi_slide_committed = true
+	xi_slide_recovering = true
 	xi_tackle_launch_heading = heading
 	xi_slide_launch_speed = clampf(entry_speed * 1.10, base_speed * 0.90, base_speed * 1.45)
 	tackle_active_seconds = XI_SLIDE_ACTIVE_SECONDS
@@ -671,6 +683,30 @@ func start_xi_slide(direction: Vector2) -> bool:
 
 func xi_slide_motion_active() -> bool:
 	return xi_slide_committed and tackle_aggressive_active() and not sent_off and xi_collision_down_seconds <= 0.0
+
+
+func xi_slide_recovery_active() -> bool:
+	return xi_slide_recovering and tackle_recovery_seconds > 0.0 and not sent_off
+
+
+# Dead-ball transitions can cancel just this action without wiping unrelated
+# contact/fall clocks or refunding its stamina/cooldown.
+func cancel_xi_slide() -> void:
+	if not xi_slide_committed and not xi_slide_recovering:
+		return
+	xi_slide_committed = false
+	xi_slide_recovering = false
+	xi_slide_launch_speed = 0.0
+	xi_tackle_launch_heading = Vector2.ZERO
+	tackle_active_seconds = 0.0
+	tackle_contact_delay_seconds = 0.0
+	tackle_launch_speed_ratio = 0.0
+	tackle_aggressive = false
+	tackle_recovery_seconds = 0.0
+	velocity = Vector2.ZERO
+	if visual != null and visual.animation == &"slide_tackle":
+		action_lock_seconds = 0.0
+		_sync_locomotion(false)
 
 
 func _move_xi_slide() -> void:
@@ -874,6 +910,7 @@ func receive_red_card() -> void:
 func send_off() -> void:
 	if sent_off:
 		return
+	cancel_xi_slide()
 	sent_off = true
 	active = false
 	has_ball = false
@@ -933,6 +970,7 @@ func xi_collision_stumble(seconds: float) -> void:
 
 
 func xi_collision_fall(push: Vector2, seconds: float) -> void:
+	cancel_xi_slide()
 	xi_cut_exit_run_seconds = 0.0
 	xi_feint_exit_run_seconds = 0.0
 	xi_collision_push_direction = push.normalized() if push.length_squared() > 0.001 else Vector2.ZERO
