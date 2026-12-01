@@ -93,3 +93,19 @@ export function footballSquadScouting(players, order = 'roster') {
   if (!FOOTBALL_TEAM_SCOUTING_ATTRIBUTES.some(({ key }) => key === order)) return rows;
   return rows.sort((a, b) => b.scouting[order] - a.scouting[order]);
 }
+
+// A collective scouting snapshot, not a match-performance metric. Use
+// exactly the displayed roster (career or reference XI), not a hidden
+// lineup or a newly generated team. Empty or missing attributes stay absent.
+export function footballSquadSummary(rows) {
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const mean = values => values.length && values.every(Number.isFinite)
+    ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
+  return {
+    count: rows.length,
+    overall: mean(rows.map(player => player.overall)),
+    attributes: FOOTBALL_TEAM_SCOUTING_ATTRIBUTES.map(({ key, label }) => ({
+      key, label, value: mean(rows.map(player => player.scouting?.[key])),
+    })),
+  };
+}
