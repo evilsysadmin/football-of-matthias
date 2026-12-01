@@ -42,6 +42,11 @@ func _initialize() -> void:
 		var keeper: Footballer = game.teams[team_id][0]
 		var old_position: Vector2 = keeper.global_position
 		keeper.global_position = centre
+		# Each club's candidate review starts from the same real camera
+		# target. The previous legal save leaves the ball at the far goal
+		# (and may leave control on an outfielder), outside the next crop.
+		game.ball.release(Vector2.RIGHT, 0.0)
+		game.ball.global_position = centre
 		for _focus in range(4):
 			game.debug_focus_presentation()
 		presenter.sync_presentation(0.0, "broadcast")
