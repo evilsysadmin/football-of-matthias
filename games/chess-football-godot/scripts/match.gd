@@ -4,6 +4,11 @@ const Presenter3D = preload("res://scripts/football_3d_presenter.gd")
 const FootballAudio = preload("res://scripts/football_audio.gd")
 const QuickDifficulty = preload("res://scripts/football_quick_difficulty.gd")
 const Formation = preload("res://scripts/football_match_formation.gd")
+const SlideContact = preload("res://scripts/football_slide_contact.gd")
+# Initial gameplay geometry, independent of atlas pixels; tune against real XI captures.
+const XI_SLIDE_FOOT_LEAD := 24.0
+const XI_SLIDE_BALL_RADIUS := 12.0
+const XI_SLIDE_BODY_RADIUS := 24.0
 # Keep 5v5 as a legacy HEADLESS test fixture for old match contracts.
 # The public authenticated staging frontend now always launches 11v11 through
 # the pinned CDN release fragment. Do not expose 5v5 as a user-facing option.
@@ -708,6 +713,7 @@ func _physics_process(delta: float) -> void:
 		_update_3d_presentation(delta)
 		_refresh_hud()
 		return
+	var slide_samples := _capture_xi_slide_contacts()
 	_record_open_play_possession(delta)
 	_update_ai_adaptation()
 	_handle_human(delta)
@@ -722,6 +728,10 @@ func _physics_process(delta: float) -> void:
 	var previous_ball_position: Vector2 = ball.global_position
 	var previous_ball_height: float = ball.flight_height
 	ball.tick_ball(delta)
+	if _resolve_xi_slide_contacts(slide_samples) and set_piece_active:
+		_update_3d_presentation(delta)
+		_refresh_hud()
+		return
 	_resolve_goal_frame_collision(previous_ball_position, previous_ball_height)
 	_update_keeper_saves()
 	_update_pending_tackle_claim(delta)
@@ -5027,7 +5037,7 @@ func _resolve_tackle_contact(
 	victim: Footballer,
 	hitbox: Dictionary = {},
 ) -> bool:
-	if not tackler.tackle_active() or ball.carrier != victim:
+	if not tackler.tackle_active() or ball.carrier != victim or tackler.xi_slide_committed:
 		return false
 	# Do not resolve the launch-frame hitbox: after the preparation beat
 	# _update_active_tackle_contacts samples the LIVE geometry again.
@@ -5108,6 +5118,115 @@ func _apply_foul_card(tackler: Footballer, hitbox: Dictionary) -> String:
 	if tackler.sent_off and tackler == controlled:
 		_select_player(_nearest_player_to_ball(tackler.team_id))
 	return card_notice
+
+# Capture the start of the actual open-play physics interval, only if a
+# committed slide can contact. Newly launched slides wait for real motion.
+func _capture_xi_slide_contacts() -> Dictionary:
+	if match_team_size != 11 or kickoff_active or set_piece_active or goal_restart_active:
+		return {}
+	var slides: Array[Footballer] = []
+	for team in teams:
+		for actor: Footballer in team:
+			if actor.xi_slide_motion_active() and actor.tackle_contact_delay_seconds <= 0.0:
+				slides.append(actor)
+	if slides.is_empty():
+		return {}
+	var positions := {}
+	for team in teams:
+		for actor: Footballer in team:
+			if not actor.sent_off:
+				positions[actor] = actor.global_position
+	return {"slides": slides, "positions": positions, "ball": ball.global_position,
+		"carrier": ball.carrier, "height": ball.flight_height}
+
+
+# Resolve the earliest eligible contact across the actual tick. A possession
+# transition during this tick invalidates the ball segment (it may be a pass
+# or a new attach). Bodies can still be struck off the ball. A completed
+# contact consumes the slide, so a later tick cannot issue another card.
+func _resolve_xi_slide_contacts(samples: Dictionary) -> bool:
+	if samples.is_empty() or match_team_size != 11 or kickoff_active or goal_restart_active or set_piece_active:
+		return false
+	var positions: Dictionary = samples["positions"]
+	var best_fraction := INF
+	var best_slide: Footballer = null
+	var best_victim: Footballer = null
+	var best_kind := "none"
+	var best_heading := Vector2.ZERO
+	for slider: Footballer in samples["slides"]:
+		if not slider.xi_slide_motion_active() or not positions.has(slider):
+			continue
+		var heading: Vector2 = slider.xi_tackle_launch_heading
+		var start: Vector2 = positions[slider]
+		var foot_start := start + heading * XI_SLIDE_FOOT_LEAD
+		var foot_end := slider.global_position + heading * XI_SLIDE_FOOT_LEAD
+		var ball_hit := INF
+		if (
+			ball.carrier == samples["carrier"] and float(samples["height"]) <= 12.0
+			and ball.flight_height <= 12.0
+			and (ball.carrier == null or (ball.carrier.team_id != slider.team_id and ball.carrier.role != "keeper"))
+		):
+			ball_hit = SlideContact.first_contact_fraction(foot_start, foot_end, samples["ball"],
+				ball.global_position, XI_SLIDE_BALL_RADIUS)
+		var body_hit := INF
+		var body: Footballer = null
+		for rival: Footballer in teams[1 - slider.team_id]:
+			if rival.sent_off or not positions.has(rival):
+				continue
+			var fraction := SlideContact.first_contact_fraction(foot_start, foot_end, positions[rival],
+				rival.global_position, XI_SLIDE_BODY_RADIUS)
+			if fraction < body_hit:
+				body_hit = fraction
+				body = rival
+		var kind := SlideContact.classify(ball_hit, body_hit)
+		if kind == "none":
+			continue
+		var fraction := ball_hit if kind == "ball_first" else body_hit
+		if fraction < best_fraction:
+			best_fraction = fraction
+			best_slide = slider
+			best_victim = body if kind == "body_first" else null
+			best_kind = kind
+			best_heading = heading
+	if best_slide == null:
+		return false
+	# Stop at contact; the existing recovery action remains locked.
+	var impact_speed: float = best_slide.velocity.length()
+	best_slide.tackle_active_seconds = 0.0
+	best_slide.xi_slide_committed = false
+	best_slide.xi_slide_launch_speed = 0.0
+	best_slide.velocity = Vector2.ZERO
+	if best_kind == "ball_first":
+		ball.release(best_heading, TACKLE_STEAL_POKE_POWER)
+		ball.last_touch_team_id = best_slide.team_id
+		pending_tackle_player = best_slide
+		pending_tackle_seconds = TACKLE_STEAL_DELAY
+		if audio_fx != null:
+			audio_fx.play_tackle(false)
+		return true
+	# Body first: foul even without possession. A fast rear challenge is
+	# red; other committed body-first impacts are yellow, using the existing
+	# second-yellow/dismissal and penalty/free-kick infrastructure.
+	var foul_spot: Vector2 = best_victim.global_position
+	var victim_heading: Vector2 = best_victim.velocity.normalized()
+	if victim_heading.length_squared() < 0.5:
+		victim_heading = Vector2.LEFT if best_victim.visual != null and best_victim.visual.flip_h else Vector2.RIGHT
+	var slide_start: Vector2 = positions[best_slide]
+	var victim_start: Vector2 = positions[best_victim]
+	var behind := (slide_start - victim_start).normalized().dot(victim_heading) < -0.5
+	var dangerous := behind and impact_speed >= best_slide.base_speed * 0.9
+	best_victim.xi_collision_fall(best_heading, 0.65)
+	_apply_foul_card(best_slide, {"aggressive": true, "forward_distance": -20.0 if dangerous else 20.0})
+	pending_tackle_player = null
+	pending_tackle_seconds = 0.0
+	if audio_fx != null:
+		audio_fx.play_tackle(true)
+		audio_fx.play_whistle()
+	var restart_kind := "PENALTI" if _in_penalty_area(best_victim.team_id, foul_spot) else "FALTA"
+	_prepare_set_piece(restart_kind, best_victim.team_id,
+		_penalty_spot(best_victim.team_id) if restart_kind == "PENALTI" else foul_spot)
+	return true
+
 
 func _update_active_tackle_contacts() -> void:
 	if ball.carrier == null:

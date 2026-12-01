@@ -267,5 +267,49 @@ func _initialize() -> void:
 	assert(game._tackle_forward(human_tackler).dot(Vector2.UP) > 0.99)
 	assert(human_tackler.xi_tackle_launch_heading == Vector2.ZERO)
 
+	# Exercise real match resolution with a committed slide, not the old
+	# extended aggressive cone. Use the actual carrier ball anchor.
+	game.match_team_size = 11
+	human_tackler.match_pitch = Formation.ELEVEN_PITCH_RECT
+	for scenario in ["miss", "ball", "body", "rear"]:
+		game.set_piece_active = false
+		game.pending_tackle_player = null
+		game.pending_tackle_seconds = 0.0
+		for team in game.teams:
+			for actor: Footballer in team:
+				actor.global_position = game.match_pitch.position + Vector2(60.0 + actor.squad_index * 68.0, 60.0 + actor.team_id * 430.0)
+				actor.velocity = Vector2.ZERO
+		human_tackler.global_position = point
+		human_tackler.velocity = Vector2.RIGHT * human_tackler.base_speed * 1.3
+		human_tackler.tackle_active_seconds = 0.0
+		human_tackler.tackle_cooldown_seconds = 0.0
+		human_tackler.tackle_recovery_seconds = 0.0
+		human_tackler.action_lock_seconds = 0.0
+		human_tackler.contact_stun_seconds = 0.0
+		human_tackler.stamina = human_tackler.STAMINA_MAX
+		cpu_owner.global_position = point + Vector2(160 if scenario == "miss" else (75 if scenario == "ball" else 45), 0)
+		cpu_owner.velocity = Vector2.LEFT * 100.0 if scenario in ["miss", "ball"] else (Vector2.UP * 100.0 if scenario == "body" else Vector2.RIGHT * 100.0)
+		cpu_owner.dribble_burst_seconds = 0.0
+		cpu_owner.xi_collision_down_seconds = 0.0
+		game.ball.attach_to(cpu_owner)
+		assert(human_tackler.start_xi_slide(Vector2.RIGHT))
+		human_tackler.tackle_contact_delay_seconds = 0.0
+		assert(not game._resolve_tackle_contact(human_tackler, cpu_owner))
+		var sample: Dictionary = game._capture_xi_slide_contacts()
+		await physics_frame
+		human_tackler.move_human(DT, Vector2.UP, false)
+		var resolved: bool = game._resolve_xi_slide_contacts(sample)
+		if scenario == "miss":
+			assert(not resolved and game.ball.carrier == cpu_owner)
+		elif scenario == "ball":
+			assert(resolved and game.ball.carrier == null and not game.set_piece_active)
+			assert(game.pending_tackle_player == human_tackler)
+		else:
+			assert(resolved and game.set_piece_active and game.set_piece_kind == "FALTA")
+			assert(cpu_owner.xi_collision_down_seconds > 0.0)
+			assert(human_tackler.sent_off == (scenario == "rear"))
+		assert(not game._resolve_xi_slide_contacts(sample) or scenario == "miss")
+	print("FOOTBALL_XI_SLIDE_LIVE_CONTACT_OK miss=true ball_first=true body_first=true rear_red=true once=true")
+
 	print("FOOTBALL_XI_COMMITTED_TACKLE_OK locked_heading=true real_buffered_e=true legal_front_contact=true expires=true cancel_q=true cancel_possession=true buffered_f=true legacy_5v5=true")
 	quit(0)
