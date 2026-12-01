@@ -571,6 +571,12 @@ var performance_frame_previous_usec: int = -1
 var performance_frame_max_ms: float = 0.0
 var performance_frame_slow_count: int = 0
 var performance_frame_samples: int = 0
+# Same process-callback interval as the frame sampler, not a second clock.
+var performance_frame_previous_physics: int = -1
+var performance_frame_peak_physics: int = -1
+var performance_frame_max_physics: int = 0
+var performance_frame_multi_physics: int = 0
+var performance_frame_physics_samples: int = 0
 const PERFORMANCE_SLOW_FRAME_USEC := 33333
 # Opt-in worst open-play script tick; all parts are from the same sample.
 var performance_tick_peak_usec: int = 0
@@ -656,25 +662,39 @@ func _process(_delta: float) -> void:
 	# A suspended/unfocused browser tab or a pause is not a gameplay hitch.
 	if pause_menu_open or not get_window().has_focus():
 		performance_frame_previous_usec = -1
+		performance_frame_previous_physics = -1
 		return
-	_sample_performance_frame(Time.get_ticks_usec())
+	_sample_performance_frame(Time.get_ticks_usec(), Engine.get_physics_frames())
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		performance_frame_previous_usec = -1
+		performance_frame_previous_physics = -1
 
 
-func _sample_performance_frame(now_usec: int) -> void:
+func _sample_performance_frame(now_usec: int, physics_frame: int = -1) -> void:
 	if performance_label == null or not performance_label.visible:
 		return
 	var previous := performance_frame_previous_usec
+	var previous_physics := performance_frame_previous_physics
 	performance_frame_previous_usec = now_usec
+	performance_frame_previous_physics = physics_frame
 	if previous < 0 or now_usec <= previous:
 		return
 	var elapsed := now_usec - previous
+	var ticks := -1
+	if previous_physics >= 0 and physics_frame >= previous_physics:
+		ticks = physics_frame - previous_physics
+		performance_frame_physics_samples += 1
+		performance_frame_max_physics = maxi(performance_frame_max_physics, ticks)
+		if ticks > 1:
+			performance_frame_multi_physics += 1
 	performance_frame_samples += 1
-	performance_frame_max_ms = maxf(performance_frame_max_ms, float(elapsed) / 1000.0)
+	var elapsed_ms := float(elapsed) / 1000.0
+	if elapsed_ms > performance_frame_max_ms:
+		performance_frame_max_ms = elapsed_ms
+		performance_frame_peak_physics = ticks
 	if elapsed > PERFORMANCE_SLOW_FRAME_USEC:
 		performance_frame_slow_count += 1
 
@@ -820,6 +840,11 @@ func _toggle_performance_overlay() -> void:
 	performance_frame_max_ms = 0.0
 	performance_frame_slow_count = 0
 	performance_frame_samples = 0
+	performance_frame_previous_physics = -1
+	performance_frame_peak_physics = -1
+	performance_frame_max_physics = 0
+	performance_frame_multi_physics = 0
+	performance_frame_physics_samples = 0
 	performance_tick_peak_usec = 0
 	performance_tick_peak_parts = Vector3i.ZERO
 	performance_tick_peak_lane = ""
@@ -921,6 +946,10 @@ func _update_performance_overlay(delta: float) -> void:
 	]
 	performance_label.text += "\nIntervalo máx. %.1f ms · >33,3 ms: %d/%d" % [
 		performance_frame_max_ms, performance_frame_slow_count, performance_frame_samples
+	]
+	performance_label.text += "\nTicks físicos/intervalo: pico %s · máx %d · múltiples %d/%d" % [
+		str(performance_frame_peak_physics) if performance_frame_peak_physics >= 0 else "—",
+		performance_frame_max_physics, performance_frame_multi_physics, performance_frame_physics_samples
 	]
 	performance_label.text += "\nPico tick %.1f ms (%s) · IA/entrada %.1f · balón %.1f · 3D/HUD %.1f" % [
 		float(performance_tick_peak_usec) / 1000.0,
@@ -1129,7 +1158,7 @@ func _create_hud() -> void:
 	performance_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	performance_label.offset_left = -660.0
 	performance_label.offset_right = -16.0
-	performance_label.offset_top = -126.0
+	performance_label.offset_top = -146.0
 	performance_label.offset_bottom = -12.0
 	_create_pause_menu(hud)
 
