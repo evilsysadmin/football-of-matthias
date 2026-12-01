@@ -238,6 +238,18 @@ try{
   await statsPage.getByRole('button',{name:/Modo mánager/}).click();
   await statsPage.getByRole('button',{name:'Elegir FC Matthias'}).click();
   await statsPage.getByRole('button',{name:'Empezar temporada de prueba'}).click();
+  await statsPage.getByRole('button',{name:'Plantilla',exact:true}).click();
+  const pitch=statsPage.locator('.football-lineup-pitch');
+  assert.equal(await pitch.getByRole('button').count(),5);
+  await pitch.getByRole('button',{name:/Editar Delantera:/}).click();
+  assert.equal(await statsPage.locator('[data-lineup-slot="4"]').evaluate(el=>el===document.activeElement),true);
+  const oldForward=await statsPage.locator('[data-lineup-slot="4"]').inputValue();
+  const newForward=await statsPage.locator('[data-lineup-slot="4"] option').evaluateAll((options,old)=>options.find(o=>!o.disabled&&o.value!==old)?.value,oldForward);
+  assert.ok(newForward);
+  await statsPage.locator('[data-lineup-slot="4"]').selectOption(newForward);
+  assert.ok(await pitch.getByRole('button',{name:/Álex Cano/}).isVisible());
+  await pitch.screenshot({path:resolve(out,viewport.width+'-lineup-pitch.png')});
+  await statsPage.locator('[data-lineup-slot="4"]').selectOption(oldForward);
   const report=statsPage.locator('.football-manager-desk__stats');
   await report.locator('summary').click();
   assert.ok(await report.getByText('Sin partidos todavía',{exact:false}).isVisible());
