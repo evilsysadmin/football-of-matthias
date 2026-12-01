@@ -6515,8 +6515,15 @@ func _prepare_set_piece(kind: String, team_id: int, spot: Vector2, out_position:
 		_begin_xi_throw_collection(out_position)
 	else:
 		set_piece_player.global_position = set_piece_spot - set_piece_player.ball_anchor()
+		if match_team_size == 11 and kind == "CÓRNER":
+			# The inherited facing can put a 37-unit XI boot anchor
+			# beyond a corner inset of 34. Keep the actual taker in bounds
+			# and the stationary ball on the restart mark, independently.
+			set_piece_player.global_position = ChessFootballMath.clamp_to_pitch(set_piece_player.global_position, match_pitch)
 		set_piece_player.velocity = Vector2.ZERO
 		ball.attach_to(set_piece_player)
+		if match_team_size == 11 and kind == "CÓRNER":
+			ball.global_position = set_piece_spot
 	var restart_notice := "%s · %s" % [kind, _team_name(set_piece_team_id)]
 	last_goal_text = (
 		"%s · %s" % [card_notice, restart_notice]
