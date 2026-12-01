@@ -109,6 +109,9 @@ var action_lock_seconds: float = 0.0
 # a quick kick releases before 8 frames at 10 FPS would naturally finish.
 # This never alters the authoritative action lock or ball release timing.
 var action_visual_duration_seconds: float = 0.0
+# Presentation-only shot identity, owned by the action rather than the input.
+const XI_SHOT_ART_STYLES := ["ground", "power", "chip", "finesse"]
+var _xi_shot_art_style: String = "auto"
 var tackle_cooldown_seconds: float = 0.0
 var tackle_recovery_seconds: float = 0.0
 var tackle_active_seconds: float = 0.0
@@ -316,6 +319,7 @@ func advance_action_clock(delta: float) -> void:
 		return
 	action_lock_seconds = maxf(0.0, action_lock_seconds - delta)
 	if action_lock_seconds <= 0.0:
+		_xi_shot_art_style = "auto"
 		_sync_locomotion(last_sprinting)
 
 func set_active(value: bool) -> void:
@@ -597,9 +601,12 @@ func stamina_ratio() -> float:
 func can_sprint() -> bool:
 	return not sprint_exhausted and stamina > 0.0
 
-func play_action(animation_name: String, duration: float = 0.78) -> void:
+func play_action(animation_name: String, duration: float = 0.78, shot_style: String = "auto") -> void:
 	if visual == null or not visual.sprite_frames.has_animation(animation_name):
 		return
+	_xi_shot_art_style = "auto"
+	if animation_name == "shoot" and match_pitch == Formation.ELEVEN_PITCH_RECT and role != "keeper" and shot_style in XI_SHOT_ART_STYLES:
+		_xi_shot_art_style = shot_style
 	var previous := String(visual.animation)
 	if previous in ["run", "sprint"]:
 		_begin_visual_crossfade(ACTION_CROSSFADE_SECONDS)
@@ -612,6 +619,17 @@ func play_action(animation_name: String, duration: float = 0.78) -> void:
 	# Clear incoming sprint inertia on the same tick as ball release.
 	if xi_pass_plant_active():
 		_plant_xi_pass_feet()
+
+# A semantic identifier for future reviewed atlas rows. The live base
+# animation stays "shoot", so action locks and existing art are unchanged.
+# Expired, interrupted, dismissed and non-XI actions never expose a variant.
+func xi_active_shot_art_style() -> String:
+	if match_pitch != Formation.ELEVEN_PITCH_RECT or role == "keeper" or sent_off or xi_collision_down_seconds > 0.0:
+		return "auto"
+	if visual == null or visual.animation != &"shoot" or action_lock_seconds <= 0.0:
+		return "auto"
+	return _xi_shot_art_style
+
 
 func can_tackle() -> bool:
 	return (
