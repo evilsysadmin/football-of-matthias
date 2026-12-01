@@ -10,7 +10,7 @@ describe('Manager · replay-derived team statistics', () => {
   it('shows no fabricated activity before the first match', () => {
     const { season } = replayFootballCareer(createFootballCareer(club.id));
     const stats = getFootballManagerTeamStats(club, season);
-    expect(stats).toMatchObject({played:0,won:0,drawn:0,lost:0,points:0,scored:0,conceded:0,cleanSheets:0,recentForm:[]});
+    expect(stats).toMatchObject({played:0,won:0,drawn:0,lost:0,points:0,scored:0,conceded:0,cleanSheets:0,difference:0,winRate:null,recentForm:[]});
     expect(stats.players).toHaveLength(9);
     expect(stats.players.every(p => p.starts === 0 && p.fatigue === 0 && p.progression.xp === 0)).toBe(true);
   });
@@ -25,11 +25,14 @@ describe('Manager · replay-derived team statistics', () => {
     const before = JSON.stringify(season);
     const stats = getFootballManagerTeamStats(club, season);
     const row = footballStandings(season).find(r=>r.id===club.id);
-    for(const key of ['played','won','drawn','lost','points','scored','conceded']) expect(stats[key]).toBe(row[key]);
+    for(const key of ['played','won','drawn','lost','points','scored','conceded','difference']) expect(stats[key]).toBe(row[key]);
     expect(stats.players.reduce((sum,p)=>sum+p.starts,0)).toBe(10);
     expect(stats.players.find(p=>p.id===first).starts).toBe(1);
     expect(stats.players.find(p=>p.id===sub).progression.xp).toBe(125);
     expect(stats.recentForm).toHaveLength(2);
+    expect(stats.winRate).toBe(Math.round(row.won * 100 / row.played));
+    expect(stats.cleanSheets).toBe(season.results.filter(r =>
+      (r.homeId === club.id && r.awayGoals === 0) || (r.awayId === club.id && r.homeGoals === 0)).length);
     expect(JSON.stringify(season)).toBe(before);
     expect(Object.isFrozen(stats.players)).toBe(true);
   });

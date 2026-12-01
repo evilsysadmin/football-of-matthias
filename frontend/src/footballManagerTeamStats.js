@@ -17,10 +17,12 @@ export function getFootballManagerTeamStats(club, season) {
   const won = matches.filter(m => m.outcome === 'V').length;
   const drawn = matches.filter(m => m.outcome === 'E').length;
   const lost = matches.length - won - drawn;
+  const scored = matches.reduce((sum,m) => sum + m.scored, 0);
+  const conceded = matches.reduce((sum,m) => sum + m.conceded, 0);
   return Object.freeze({
     played: matches.length, won, drawn, lost, points: won * 3 + drawn,
-    scored: matches.reduce((sum,m) => sum + m.scored, 0),
-    conceded: matches.reduce((sum,m) => sum + m.conceded, 0),
+    scored, conceded, difference: scored - conceded,
+    winRate: matches.length ? Math.round(won * 100 / matches.length) : null,
     cleanSheets: matches.filter(m => m.conceded === 0).length,
     recentForm: Object.freeze(matches.slice(-5).map(m => m.outcome)),
     players: Object.freeze(roster.map(player => {

@@ -56,10 +56,13 @@ export default function FootballManagerDesk({ club, season, standings, onNavigat
         <dl className="football-manager-desk__stats-grid">
           {[
             ['Victorias', stats.won], ['Empates', stats.drawn], ['Derrotas', stats.lost],
-            ['Goles a favor', stats.scored], ['Goles en contra', stats.conceded], ['Porterías a cero', stats.cleanSheets],
+            ['Goles a favor', stats.scored], ['Goles en contra', stats.conceded],
+            ['Porterías a cero', stats.cleanSheets],
+            ['Diferencia', stats.difference > 0 ? '+' + stats.difference : stats.difference],
+            ['Victorias %', stats.winRate === null ? '—' : stats.winRate + '%'],
           ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
         </dl>
-        <p>Últimos cinco partidos: {stats.recentForm.length ? stats.recentForm.join(' · ') : 'Sin partidos todavía'}</p>
+        <p>Últimos cinco partidos: {stats.recentForm.length ? stats.recentForm.map(value => ({V:'Victoria', E:'Empate', D:'Derrota'})[value]).join(' · ') : 'Sin partidos todavía'}</p>
         <h3>Participación y evolución</h3>
         <p>Titularidades de esta temporada; nivel y XP acumulados en la carrera.</p>
         <ul className="football-manager-desk__stats-players">
