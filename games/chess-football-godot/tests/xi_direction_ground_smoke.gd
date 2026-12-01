@@ -15,6 +15,16 @@ func _initialize() -> void:
 	game.set_physics_process(false)
 	var stage: ChessFootball3DPresenter = game.presentation_3d
 	assert(stage != null and stage.xi_raster_meshes.size() == 22)
+	# Resolve actual children once at construction, not by name per tick.
+	assert(stage.player_ground_parts.size() == 22)
+	for team in game.teams:
+		for athlete: Footballer in team:
+			var id: int = athlete.get_instance_id()
+			var proxy: Node3D = stage.player_nodes[id]
+			var parts: Array = stage.player_ground_parts[id]
+			assert(parts.size() == 5)
+			for index in range(5):
+				assert(parts[index] == proxy.get_node(["ContactShadow", "ActiveDisc", "SetPieceReceiverDisc", "StaminaBack", "StaminaFill"][index]))
 
 	# Compare actual bundled fallback silhouettes at identical render depth.
 	# Any disparity here is an atlas/view scale problem, NOT perspective.
@@ -473,6 +483,7 @@ func _initialize() -> void:
 	await process_frame
 	await process_frame
 	assert(small.presentation_3d.xi_raster_meshes.is_empty())
+	assert(small.presentation_3d.player_ground_parts.size() == 10)
 	var small_player: Footballer = small.teams[1][1]
 	small_player.velocity = Vector2.ZERO
 	small_player.action_lock_seconds = 0.0

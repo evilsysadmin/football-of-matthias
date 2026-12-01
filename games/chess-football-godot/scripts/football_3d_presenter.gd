@@ -153,6 +153,10 @@ var match_node: Node
 var camera: Camera3D
 var player_nodes: Dictionary = {}
 var player_sprites: Dictionary = {}
+# Stable children of each player proxy, created together and never swapped
+# by atlas installation. Avoid six NodePath traversals per actor/tick.
+enum GroundPart { SHADOW, ACTIVE, RECEIVER, STAMINA_BACK, STAMINA_FILL }
+var player_ground_parts: Dictionary = {}
 # 11v11-only QuadMesh bodies fed by the canonical AnimatedSprite3D frames.
 # Legacy 5v5 continues to render AnimatedSprite3D directly.
 var xi_raster_meshes: Dictionary = {}
@@ -2814,6 +2818,7 @@ func _build_player_proxies() -> void:
 			add_child(root)
 			player_nodes[player.get_instance_id()] = root
 			player_sprites[player.get_instance_id()] = sprite
+			player_ground_parts[player.get_instance_id()] = [shadow, active_disc, receiver_disc, stamina_back, stamina_fill]
 
 
 # The canonical keeper sprite remains untouched. A low-poly visual grip
@@ -3086,6 +3091,7 @@ func sync_presentation(delta: float, mode: String) -> void:
 			xi_reference_pixels = lerpf(xi_reference_pixels, stable_pixels, _dense_broadcast_size_mix)
 	else:
 		_dense_broadcast_size_mix = 0.0
+	var human_restart_ready: bool = match_node.human_set_piece_available() and not match_node.pause_menu_open
 	var holding_keeper: Footballer = match_node.ball.carrier
 	if holding_keeper != null and holding_keeper.role != "keeper":
 		holding_keeper = null
@@ -3099,6 +3105,8 @@ func sync_presentation(delta: float, mode: String) -> void:
 			proxy.visible = not player.sent_off
 			if player.sent_off:
 				continue
+			var ground_parts: Array = player_ground_parts[key]
+			var contact_shadow: MeshInstance3D = ground_parts[GroundPart.SHADOW]
 			proxy.position = world_to_stage(player.global_position)
 			if match_node.match_team_size == 11 and player.xi_collision_down_seconds > 0.0:
 				var fall_progress: float = 1.0 - player.xi_collision_down_ratio()
@@ -3316,7 +3324,7 @@ func sync_presentation(delta: float, mode: String) -> void:
 			sprite.pixel_size = (
 				TACTICAL_PLAYER_PIXEL_SIZE if mode == "tactical" else PLAYER_PIXEL_SIZE
 			) * outfield_display_scale(match_node.match_team_size, player.role)
-			_sync_player_secondary_motion(player, sprite, proxy, delta)
+			_sync_player_secondary_motion(player, sprite, proxy, delta, contact_shadow)
 			var tone_gain := _tonal_view_gain(sprite)
 			sprite.modulate = Color(tone_gain, tone_gain, tone_gain, 1.0)
 			# Broadcast's steeply pitched camera projects vertical bodies
@@ -3350,7 +3358,6 @@ func sync_presentation(delta: float, mode: String) -> void:
 			# The motion pass resets shadow.scale every tick, so this cannot
 			# accumulate; neither physical collision nor 5v5 is affected.
 			if match_node.match_team_size == 11:
-				var contact_shadow := proxy.get_node_or_null("ContactShadow") as MeshInstance3D
 				if contact_shadow != null:
 					contact_shadow.scale.x *= depth_scale
 					contact_shadow.scale.z *= depth_scale
@@ -3424,28 +3431,27 @@ func sync_presentation(delta: float, mode: String) -> void:
 			# relative to his boots at the far touchline. 5v5 is unchanged.
 			var marker_depth: float = depth_scale if match_node.match_team_size == 11 else 1.0
 			var marker_footprint := Vector3(marker_depth, 1.0, marker_depth)
-			var active_disc := proxy.get_node_or_null("ActiveDisc") as MeshInstance3D
+			var active_disc: MeshInstance3D = ground_parts[GroundPart.ACTIVE]
 			if active_disc != null:
 				active_disc.visible = is_controlled
 				if active_disc.scale != marker_footprint:
 					active_disc.scale = marker_footprint
-			var receiver_disc := proxy.get_node_or_null("SetPieceReceiverDisc") as MeshInstance3D
+			var receiver_disc: MeshInstance3D = ground_parts[GroundPart.RECEIVER]
 			if receiver_disc != null:
 				if receiver_disc.scale != marker_footprint:
 					receiver_disc.scale = marker_footprint
 				receiver_disc.visible = (
 					player == charged_receiver
 					or (
-						match_node.human_set_piece_available()
-						and not match_node.pause_menu_open
+						human_restart_ready
 						and player.team_id == 0
 						and player != match_node.set_piece_player
 						and player.role != "keeper"
 						and not player.sent_off
 					)
 				)
-			var stamina_back := proxy.get_node_or_null("StaminaBack") as MeshInstance3D
-			var stamina_fill := proxy.get_node_or_null("StaminaFill") as MeshInstance3D
+			var stamina_back: MeshInstance3D = ground_parts[GroundPart.STAMINA_BACK]
+			var stamina_fill: MeshInstance3D = ground_parts[GroundPart.STAMINA_FILL]
 			var stamina_ratio: float = player.stamina_ratio()
 			var show_stamina: bool = is_controlled and (player.last_sprinting or stamina_ratio < 0.995)
 			if stamina_back != null:
@@ -4556,7 +4562,8 @@ static func xi_dribble_visual_ball_offset(mode: String, progress: float, directi
 
 
 func _sync_player_secondary_motion(
-	player: Footballer, sprite: AnimatedSprite3D, proxy: Node3D, delta: float = 0.0
+	player: Footballer, sprite: AnimatedSprite3D, proxy: Node3D, delta: float = 0.0,
+	contact_shadow: MeshInstance3D = null
 ) -> void:
 	var animation_name := String(sprite.animation)
 	var frame_count := maxi(1, sprite.sprite_frames.get_frame_count(sprite.animation))
@@ -4849,7 +4856,8 @@ func _sync_player_secondary_motion(
 	sprite.rotation.z = deg_to_rad(tilt_degrees)
 	sprite.scale = Vector3(stretch_x, stretch_y, 1.0)
 
-	var shadow := proxy.get_node_or_null("ContactShadow") as MeshInstance3D
+	# Standalone diagnostic callers may omit the already-resolved child.
+	var shadow := contact_shadow if contact_shadow != null else proxy.get_node_or_null("ContactShadow") as MeshInstance3D
 	if shadow != null:
 		var shadow_scale := clampf(1.0 - maxf(bob, 0.0) * 2.2, 0.76, 1.0)
 		shadow.scale = Vector3(
