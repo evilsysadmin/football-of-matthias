@@ -25,7 +25,7 @@ const CAMERA_MODE_TACTICAL := "tactical"
 const TACKLE_ATTEMPT_RANGE := 94.0
 # Standing XI tackles need nearby bodies as well as a legal boot/ball cone.
 # Separate input/approach range from actual contact; never steal at a distance.
-const XI_STANDING_TACKLE_BODY_RANGE := 57.0
+const XI_STANDING_TACKLE_BODY_RANGE := 62.0
 const TACKLE_HITBOX_FORWARD := 48.0
 const TACKLE_HITBOX_FORWARD_BONUS := 16.0
 const TACKLE_HITBOX_BACK := 12.0
