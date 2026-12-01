@@ -211,6 +211,22 @@ func _initialize() -> void:
 	assert(not ChessFootballMath.close_shot_miss_at_goal_line(old_near, 0.0, 0, XI))
 	var xi_near := Vector2(XI.end.x + 25.0, XI.get_center().y + ChessFootballMath.goal_half_width(XI) + 22.0)
 	assert(ChessFootballMath.close_shot_miss_at_goal_line(xi_near, 0.0, 0, XI))
+	# Both XI takers wait in a neutral pose. A shot from the previous
+	# play cannot bleed into the freeze; the pass pose begins on release.
+	for team_id in range(2):
+		var taker: Footballer = game.teams[team_id][10]
+		taker.play_action("shoot", 0.78)
+		game._prepare_kickoff(team_id, false)
+		assert(game.kickoff_active and game.ball.carrier == taker)
+		assert(taker.action_lock_seconds == 0.0 and taker.visual.animation == &"idle")
+		game.debug_sync_presentation()
+		var sprite: AnimatedSprite3D = game.presentation_3d.player_sprites[taker.get_instance_id()]
+		assert(not String(sprite.animation).begins_with("pass") and not String(sprite.animation).begins_with("shoot"))
+		game._update_kickoff(game.KICKOFF_FREEZE_SECONDS - 0.01)
+		assert(game.kickoff_active and game.ball.carrier == taker)
+		game._update_kickoff(0.02)
+		assert(not game.kickoff_active and game.ball.carrier == null)
+		assert(taker.visual.animation == &"pass")
 	# The standard five-a-side match never inherits XI sizes.
 	assert(ChessFootballMath.clamp_to_pitch(Vector2(0.0, 0.0)) == Vector2(100.0, 0.0))
 	print("FOOTBALL_XI_RESTARTS_OK touchlines=2 corners=2 goal_kicks=2 no_phantom_5v5=1 unique_xi_lanes=1")
