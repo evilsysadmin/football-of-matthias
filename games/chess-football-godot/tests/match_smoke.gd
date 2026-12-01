@@ -207,6 +207,29 @@ func _initialize() -> void:
 	match_node.score = original_score
 	match_node.debug_refresh_hud()
 	assert(match_node.help_label.get_parent() == controls_panel)
+	# Repeated HUD refreshes preserve actual content and reveal transitions
+	# immediately, without introducing a second clock or throttling input.
+	var saved_announcement: String = match_node.last_goal_text
+	var saved_hint: float = match_node.camera_hint_seconds
+	var saved_feedback: float = match_node.action_feedback_seconds
+	var saved_feedback_text: String = match_node.action_feedback_text
+	match_node.last_goal_text = ""
+	match_node.camera_hint_seconds = 0.0
+	match_node.action_feedback_seconds = 1.0
+	match_node.action_feedback_text = "HUD FIXTURE"
+	for tick in range(3):
+		match_node.debug_refresh_hud()
+		assert(match_node.view_label.text == "HUD FIXTURE")
+		assert(not match_node.goal_label.visible)
+	match_node.last_goal_text = "GOAL FIXTURE"
+	match_node.debug_refresh_hud()
+	assert(match_node.goal_label.visible and match_node.goal_label.text == "GOAL FIXTURE")
+	assert(match_node.view_label.text.is_empty())
+	match_node.last_goal_text = saved_announcement
+	match_node.camera_hint_seconds = saved_hint
+	match_node.action_feedback_seconds = saved_feedback
+	match_node.action_feedback_text = saved_feedback_text
+	match_node.debug_refresh_hud()
 	assert(match_node.debug_pause_button_text() == "MENÚ")
 	assert(ChessFootballMath.PITCH_RECT.size.x >= 2400.0)
 	assert(ChessFootballMath.PITCH_RECT.size.y >= 1680.0)
@@ -1471,6 +1494,9 @@ func _initialize() -> void:
 	assert(match_node.ball.velocity.length() > 900.0)
 	assert(match_node.ball.velocity.x > 0.0)
 	assert(match_node.controlled == desktop_passer_before)
+	match_node.debug_refresh_hud()
+	assert(not match_node.shot_meter.visible and not match_node.shot_meter_label.visible)
+	assert(match_node.shot_meter.value == 0.0 and match_node.shot_meter_label.text == "POTENCIA")
 	print("SMOKE_STAGE=desktop-pass-charge")
 
 	# Directional pass recipient should run onto the moving ball and inherit

@@ -1576,47 +1576,68 @@ func final_possession_text() -> String:
 
 func _refresh_hud() -> void:
 	if pause_possession_label != null:
-		pause_possession_label.visible = match_finished and match_team_size == 11
-		if pause_possession_label.visible:
-			pause_possession_label.text = final_possession_text()
+		var possession_visible := match_finished and match_team_size == 11
+		if pause_possession_label.visible != possession_visible:
+			pause_possession_label.visible = possession_visible
+		if possession_visible:
+			var possession_text := final_possession_text()
+			if pause_possession_label.text != possession_text:
+				pause_possession_label.text = possession_text
 	var score_text := "FC Matthias %d - %d Real Enroque" % [score[0], score[1]]
 	if score_label.text != score_text:
 		score_label.text = score_text
 	var clock_text := format_match_clock(football_clock_seconds())
 	if match_clock_label.text != clock_text:
 		match_clock_label.text = clock_text
+	var help_text: String
 	if match_finished:
-		help_label.text = "FINAL · reinicia o sal del partido"
+		help_text = "FINAL · reinicia o sal del partido"
 	elif halftime_active:
-		help_label.text = "DESCANSO · continúa para empezar la segunda parte"
+		help_text = "DESCANSO · continúa para empezar la segunda parte"
 	elif human_set_piece_available():
-		help_label.text = "%s · WASD/Flechas orienta · ESPACIO saca · en móvil toca compañero" % set_piece_kind
+		help_text = "%s · WASD/Flechas orienta · ESPACIO saca · en móvil toca compañero" % set_piece_kind
 	elif set_piece_active and set_piece_kind == "PENALTI":
 		if set_piece_team_id == 0:
-			help_label.text = "PENALTI · W/S apunta · mantén Enter para cargar y suelta para tirar"
+			help_text = "PENALTI · W/S apunta · mantén Enter para cargar y suelta para tirar"
 		else:
-			help_label.text = "PENALTI RIVAL · W/S mueve al portero antes del disparo"
+			help_text = "PENALTI RIVAL · W/S mueve al portero antes del disparo"
 	else:
-		help_label.text = contextual_help_text()
+		help_text = contextual_help_text()
+	if help_label.text != help_text:
+		help_label.text = help_text
 	var charge_visible := shot_charging or pass_charging
+	# These Controls are presentation only. Avoid repeated property writes
+	# during every 60 Hz tick; charge remains responsive on every change.
+	var charge_ratio := 0.0
+	if charge_visible:
+		charge_ratio = _pass_charge_ratio() if pass_charging else _shot_charge_ratio()
 	if shot_meter != null:
-		shot_meter.visible = charge_visible
-		shot_meter.value = _pass_charge_ratio() if pass_charging else _shot_charge_ratio()
+		if shot_meter.visible != charge_visible:
+			shot_meter.visible = charge_visible
+		if shot_meter.value != charge_ratio:
+			shot_meter.value = charge_ratio
 	if shot_meter_label != null:
-		shot_meter_label.visible = charge_visible
+		if shot_meter_label.visible != charge_visible:
+			shot_meter_label.visible = charge_visible
+		var charge_text := "POTENCIA"
 		if pass_charging:
-			shot_meter_label.text = _xi_pass_charge_label()
+			charge_text = _xi_pass_charge_label()
 		elif shot_charging:
-			shot_meter_label.text = _xi_shot_style_label(_shot_charge_ratio())
-		else:
-			shot_meter_label.text = "POTENCIA"
-	var view_name := "BROADCAST 3D" if camera_mode == CAMERA_MODE_BROADCAST else "TÁCTICA AÉREA"
+			charge_text = _xi_shot_style_label(charge_ratio)
+		if shot_meter_label.text != charge_text:
+			shot_meter_label.text = charge_text
+	var view_text := ""
 	if action_feedback_seconds > 0.0 and last_goal_text.is_empty():
-		view_label.text = action_feedback_text
-	else:
-		view_label.text = "VISTA · %s" % view_name if camera_hint_seconds > 0.0 else ""
-	goal_label.text = last_goal_text
-	goal_label.visible = not last_goal_text.is_empty()
+		view_text = action_feedback_text
+	elif camera_hint_seconds > 0.0:
+		view_text = "VISTA · BROADCAST 3D" if camera_mode == CAMERA_MODE_BROADCAST else "VISTA · TÁCTICA AÉREA"
+	if view_label.text != view_text:
+		view_label.text = view_text
+	if goal_label.text != last_goal_text:
+		goal_label.text = last_goal_text
+	var goal_visible := not last_goal_text.is_empty()
+	if goal_label.visible != goal_visible:
+		goal_label.visible = goal_visible
 
 # Never move the player for them after an intentional button press. This
 # tiny continuation uses ordinary human movement/stamina (not AI buffs)
