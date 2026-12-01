@@ -571,6 +571,12 @@ var performance_frame_previous_usec: int = -1
 var performance_frame_max_ms: float = 0.0
 var performance_frame_slow_count: int = 0
 var performance_frame_samples: int = 0
+# Same process-callback interval as the frame sampler, not a second clock.
+var performance_frame_previous_physics: int = -1
+var performance_frame_peak_physics: int = -1
+var performance_frame_max_physics: int = 0
+var performance_frame_multi_physics: int = 0
+var performance_frame_physics_samples: int = 0
 const PERFORMANCE_SLOW_FRAME_USEC := 33333
 # Opt-in worst open-play script tick; all parts are from the same sample.
 var performance_tick_peak_usec: int = 0
@@ -656,25 +662,39 @@ func _process(_delta: float) -> void:
 	# A suspended/unfocused browser tab or a pause is not a gameplay hitch.
 	if pause_menu_open or not get_window().has_focus():
 		performance_frame_previous_usec = -1
+		performance_frame_previous_physics = -1
 		return
-	_sample_performance_frame(Time.get_ticks_usec())
+	_sample_performance_frame(Time.get_ticks_usec(), Engine.get_physics_frames())
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		performance_frame_previous_usec = -1
+		performance_frame_previous_physics = -1
 
 
-func _sample_performance_frame(now_usec: int) -> void:
+func _sample_performance_frame(now_usec: int, physics_frame: int = -1) -> void:
 	if performance_label == null or not performance_label.visible:
 		return
 	var previous := performance_frame_previous_usec
+	var previous_physics := performance_frame_previous_physics
 	performance_frame_previous_usec = now_usec
+	performance_frame_previous_physics = physics_frame
 	if previous < 0 or now_usec <= previous:
 		return
 	var elapsed := now_usec - previous
+	var ticks := -1
+	if previous_physics >= 0 and physics_frame >= previous_physics:
+		ticks = physics_frame - previous_physics
+		performance_frame_physics_samples += 1
+		performance_frame_max_physics = maxi(performance_frame_max_physics, ticks)
+		if ticks > 1:
+			performance_frame_multi_physics += 1
 	performance_frame_samples += 1
-	performance_frame_max_ms = maxf(performance_frame_max_ms, float(elapsed) / 1000.0)
+	var elapsed_ms := float(elapsed) / 1000.0
+	if elapsed_ms > performance_frame_max_ms:
+		performance_frame_max_ms = elapsed_ms
+		performance_frame_peak_physics = ticks
 	if elapsed > PERFORMANCE_SLOW_FRAME_USEC:
 		performance_frame_slow_count += 1
 
@@ -820,6 +840,11 @@ func _toggle_performance_overlay() -> void:
 	performance_frame_max_ms = 0.0
 	performance_frame_slow_count = 0
 	performance_frame_samples = 0
+	performance_frame_previous_physics = -1
+	performance_frame_peak_physics = -1
+	performance_frame_max_physics = 0
+	performance_frame_multi_physics = 0
+	performance_frame_physics_samples = 0
 	performance_tick_peak_usec = 0
 	performance_tick_peak_parts = Vector3i.ZERO
 	performance_tick_peak_lane = ""
@@ -921,6 +946,10 @@ func _update_performance_overlay(delta: float) -> void:
 	]
 	performance_label.text += "\nIntervalo máx. %.1f ms · >33,3 ms: %d/%d" % [
 		performance_frame_max_ms, performance_frame_slow_count, performance_frame_samples
+	]
+	performance_label.text += "\nTicks físicos/intervalo: pico %s · máx %d · múltiples %d/%d" % [
+		str(performance_frame_peak_physics) if performance_frame_peak_physics >= 0 else "—",
+		performance_frame_max_physics, performance_frame_multi_physics, performance_frame_physics_samples
 	]
 	performance_label.text += "\nPico tick %.1f ms (%s) · IA/entrada %.1f · balón %.1f · 3D/HUD %.1f" % [
 		float(performance_tick_peak_usec) / 1000.0,
@@ -1129,7 +1158,7 @@ func _create_hud() -> void:
 	performance_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	performance_label.offset_left = -660.0
 	performance_label.offset_right = -16.0
-	performance_label.offset_top = -126.0
+	performance_label.offset_top = -146.0
 	performance_label.offset_bottom = -12.0
 	_create_pause_menu(hud)
 
@@ -1576,47 +1605,68 @@ func final_possession_text() -> String:
 
 func _refresh_hud() -> void:
 	if pause_possession_label != null:
-		pause_possession_label.visible = match_finished and match_team_size == 11
-		if pause_possession_label.visible:
-			pause_possession_label.text = final_possession_text()
+		var possession_visible := match_finished and match_team_size == 11
+		if pause_possession_label.visible != possession_visible:
+			pause_possession_label.visible = possession_visible
+		if possession_visible:
+			var possession_text := final_possession_text()
+			if pause_possession_label.text != possession_text:
+				pause_possession_label.text = possession_text
 	var score_text := "FC Matthias %d - %d Real Enroque" % [score[0], score[1]]
 	if score_label.text != score_text:
 		score_label.text = score_text
 	var clock_text := format_match_clock(football_clock_seconds())
 	if match_clock_label.text != clock_text:
 		match_clock_label.text = clock_text
+	var help_text: String
 	if match_finished:
-		help_label.text = "FINAL · reinicia o sal del partido"
+		help_text = "FINAL · reinicia o sal del partido"
 	elif halftime_active:
-		help_label.text = "DESCANSO · continúa para empezar la segunda parte"
+		help_text = "DESCANSO · continúa para empezar la segunda parte"
 	elif human_set_piece_available():
-		help_label.text = "%s · WASD/Flechas orienta · ESPACIO saca · en móvil toca compañero" % set_piece_kind
+		help_text = "%s · WASD/Flechas orienta · ESPACIO saca · en móvil toca compañero" % set_piece_kind
 	elif set_piece_active and set_piece_kind == "PENALTI":
 		if set_piece_team_id == 0:
-			help_label.text = "PENALTI · W/S apunta · mantén Enter para cargar y suelta para tirar"
+			help_text = "PENALTI · W/S apunta · mantén Enter para cargar y suelta para tirar"
 		else:
-			help_label.text = "PENALTI RIVAL · W/S mueve al portero antes del disparo"
+			help_text = "PENALTI RIVAL · W/S mueve al portero antes del disparo"
 	else:
-		help_label.text = contextual_help_text()
+		help_text = contextual_help_text()
+	if help_label.text != help_text:
+		help_label.text = help_text
 	var charge_visible := shot_charging or pass_charging
+	# These Controls are presentation only. Avoid repeated property writes
+	# during every 60 Hz tick; charge remains responsive on every change.
+	var charge_ratio := 0.0
+	if charge_visible:
+		charge_ratio = _pass_charge_ratio() if pass_charging else _shot_charge_ratio()
 	if shot_meter != null:
-		shot_meter.visible = charge_visible
-		shot_meter.value = _pass_charge_ratio() if pass_charging else _shot_charge_ratio()
+		if shot_meter.visible != charge_visible:
+			shot_meter.visible = charge_visible
+		if shot_meter.value != charge_ratio:
+			shot_meter.value = charge_ratio
 	if shot_meter_label != null:
-		shot_meter_label.visible = charge_visible
+		if shot_meter_label.visible != charge_visible:
+			shot_meter_label.visible = charge_visible
+		var charge_text := "POTENCIA"
 		if pass_charging:
-			shot_meter_label.text = _xi_pass_charge_label()
+			charge_text = _xi_pass_charge_label()
 		elif shot_charging:
-			shot_meter_label.text = _xi_shot_style_label(_shot_charge_ratio())
-		else:
-			shot_meter_label.text = "POTENCIA"
-	var view_name := "BROADCAST 3D" if camera_mode == CAMERA_MODE_BROADCAST else "TÁCTICA AÉREA"
+			charge_text = _xi_shot_style_label(charge_ratio)
+		if shot_meter_label.text != charge_text:
+			shot_meter_label.text = charge_text
+	var view_text := ""
 	if action_feedback_seconds > 0.0 and last_goal_text.is_empty():
-		view_label.text = action_feedback_text
-	else:
-		view_label.text = "VISTA · %s" % view_name if camera_hint_seconds > 0.0 else ""
-	goal_label.text = last_goal_text
-	goal_label.visible = not last_goal_text.is_empty()
+		view_text = action_feedback_text
+	elif camera_hint_seconds > 0.0:
+		view_text = "VISTA · BROADCAST 3D" if camera_mode == CAMERA_MODE_BROADCAST else "VISTA · TÁCTICA AÉREA"
+	if view_label.text != view_text:
+		view_label.text = view_text
+	if goal_label.text != last_goal_text:
+		goal_label.text = last_goal_text
+	var goal_visible := not last_goal_text.is_empty()
+	if goal_label.visible != goal_visible:
+		goal_label.visible = goal_visible
 
 # Never move the player for them after an intentional button press. This
 # tiny continuation uses ordinary human movement/stamina (not AI buffs)
