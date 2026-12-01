@@ -1433,7 +1433,7 @@ func contextual_help_text(touch: bool = false) -> String:
 		return (
 			"ATACAS · compañero: pase · portería: tiro · césped libre: regate"
 			if touch else
-			"ATACAS · Space pase · Enter tiro (Shift potente / Ctrl raso / C vaselina) · E quieto: amago · E en marcha: recorte · F toque largo"
+			"ATACAS · Space pase · Enter tiro (Shift potente / Ctrl raso / C vaselina / X colocado) · E quieto: amago · E en marcha: recorte · F toque largo"
 		)
 	if ball.carrier.team_id == 0:
 		return "ATACAMOS · toca un compañero para controlarlo" if touch else "ATACAMOS · Q/Tab cambia jugador · WASD mueve · Shift sprint"
@@ -1715,7 +1715,7 @@ func _begin_shot_charge(initial_aim_y: float = 0.0, style: String = "auto") -> v
 	if controlled != null and controlled.keeper_dive_recovery_active():
 		return
 	_cancel_pass_charge()
-	xi_shot_style = style if match_team_size == 11 and not set_piece_active and style in ["ground", "chip", "power"] else "auto"
+	xi_shot_style = style if match_team_size == 11 and not set_piece_active and style in ["ground", "chip", "power", "finesse"] else "auto"
 	shot_charging = true
 	shot_charge_seconds = 0.0
 	shot_aim_y_input = clampf(initial_aim_y, -1.0, 1.0)
@@ -1760,8 +1760,10 @@ func _shot_profile_name(ratio: float) -> String:
 func _begin_desktop_shot_charge(initial_aim_y: float) -> void:
 	var style := "auto"
 	if match_team_size == 11 and not set_piece_active and controlled != null and controlled.role != "keeper":
-		# Explicit loft takes priority, then grounded drive, then power.
-		if Input.is_action_pressed("shot_chip_modifier"):
+		# Explicit finesse takes priority, then loft, ground and power.
+		if Input.is_action_pressed("shot_finesse_modifier"):
+			style = "finesse"
+		elif Input.is_action_pressed("shot_chip_modifier"):
 			style = "chip"
 		elif Input.is_action_pressed("shot_ground_modifier"):
 			style = "ground"
@@ -1778,6 +1780,8 @@ func _xi_shot_style_label(ratio: float) -> String:
 			return "VASELINA"
 		if xi_shot_style == "power":
 			return "PEPINAZO DIRECTO"
+		if xi_shot_style == "finesse":
+			return "TIRO COLOCADO"
 	return _shot_profile_name(ratio)
 
 
@@ -1794,6 +1798,9 @@ func _xi_shot_parameters(style: String, ratio: float) -> Vector2:
 		elif style == "power":
 			power = lerpf(1050.0, SHOT_MAX_POWER, r)
 			lift = lerpf(80.0, 140.0, r)
+		elif style == "finesse":
+			power = lerpf(650.0, 950.0, r)
+			lift = lerpf(230.0, 390.0, r)
 	return Vector2(power, lift)
 
 
@@ -2127,6 +2134,29 @@ func _predicted_shot_height_at_goal(
 			- 0.5 * FootballBall.BALL_GRAVITY * travel_seconds * travel_seconds
 	)
 
+# Approximate initial aim compensation only. The physical ball never
+# corrects toward the target after release. Better shooting ratings
+# can generate stronger controlled spin without increasing shot speed.
+func _xi_finesse_curve(player: Footballer, target: Vector2) -> float:
+	var side := signf(target.y - match_pitch.get_center().y)
+	if side == 0.0:
+		side = 1.0 if player.team_id == 0 else -1.0
+	var forward := 1.0 if player.team_id == 0 else -1.0
+	return side * forward * lerpf(0.40, 0.70, clampf(float(player.scouting_shooting) / 100.0, 0.0, 1.0))
+
+
+func _xi_finesse_launch_direction(origin: Vector2, target: Vector2, power: float, lift: float, curve: float) -> Vector2:
+	var offset := target - origin
+	var travel := clampf(offset.length() / maxf(1.0, power * SHOT_TRAVEL_SPEED_FACTOR), 0.08, 1.60)
+	var air_time := minf(travel, 2.0 * lift / FootballBall.BALL_GRAVITY)
+	var decay := FootballBall.XI_SHOT_CURVE_DECAY
+	# Average angular deflection during flight and subsequent ground travel.
+	var total_turn := curve * (1.0 - exp(-decay * air_time)) / decay
+	var air_integral := curve / decay * (air_time - (1.0 - exp(-decay * air_time)) / decay)
+	var average_turn := (air_integral + total_turn * (travel - air_time)) / travel
+	return offset.rotated(-average_turn)
+
+
 func _release_charged_shot() -> void:
 	if not shot_charging:
 		return
@@ -2145,7 +2175,12 @@ func _release_charged_shot() -> void:
 	if audio_fx != null:
 		audio_fx.play_shot(ratio)
 	_record_ai_pressure(0, 2.0)
-	ball.release(target - controlled.global_position, power, lift, true)
+	var launch := target - controlled.global_position
+	var curve := 0.0
+	if style == "finesse":
+		curve = _xi_finesse_curve(controlled, target)
+		launch = _xi_finesse_launch_direction(ball.global_position, target, minf(power, ball.max_speed), lift, curve)
+	ball.release(launch, power, lift, true, curve)
 	_show_action_feedback(feedback)
 
 func _update_ai(delta: float) -> void:
@@ -5855,6 +5890,7 @@ func _resolve_goal_frame_collision(
 		)
 
 	# The woodwork already caused the moment; no second gasp on rebound.
+	ball.shot_curve_rate = 0.0
 	ball.last_release_was_shot = false
 	if audio_fx != null:
 		audio_fx.play_goal_frame(impact_speed, kind)

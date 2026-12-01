@@ -134,6 +134,43 @@ func _initialize() -> void:
 		else:
 			assert(game.ball.velocity.length() > ground_speed)
 			assert(game.ball.vertical_velocity <= 140.0)
+	# X+Enter latches a real signed curve, with no mid-flight homing.
+	# Each side uses the actual shot release and advances physical ticks.
+	assert(InputMap.has_action("shot_finesse_modifier"))
+	for aim in [-0.6, 0.6]:
+		game.ball.attach_to(shooter)
+		Input.action_press("shot_finesse_modifier")
+		Input.action_press("sprint")
+		game._begin_desktop_shot_charge(aim)
+		Input.action_release("shot_finesse_modifier")
+		Input.action_release("sprint")
+		assert(game.xi_shot_style == "finesse")
+		assert(game._xi_shot_style_label(0.8) == "TIRO COLOCADO")
+		game.shot_charge_seconds = 0.8 * game.SHOT_CHARGE_SECONDS
+		game.debug_release_charged_shot()
+		assert(game.ball.carrier == null and game.ball.last_release_was_shot)
+		assert(signf(game.ball.shot_curve_rate) == signf(aim))
+		var initial_direction: Vector2 = game.ball.velocity.normalized()
+		for step in range(12):
+			game.ball.tick_ball(1.0 / 60.0)
+		assert(signf(initial_direction.angle_to(game.ball.velocity.normalized())) == signf(aim))
+		var crossed := false
+		for step in range(180):
+			game.ball.tick_ball(1.0 / 60.0)
+			if game.ball.global_position.x >= right_x:
+				crossed = true
+				break
+		assert(crossed and ChessFootballMath.in_goal_mouth(game.ball.global_position, eleven))
+		assert(game.ball.flight_height <= ChessFootballMath.goal_max_flight_height(eleven))
+	# Rebounding from woodwork must consume the shot's original spin.
+	game.ball.attach_to(shooter)
+	game.ball.release(Vector2.RIGHT, 930.0, 400.0, true, 0.5)
+	assert(game.ball.shot_curve_rate > 0.0)
+	game.ball.global_position = Vector2(right_x + 15.0, xi_post_y)
+	game.ball.flight_height = 20.0
+	assert(game._resolve_goal_frame_collision(previous, 20.0) == "post")
+	assert(game.ball.shot_curve_rate == 0.0)
+	print("FOOTBALL_XI_FINESSE_OK both_bends=true chord_latched=true physical_flight=true post_reset=true")
 	game.ball.attach_to(shooter)
 	game._begin_desktop_shot_charge(0.0)
 	assert(game.xi_shot_style == "auto")
