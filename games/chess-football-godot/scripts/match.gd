@@ -2239,6 +2239,12 @@ func _update_ai(delta: float) -> void:
 					and player != xi_breakaway_runner and not _xi_human_byline_attack()
 				)
 				target = _ai_spaced_target(player, target, preserve_outlet_lane)
+			# One existing leading outlet can recognize an earned forward
+			# run, rather than always jogging into a marked short triangle.
+			# Evaluate the final spaced target; neither team gains extra
+			# runners, speed multipliers, or automatic receiving privileges.
+			if team_has_ball and player != ball.carrier and _ai_xi_vision_support_run(player, target):
+				intensity = maxf(intensity, 1.0)
 			# Only the opposing team changes effort; human teammates remain unchanged.
 			if team_id == 1:
 				intensity = _ai_cpu_intensity(intensity)
@@ -3393,6 +3399,56 @@ func _ai_xi_human_lane_clearance_from(
 				if crossing != null:
 					clearance = 0.0
 	return clearance
+
+
+# Vision converts an existing leading outlet into a genuine sprint only
+# when its observed marker is close, its forward path and the receiving
+# lane are open, and the runner has enough stamina. Shared by both clubs.
+# The recycler, defenders and manually controlled actor are never promoted.
+func _ai_xi_vision_support_run(player: Footballer, target: Vector2) -> bool:
+	if (
+		match_team_size != 11 or ball.carrier == null or ball.carrier.team_id != player.team_id
+		or player == ball.carrier or player == controlled or player.sent_off
+		or player.xi_collision_down_seconds > 0.0 or player.contact_stun_seconds > 0.0
+		or player.xi_slide_recovery_active() or player.action_lock_seconds > 0.0
+		or player.scouting_vision < 80 or player.stamina < 25.0 or player.sprint_exhausted
+		or not player.role in ["midfielder", "wing", "forward"]
+		or kickoff_active or goal_restart_active or set_piece_active
+	):
+		return false
+	var slots: Array = ai_xi_human_support_slots if player.team_id == 0 else ai_xi_support_rank_slots
+	if slots.is_empty() or slots[0] != player:
+		return false
+	var origin: Vector2 = ball.carrier.global_position
+	var travel: Vector2 = target - player.global_position
+	var forward := 1.0 if player.team_id == 0 else -1.0
+	var vision := clampf((float(player.scouting_vision) - 80.0) / 19.0, 0.0, 1.0)
+	if travel.length() < 90.0 or travel.length() > 380.0 + 100.0 * vision:
+		return false
+	if travel.x * forward < 65.0 or (target.x - origin.x) * forward < 60.0:
+		return false
+	if not match_pitch.has_point(target):
+		return false
+	var nearest_marker := INF
+	var corridor: Vector2 = target - origin
+	var corridor_sq := corridor.length_squared()
+	for rival: Footballer in teams[1 - player.team_id]:
+		if rival.sent_off:
+			continue
+		nearest_marker = minf(nearest_marker, rival.global_position.distance_to(player.global_position))
+		# Current and observed projected positions must leave BOTH the
+		# running lane and the pass corridor clear. No future inputs.
+		var projected := _ai_xi_project_defender(rival)
+		for point: Vector2 in [rival.global_position, projected]:
+			if point.distance_to(target) < 110.0:
+				return false
+			# A marker already behind the runner is not an obstacle.
+			var progress := (point - player.global_position).dot(travel) / travel.length_squared()
+			if progress > 0.12 and progress <= 1.0 and point.distance_to(player.global_position + travel * progress) < 55.0:
+				return false
+			if _ai_xi_lane_point_gap(point, origin, corridor, corridor_sq, target) < 70.0:
+				return false
+	return nearest_marker <= 140.0 + 40.0 * vision
 
 
 func _ai_xi_lane_point_gap(
