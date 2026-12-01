@@ -1314,7 +1314,14 @@ func _menu_change_view() -> void:
 	if not halftime_active:
 		_toggle_pause_menu()
 
+func _cancel_committed_slides() -> void:
+	for team in teams:
+		for player: Footballer in team:
+			player.cancel_xi_slide()
+
+
 func _freeze_match_interval() -> void:
+	_cancel_committed_slides()
 	_cancel_shot_charge()
 	_cancel_pass_charge()
 	set_piece_active = false
@@ -1432,7 +1439,7 @@ func contextual_help_text(touch: bool = false) -> String:
 	return (
 		"DEFIENDES · rival: entrada · mantén para segada · compañero: cambia"
 		if touch else
-		"DEFIENDES · E entrada · F segada · Q/Tab cambia · Shift sprint"
+		"DEFIENDES · E entrada · Shift+E segada · Q/Tab cambia · Shift sprint"
 	)
 
 func _show_action_feedback(cue: String) -> void:
@@ -1664,7 +1671,7 @@ func _handle_human(delta: float) -> void:
 	if match_team_size == 11 and Input.is_action_just_pressed("special_move"):
 		_handle_contextual_special(direction)
 	elif Input.is_action_just_pressed("tackle"):
-		_handle_contextual_e(direction, Input.is_action_pressed("sprint") and match_team_size != 11)
+		_handle_contextual_e(direction, Input.is_action_pressed("sprint"))
 	var pass_pressed := Input.is_action_pressed("pass_ball")
 	if pass_pressed and not desktop_pass_input_active:
 		desktop_pass_input_active = true
@@ -5027,8 +5034,8 @@ func _update_xi_human_tackle_buffer() -> void:
 	_try_tackle(tackler, aggressive)
 
 
-# XI: E is the ordinary contextual action even while Shift is held.
-# Legacy 5v5 keeps its historical sprint+E behavior for test parity.
+# XI: Shift+E commits a physical slide only without possession.
+# With the ball, E remains the normal contextual dribble. Legacy 5v5 unchanged.
 func _handle_contextual_e(direction: Vector2, sprinting: bool) -> void:
 	if controlled == null or controlled.sent_off:
 		return
@@ -5036,6 +5043,10 @@ func _handle_contextual_e(direction: Vector2, sprinting: bool) -> void:
 	_clear_xi_human_tackle_buffer()
 	if controlled.has_ball:
 		_try_dribble(direction, special)
+	elif match_team_size == 11 and sprinting:
+		if not (kickoff_active or goal_restart_active or set_piece_active or pause_menu_open) and (ball.carrier == null or ball.carrier.team_id != controlled.team_id):
+			if controlled.start_xi_slide(direction):
+				_show_action_feedback("SEGADA")
 	else:
 		if not _try_tackle(controlled, special):
 			_queue_xi_human_tackle(controlled, direction, special)
@@ -5442,7 +5453,7 @@ func _try_claim_loose_ball() -> void:
 				continue
 			# Committed slides must win the ball through their swept boot contact,
 			# not the ordinary proximity pickup (including the launch windup).
-			if match_team_size == 11 and player.xi_slide_committed:
+			if match_team_size == 11 and (player.xi_slide_committed or player.xi_slide_recovery_active()):
 				continue
 			var distance: float = player.global_position.distance_to(ball.global_position)
 			if distance < _first_touch_reach(player, speed) and distance < distances[player.team_id]:
@@ -5731,6 +5742,7 @@ func _check_goal() -> void:
 func _score_goal(team_id: int) -> void:
 	if goal_restart_active or kickoff_active or set_piece_active:
 		return
+	_cancel_committed_slides()
 	score[team_id] += 1
 	last_goal_text = "GOAL · FC Matthias" if team_id == 0 else "GOAL · Real Enroque"
 	if audio_fx != null:
@@ -6097,6 +6109,7 @@ static func ai_penalty_aim_from_roll(roll: float) -> float:
 
 
 func _prepare_set_piece(kind: String, team_id: int, spot: Vector2) -> void:
+	_cancel_committed_slides()
 	_cancel_shot_charge()
 	_cancel_pass_charge()
 	set_piece_touch_target = null
@@ -6611,6 +6624,7 @@ func _kickoff_position(team_id: int, player: Footballer) -> Vector2:
 	return player.home_position
 
 func _prepare_kickoff(team_id: int, is_initial: bool) -> void:
+	_cancel_committed_slides()
 	_cancel_shot_charge()
 	_cancel_pass_charge()
 	penalty_human_ready = false
