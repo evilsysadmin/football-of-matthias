@@ -49,6 +49,10 @@ shoot_ball={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":4194309)]
 }
+cycle_shot_style={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":67)]
+}
 change_player={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":4194306), Object(InputEventKey,"physical_keycode":81)]
