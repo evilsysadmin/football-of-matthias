@@ -1461,7 +1461,11 @@ func _install_verified_keeper_dive_row(team_id: int, action: String, frames: Arr
 			return false
 	if target == null:
 		return false
-	return ChessFootballKeeperDiveR2.install_verified_row(target.sprite_frames, action, frames)
+	var installed := ChessFootballKeeperDiveR2.install_verified_row(target.sprite_frames, action, frames)
+	if installed:
+		# Prepare the new row before its first real save frame.
+		_tonal_view_gain_for(target.sprite_frames, ChessFootballKeeperDiveR2.animation_name(action))
+	return installed
 
 
 # Reception-only sheets never touch canonical run/tackle or keeper physics.
@@ -3217,6 +3221,18 @@ func sync_presentation(delta: float, mode: String) -> void:
 				):
 					var waiting_idle := ChessFootballRunDirection.animation_for(&"idle", run_view)
 					wanted_animation = waiting_idle if sprite.sprite_frames.has_animation(waiting_idle) else &"idle"
+				# A verified complete landing row follows the real keeper save timer.
+				# Missing rows keep the established procedural XI/5v5 save.
+				var keeper_dive_pose: Dictionary = {}
+				if match_node.match_team_size == 11 and player.role == "keeper" and player.keeper_dive_recovery_active():
+					var candidate := ChessFootballKeeperDiveR2.save_pose_for(
+						player.keeper_dive_landing, player.keeper_save_seconds,
+						player.keeper_save_total, player.keeper_save_direction
+					)
+					var authored_dive := ChessFootballKeeperDiveR2.animation_name(String(candidate.get("action", "")))
+					if authored_dive != &"" and sprite.sprite_frames.has_animation(authored_dive) and sprite.sprite_frames.get_frame_count(authored_dive) == 8 and not sprite.sprite_frames.get_animation_loop(authored_dive):
+						wanted_animation = authored_dive
+						keeper_dive_pose = candidate
 				var save_before_catch := xi_keeper_dive_before_catch(
 					match_node.match_team_size, player == holding_keeper,
 					_keeper_catch_r2_loaded.has(int(player.team_id)),
@@ -3258,6 +3274,8 @@ func sync_presentation(delta: float, mode: String) -> void:
 						and sprite.frame >= sprite.sprite_frames.get_frame_count(wanted_animation) / 2
 					)
 					sprite.flip_h = player.visual.flip_h != alternate_leg
+					if not keeper_dive_pose.is_empty():
+						sprite.flip_h = bool(keeper_dive_pose["mirrored"])
 				else:
 					# The feint has two opposed boot plants. The R2 lateral
 					# pose used for front/diagonal XI turns previously showed
@@ -3316,7 +3334,9 @@ func sync_presentation(delta: float, mode: String) -> void:
 			sprite.scale.y *= depth_scale
 			var cell_half_height := ChessFootballSpriteBank.cell_size().y * 0.5
 			var foot_y := (
-				ChessFootballSpriteBank.frame_bottom(
+				float(ChessFootballKeeperDiveR2.FOOTLINE) - cell_half_height
+				if player.role == "keeper" and String(sprite.animation).begins_with("keeper_dive_")
+				else ChessFootballSpriteBank.frame_bottom(
 					sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame)
 				) - cell_half_height
 			)
@@ -3969,6 +3989,13 @@ func _sync_visible_animation(
 			0.0, 1.0
 		)
 		phase = xi_front_feint_foot_pose(count, feint_progress)
+	elif is_keeper and String(wanted).begins_with("keeper_dive_") and player.keeper_dive_recovery_active():
+		var save_pose := ChessFootballKeeperDiveR2.save_pose_for(
+			player.keeper_dive_landing, player.keeper_save_seconds,
+			player.keeper_save_total, player.keeper_save_direction
+		)
+		if ChessFootballKeeperDiveR2.animation_name(String(save_pose.get("action", ""))) == wanted:
+			phase = float(save_pose["frame"])
 	elif _keeper_locomotion(wanted):
 		# Movement-phase continuity survives turns and run/sprint switches.
 		# A stationary actor must not run in place.
@@ -4524,6 +4551,14 @@ func _sync_player_secondary_motion(
 	var tilt_degrees := sin(phase) * 0.7
 	var facing_sign := -1.0 if sprite.flip_h else 1.0
 	var slide_scrape_weight := 0.0
+	var authored_keeper_dive := player.role == "keeper" and animation_name.begins_with("keeper_dive_") and player.keeper_dive_recovery_active()
+	if authored_keeper_dive:
+		# The row itself paints takeoff, flight and landing; keep that anatomy.
+		bob = 0.0
+		lateral_sway = 0.0
+		stretch_x = 1.0
+		stretch_y = 1.0
+		tilt_degrees = 0.0
 
 	if animation_name == "idle" or animation_name.begins_with("idle_"):
 		# The authored eight-frame cycle supplies its own breathing/weight shift.
@@ -4644,7 +4679,7 @@ func _sync_player_secondary_motion(
 				-1.0, 1.0
 			)
 			tilt_degrees += lateral_speed * XI_PENALTY_KEEPER_GUARD_LEAN_DEGREES * guard_weight
-	if player.keeper_save_active() and sprite.animation != &"keeper_catch":
+	if player.keeper_save_active() and sprite.animation != &"keeper_catch" and not authored_keeper_dive:
 		var save_progress := 1.0 - player.keeper_save_ratio()
 		var save_weight := sin(PI * clampf(save_progress, 0.0, 1.0))
 		# Preserve legacy rendering. XI fallback anticipates dedicated authored
@@ -4689,7 +4724,7 @@ func _sync_player_secondary_motion(
 		stretch_y = lerpf(1.0, 0.96, flat)
 		tilt_degrees = -player.contact_sway_sign * 72.0 * flat
 
-	if player.contact_stun_active() and player.xi_collision_down_seconds <= 0.0:
+	if player.contact_stun_active() and player.xi_collision_down_seconds <= 0.0 and not authored_keeper_dive:
 		var contact_weight := player.contact_stun_ratio()
 		bob = minf(bob, -0.030 * contact_weight)
 		lateral_sway += player.contact_sway_sign * 0.065 * contact_weight
@@ -4768,7 +4803,10 @@ func _sync_player_secondary_motion(
 	# a raised pose floats while another sinks despite identical sprite scale.
 	# This lookup is cached and makes NO per-frame GPU image readbacks.
 	var frame_texture := sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame)
-	var frame_foot_pixels := ChessFootballSpriteBank.frame_bottom(frame_texture) - cell_height * 0.5
+	var frame_foot_pixels := (
+		float(ChessFootballKeeperDiveR2.FOOTLINE) - cell_height * 0.5
+		if authored_keeper_dive else ChessFootballSpriteBank.frame_bottom(frame_texture) - cell_height * 0.5
+	)
 	sprite.position.x = lateral_sway
 	sprite.position.y = clearance + frame_foot_pixels * sprite.pixel_size * stretch_y + bob
 	sprite.rotation.z = deg_to_rad(tilt_degrees)
