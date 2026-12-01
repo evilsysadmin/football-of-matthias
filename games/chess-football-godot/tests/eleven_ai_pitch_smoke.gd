@@ -481,18 +481,31 @@ func _initialize() -> void:
 	# A clear 330-unit outlet must NOT cause an instantaneous 0.00s pass.
 	# This used to happen as soon as the carrier touched the ball.
 	assert(game.ball.possession_seconds == 0.0)
-	assert(game._ai_xi_pass_setup_seconds(passer, INF, 330.0) >= 0.60)
+	assert(game._ai_xi_pass_setup_seconds(passer, INF, 330.0) >= 1.10)
+	for distance: float in [110.0, 220.0, 330.0, 445.0]:
+		assert(game._ai_xi_pass_power(distance, 1) < game._ai_xi_pass_power(distance, 0))
+	assert(is_equal_approx(game._ai_xi_pass_power(110.0), 374.0))
+	assert(is_equal_approx(game._ai_xi_pass_power(330.0), 682.0))
+	assert(is_equal_approx(game._ai_xi_pass_power(445.0), 843.0))
+	assert(is_equal_approx(game._ai_xi_pass_power(110.0, 0), 443.0))
 	assert(game._ai_xi_pass_power(100.0) < game.PASS_MIN_POWER)
-	assert(game._ai_xi_pass_power(330.0) < 190.0 + 330.0 * 2.25)
+	for difficulty in ["easy", "normal", "hard", "expert"]:
+		game._set_quick_difficulty(difficulty)
+		assert(is_equal_approx(game._ai_xi_pass_setup_seconds(passer, 60.0, 200.0), 0.42))
+		assert(is_equal_approx(game._ai_xi_pass_setup_seconds(passer, 135.0, 200.0), 0.65))
+		assert(game._ai_xi_pass_setup_seconds(passer, INF, 330.0) >= 1.10)
+		assert(game._ai_xi_pass_setup_seconds(passer, INF, 90.0) >= 1.35)
+		assert(is_equal_approx(game._ai_xi_pass_setup_seconds(game.teams[0][10], 60.0, 200.0), 0.10))
+	game._set_quick_difficulty("normal")
 	game._ai_attack(passer)
 	assert(game.ball.carrier == passer)
-	game.ball.tick_ball(0.30)
+	game.ball.tick_ball(0.65)
 	game._ai_attack(passer)
 	assert(game.ball.carrier == passer)
-	game.ball.tick_ball(0.20)
+	game.ball.tick_ball(0.35)
 	game._ai_attack(passer)
 	assert(game.ball.carrier == passer)
-	game.ball.tick_ball(0.15)
+	game.ball.tick_ball(0.25)
 	game._ai_attack(passer)
 	assert(game.ball.carrier == null)
 	assert(game.ball.possession_seconds == 0.0)
@@ -684,7 +697,7 @@ func _initialize() -> void:
 	assert(running_aim.distance_to(stationary_aim) <=
 		game.AI_XI_PASS_RUN_LEAD_MAX_DISTANCE + 0.01)
 	assert(game._best_ai_pass_target(passer) == receiver)
-	game.ball.tick_ball(0.75)
+	game.ball.tick_ball(1.25)
 	game._ai_attack(passer)
 	assert(game.ball.carrier == null)
 	assert(game.ai_intended_pass_receiver == receiver)
@@ -726,6 +739,9 @@ func _initialize() -> void:
 	assert(game.ball.carrier == passer)
 	game.ball.tick_ball(0.40)
 	assert(not game._ai_xi_should_wait_for_support(passer, receiver, INF))
+	game._ai_attack(passer)
+	assert(game.ball.carrier == passer)
+	game.ball.tick_ball(0.35)
 	game._ai_attack(passer)
 	assert(game.ball.carrier == null)
 	assert(game.ai_intended_pass_receiver == receiver)
@@ -833,6 +849,9 @@ func _initialize() -> void:
 	assert(game.ball.carrier == passer)
 	game.ball.tick_ball(0.29)
 	game._ai_attack(passer)
+	assert(game.ball.carrier == passer)
+	game.ball.tick_ball(0.40)
+	game._ai_attack(passer)
 	assert(game.ball.carrier == null)
 	assert(game.ball.velocity.x > 0.0 and game.ball.velocity.y > 0.0)
 	# A closely marked receiver is no longer a valid outlet.
@@ -851,8 +870,9 @@ func _initialize() -> void:
 	assert(game.ball.possession_seconds == 0.0)
 	# Under immediate pressure an emergency outlet may be quicker, but a
 	# central defender in open space should settle before recycling.
-	assert(game._ai_xi_pass_setup_seconds(passer, 60.0, 200.0) < 0.2)
-	assert(game._ai_xi_pass_setup_seconds(passer, 135.0, 200.0) > 0.2)
+	assert(is_equal_approx(game._ai_xi_pass_setup_seconds(passer, 60.0, 200.0), 0.42))
+	assert(is_equal_approx(game._ai_xi_pass_setup_seconds(passer, 135.0, 200.0), 0.65))
+	print("FOOTBALL_XI_CPU_HUMAN_PASS_TEMPO_OK pressure_floor=0.42 close=0.65 calm=1.10 buildup=1.35 human_unchanged=true")
 	assert(game._ai_xi_pass_setup_seconds(game.teams[1][2], INF, 90.0) >
 		game._ai_xi_pass_setup_seconds(passer, INF, 90.0))
 	# An attacker near the XI byline may be inside the nominal shooting
