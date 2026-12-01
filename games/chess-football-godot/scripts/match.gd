@@ -3616,6 +3616,18 @@ func _ai_xi_vision_support_run(player: Footballer, target: Vector2) -> bool:
 		return false
 	if not match_pitch.has_point(target):
 		return false
+	# The deeper target is chosen AFTER the normal spacing pass. Reject
+	# a teammate's occupied destination or crossing path before allowing
+	# the sprint; otherwise a clever run could bunch up our own attackers.
+	for teammate: Footballer in teams[player.team_id]:
+		if teammate == player or teammate == ball.carrier or teammate.sent_off:
+			continue
+		for point: Vector2 in [teammate.global_position, _ai_xi_project_defender(teammate)]:
+			if point.distance_to(target) < 82.0:
+				return false
+			var progress := (point - player.global_position).dot(travel) / travel.length_squared()
+			if progress > 0.18 and progress <= 1.0 and point.distance_to(player.global_position + travel * progress) < 46.0:
+				return false
 	var nearest_marker := INF
 	var corridor: Vector2 = target - origin
 	var corridor_sq := corridor.length_squared()
