@@ -23,7 +23,7 @@
 .football-manager-desk__metrics > div + div { border-left: 1px solid rgba(235,211,158,.14); }
 .football-manager-desk__metrics dt { color: #b8d4a6; font-size: .64rem; font-weight: 800; text-transform: uppercase; }
 .football-manager-desk__metrics dd { margin: 0; color: #f8e3a9; font: 750 clamp(1.1rem,3vw,1.6rem) Georgia,serif; font-variant-numeric: tabular-nums; }
-.football-manager-desk__navigation { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .35rem; padding: 0 .75rem .6rem; }
+.football-manager-desk__navigation { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: .35rem; padding: 0 .75rem .6rem; }
 .football-manager-desk__navigation button { min-width: 0; min-height: 44px; padding: .5rem .18rem; border: 1px solid rgba(219,225,169,.4); border-radius: 6px; color: #fff5dd; background: linear-gradient(#4b6745,#284c33); font: 750 clamp(.72rem,1.7vw,.85rem) system-ui,sans-serif; cursor: pointer; }
 .football-manager-desk__navigation button:hover { background: #5c7850; }
 .football-manager-desk__navigation button:focus-visible { outline: 3px solid #f3da99; outline-offset: 2px; }
@@ -52,3 +52,8 @@
 .football-manager-desk__venue-stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); gap: .45rem; }
 .football-manager-desk__venue-stats > section { min-width: 0; padding: .6rem; border-radius: 6px; background: rgba(255,255,255,.05); }
 .football-manager-desk__venue-stats p { margin: .25rem 0 0; }
+
+.football-manager-desk__stats > summary { scroll-margin-top: 1rem; }
+@media (max-width: 560px) {
+  .football-manager-desk__navigation button:last-child { grid-column: 1 / -1; }
+}
