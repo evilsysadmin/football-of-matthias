@@ -2042,6 +2042,21 @@ func _vision_tactical_read(packed: PackedScene) -> void:
 		runner.scouting_vision = 95
 		runner.stamina = runner.STAMINA_MAX
 		assert(game._ai_xi_vision_support_run(runner, destination), "Skilled lead must see an open forward escape")
+		# A shallow support does not trigger a sprint by itself. A skilled
+		# runner can seek the next real receiving space on both flanks.
+		var shallow := centre + Vector2(130.0 * sign_x, 200.0)
+		assert(not game._ai_xi_vision_support_run(runner, shallow))
+		var deeper: Vector2 = game._ai_xi_vision_run_destination(runner, shallow)
+		assert(deeper == shallow + Vector2(120.0 * sign_x, 0.0))
+		assert(game._ai_xi_vision_support_run(runner, deeper))
+		assert(game._ai_xi_vision_run_destination(runner, destination) == destination)
+		assert(game._ai_xi_vision_run_destination(recycle, shallow) == shallow)
+		runner.scouting_vision = 60
+		assert(game._ai_xi_vision_run_destination(runner, shallow) == shallow)
+		runner.scouting_vision = 95
+		runner.stamina = 10.0
+		assert(game._ai_xi_vision_run_destination(runner, shallow) == shallow)
+		runner.stamina = runner.STAMINA_MAX
 		assert(not game._ai_xi_vision_support_run(recycle, destination))
 		runner.stamina = 10.0
 		assert(not game._ai_xi_vision_support_run(runner, destination))
@@ -2051,7 +2066,7 @@ func _vision_tactical_read(packed: PackedScene) -> void:
 		marker.global_position = runner.global_position + Vector2(-85.0 * sign_x, 80.0)
 		game.ball.release(Vector2.ZERO, 0.0)
 		assert(not game._ai_xi_vision_support_run(runner, destination))
-	print("FOOTBALL_XI_VISION_OFFBALL_RUN_OK both_clubs=true open_space=true stamina=true possession_guard=true recycler_unchanged=true")
+	print("FOOTBALL_XI_VISION_OFFBALL_RUN_OK both_clubs=true open_space=true stamina=true possession_guard=true recycler_unchanged=true deeper_target=true")
 	print("FOOTBALL_XI_VISION_READ_OK clubs=2 identity_catalog=true neutral_fallback=true bounded=true critical_roles_unfiltered=true")
 	game.queue_free()
 

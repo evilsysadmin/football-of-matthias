@@ -2243,8 +2243,10 @@ func _update_ai(delta: float) -> void:
 			# run, rather than always jogging into a marked short triangle.
 			# Evaluate the final spaced target; neither team gains extra
 			# runners, speed multipliers, or automatic receiving privileges.
-			if team_has_ball and player != ball.carrier and _ai_xi_vision_support_run(player, target):
-				intensity = maxf(intensity, 1.0)
+			if team_has_ball and player != ball.carrier:
+				target = _ai_xi_vision_run_destination(player, target)
+				if _ai_xi_vision_support_run(player, target):
+					intensity = maxf(intensity, 1.0)
 			# Only the opposing team changes effort; human teammates remain unchanged.
 			if team_id == 1:
 				intensity = _ai_cpu_intensity(intensity)
@@ -3405,6 +3407,38 @@ func _ai_xi_human_lane_clearance_from(
 # when its observed marker is close, its forward path and the receiving
 # lane are open, and the runner has enough stamina. Shared by both clubs.
 # The recycler, defenders and manually controlled actor are never promoted.
+# Preserve a viable short support. An advanced reader may instead seek
+# a deeper receiving point when the ordinary outlet is too shallow or
+# blocked. Only the existing lead runner can do this; the recycling
+# outlet, byline cutback and explicit breakaway remain unchanged.
+func _ai_xi_vision_run_destination(player: Footballer, base_target: Vector2) -> Vector2:
+	if (
+		match_team_size != 11 or ball.carrier == null or ball.carrier.team_id != player.team_id
+		or player == controlled or player == ball.carrier or player.sent_off
+		or player.scouting_vision < 85 or player.stamina < 25.0
+		or not player.role in ["midfielder", "wing", "forward"]
+		or player == xi_breakaway_runner or kickoff_active or set_piece_active or goal_restart_active
+		or (player.team_id == 0 and _xi_human_byline_attack())
+		or (player.team_id == 1 and _ai_xi_away_cutback_available(player))
+	):
+		return base_target
+	var slots: Array = ai_xi_human_support_slots if player.team_id == 0 else ai_xi_support_rank_slots
+	if slots.is_empty() or slots[0] != player:
+		return base_target
+	if _ai_xi_vision_support_run(player, base_target):
+		return base_target
+	# Try the smallest tactical change first, then either diagonal.
+	# Each candidate is checked against the exact existing live sprint
+	# gate, including opponent projection, stamina, lane and pitch.
+	var forward := 1.0 if player.team_id == 0 else -1.0
+	var side := 1.0 if player.home_position.y >= base_target.y else -1.0
+	for offset: Vector2 in [Vector2(120.0 * forward, 0), Vector2(100.0 * forward, 90.0 * side), Vector2(100.0 * forward, -90.0 * side)]:
+		var candidate := base_target + offset
+		if _ai_xi_vision_support_run(player, candidate):
+			return candidate
+	return base_target
+
+
 func _ai_xi_vision_support_run(player: Footballer, target: Vector2) -> bool:
 	if (
 		match_team_size != 11 or ball.carrier == null or ball.carrier.team_id != player.team_id
