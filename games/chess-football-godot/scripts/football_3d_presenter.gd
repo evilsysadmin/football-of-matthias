@@ -3109,6 +3109,8 @@ func sync_presentation(delta: float, mode: String) -> void:
 				)
 			if player.visual != null:
 				var wanted_animation := StringName(player.visual.animation)
+				if match_node.match_team_size == 11 and wanted_animation == &"shoot":
+					wanted_animation = xi_shot_variant_animation(sprite.sprite_frames, player.xi_active_shot_art_style())
 				# Stop showing a completed Dense pass even if the gameplay
 				# lock still has time left. Use actual motion, never fake a
 				# run or unlock the underlying player/ball simulation.
@@ -3926,6 +3928,27 @@ static func xi_dense_live_pass_recovered(total_seconds: float, remaining_seconds
 	return total_seconds > 0.0 and total_seconds - remaining_seconds >= minf(total_seconds, DENSE_PASS_VISIBLE_SECONDS)
 
 
+# Select only a complete non-looping authored row with the same cell
+# geometry as the existing shoot bank. Missing/unapproved rows are absent
+# from the bank and retain the established shoot animation.
+static func xi_shot_variant_animation(bank: SpriteFrames, style: String) -> StringName:
+	if bank == null or style not in Footballer.XI_SHOT_ART_STYLES:
+		return &"shoot"
+	var candidate := StringName("shoot_" + style)
+	if not bank.has_animation(candidate) or bank.get_frame_count(candidate) != 8 or bank.get_animation_loop(candidate):
+		return &"shoot"
+	if not bank.has_animation(&"shoot") or bank.get_frame_count(&"shoot") == 0:
+		return &"shoot"
+	var baseline := bank.get_frame_texture(&"shoot", 0)
+	if baseline == null:
+		return &"shoot"
+	for frame in range(8):
+		var texture := bank.get_frame_texture(candidate, frame)
+		if texture == null or texture.get_size() != baseline.get_size():
+			return &"shoot"
+	return candidate
+
+
 func _sync_visible_animation(
 	key: int, player: Footballer, sprite: AnimatedSprite3D, wanted: StringName, delta: float
 ) -> void:
@@ -4079,7 +4102,7 @@ func _sync_visible_animation(
 		match_node.match_team_size == 11
 		and not is_keeper
 		and (
-			wanted in [&"pass", &"shoot"]
+			wanted in [&"pass", &"shoot", &"shoot_ground", &"shoot_power", &"shoot_chip", &"shoot_finesse"]
 			or (
 				wanted in [&"tackle", &"slide_tackle"]
 				and _action_poses_r2_loaded.has(
@@ -4590,6 +4613,13 @@ func _sync_player_secondary_motion(
 		stretch_x = 1.00
 		stretch_y = 1.01
 		tilt_degrees = -facing_sign * 12.0
+	elif animation_name in ["shoot_ground", "shoot_power", "shoot_chip", "shoot_finesse"]:
+		# A reviewed kick row supplies the body lean and planted foot.
+		bob = 0.0
+		lateral_sway = 0.0
+		stretch_x = 1.0
+		stretch_y = 1.0
+		tilt_degrees = 0.0
 	elif animation_name in ["dribble_cut", "dribble_burst", "hero_feint", "hero_cut"]:
 		# The eight source poses supply the actual change of direction/stride.
 		# Avoid a second procedural tilt or bounce that shifts the boots.

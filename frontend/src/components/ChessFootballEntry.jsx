@@ -20,6 +20,7 @@ import ReleaseUpdateNotice from './ReleaseUpdateNotice.jsx';
 import FootballSaveTransfer from './FootballSaveTransfer.jsx';
 import FootballManagerDesk from './FootballManagerDesk.jsx';
 import FootballTrainingPreview from './FootballTrainingPreview.jsx';
+import FootballLineupPitch from './FootballLineupPitch.jsx';
 import FootballSquadCompare from './FootballSquadCompare.jsx';
 
 const ChessFootballGodotHost = lazy(() => import('./ChessFootballGodotHost.jsx'));
@@ -533,6 +534,12 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
                 <details>
                   <summary>Preparar quinteto titular</summary>
                   <p>Fútbol 5: portero, defensa, dos medios y delantero. Cada jornada suma 17 puntos de cansancio a los titulares y recupera 22 a los suplentes. La fatiga reduce su rendimiento hasta que roten.</p>
+                  <FootballLineupPitch roster={developedRoster} lineup={startingFive} fatigue={season.managerFatigue}
+                    onSlot={index => {
+                      const select = scrollSurface.current?.querySelector('[data-lineup-slot="' + index + '"]');
+                      select?.scrollIntoView({block:'center',behavior:'auto'});
+                      select?.focus({preventScroll:true});
+                    }} />
                   <div className="chess-football-entry__lineup-slots">
                     {startingFive.map((playerId, index) => {
                       const player = developedRoster.find((entry) => entry.id === playerId);
@@ -544,6 +551,7 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
                             <b className="chess-football-entry__slot-fatigue">Fatiga {getFootballFatigue(season.managerFatigue, player.id)}%</b>
                           </span>
                           <select
+                            data-lineup-slot={index}
                             aria-label={`Titular ${index + 1} · ${player.role}`}
                             value={playerId}
                             onChange={(event) => {
