@@ -572,6 +572,11 @@ var performance_frame_max_ms: float = 0.0
 var performance_frame_slow_count: int = 0
 var performance_frame_samples: int = 0
 const PERFORMANCE_SLOW_FRAME_USEC := 33333
+# Opt-in worst open-play script tick; all parts are from the same sample.
+var performance_tick_peak_usec: int = 0
+var performance_tick_peak_parts := Vector3i.ZERO
+var performance_tick_peak_lane: String = ""
+var performance_tick_samples: int = 0
 # F2-only local continuity diagnostic. A change of controlled actor must
 # never be counted as movement of the same physical footballer.
 var performance_motion_id: int = 0
@@ -722,6 +727,8 @@ func _physics_process(delta: float) -> void:
 		_update_3d_presentation(delta)
 		_refresh_hud()
 		return
+	var profile_tick := performance_label != null and performance_label.visible and get_window().has_focus()
+	var tick_start := Time.get_ticks_usec() if profile_tick else 0
 	var slide_samples := _capture_xi_slide_contacts()
 	_record_open_play_possession(delta)
 	_update_ai_adaptation()
@@ -731,6 +738,7 @@ func _physics_process(delta: float) -> void:
 	_maybe_auto_select_xi_human_defender()
 	_update_xi_human_tackle_buffer()
 	_update_ai(delta)
+	var decision_end := Time.get_ticks_usec() if profile_tick else 0
 	_update_active_tackle_contacts()
 	_update_xi_dribble_body_contacts()
 	_update_xi_cut_duel_followthrough()
@@ -748,8 +756,11 @@ func _physics_process(delta: float) -> void:
 	_maybe_select_pass_receiver()
 	_check_goal()
 	_check_ball_out()
+	var contact_end := Time.get_ticks_usec() if profile_tick else 0
 	_update_3d_presentation(delta)
 	_refresh_hud()
+	if profile_tick:
+		_record_performance_tick(tick_start, decision_end, contact_end, Time.get_ticks_usec(), ball.global_position.y)
 
 # Playwright presses real browser keys and receives the actual game action
 # and player position. Test-only: no input injection or browser telemetry
@@ -809,6 +820,10 @@ func _toggle_performance_overlay() -> void:
 	performance_frame_max_ms = 0.0
 	performance_frame_slow_count = 0
 	performance_frame_samples = 0
+	performance_tick_peak_usec = 0
+	performance_tick_peak_parts = Vector3i.ZERO
+	performance_tick_peak_lane = ""
+	performance_tick_samples = 0
 	performance_motion_id = 0
 	performance_motion_max_step = 0.0
 	performance_motion_switches = 0
@@ -863,6 +878,26 @@ func _sample_performance_motion() -> void:
 			performance_actor_positions[athlete_id] = now
 
 
+# Record the slowest complete open-play script tick, not separate maxima
+# from unrelated frames. Exclude pauses and interrupted restart paths.
+# These are local CPU wall times, not GPU timings or browser telemetry.
+func _record_performance_tick(start_usec: int, decision_end: int, contact_end: int, end_usec: int, ball_y: float) -> void:
+	if performance_label == null or not performance_label.visible:
+		return
+	if kickoff_active or goal_restart_active or set_piece_active or pause_menu_open:
+		return
+	if start_usec > decision_end or decision_end > contact_end or contact_end > end_usec:
+		return
+	performance_tick_samples += 1
+	var total := end_usec - start_usec
+	if total <= performance_tick_peak_usec:
+		return
+	performance_tick_peak_usec = total
+	performance_tick_peak_parts = Vector3i(decision_end - start_usec, contact_end - decision_end, end_usec - contact_end)
+	var lane := clampf((ball_y - match_pitch.position.y) / match_pitch.size.y, 0.0, 1.0)
+	performance_tick_peak_lane = "banda inferior" if lane >= 0.72 else "banda superior" if lane <= 0.28 else "centro"
+
+
 func _update_performance_overlay(delta: float) -> void:
 	if performance_label == null or not performance_label.visible:
 		return
@@ -886,6 +921,13 @@ func _update_performance_overlay(delta: float) -> void:
 	]
 	performance_label.text += "\nIntervalo máx. %.1f ms · >33,3 ms: %d/%d" % [
 		performance_frame_max_ms, performance_frame_slow_count, performance_frame_samples
+	]
+	performance_label.text += "\nPico tick %.1f ms (%s) · IA/entrada %.1f · balón %.1f · 3D/HUD %.1f" % [
+		float(performance_tick_peak_usec) / 1000.0,
+		performance_tick_peak_lane if not performance_tick_peak_lane.is_empty() else "—",
+		float(performance_tick_peak_parts.x) / 1000.0,
+		float(performance_tick_peak_parts.y) / 1000.0,
+		float(performance_tick_peak_parts.z) / 1000.0
 	]
 
 func _create_audio() -> void:
@@ -1085,9 +1127,9 @@ func _create_hud() -> void:
 	performance_label.add_theme_constant_override("shadow_offset_y", 2)
 	hud.add_child(performance_label)
 	performance_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	performance_label.offset_left = -440.0
+	performance_label.offset_left = -660.0
 	performance_label.offset_right = -16.0
-	performance_label.offset_top = -106.0
+	performance_label.offset_top = -126.0
 	performance_label.offset_bottom = -12.0
 	_create_pause_menu(hud)
 
