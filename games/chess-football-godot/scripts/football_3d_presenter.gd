@@ -4426,11 +4426,18 @@ func _canonical_body_scale(sprite: AnimatedSprite3D, role: String = "", team_id:
 		if sample == null:
 			push_error("Chess Football: non-raster canonical height sample")
 			return 1.0
-		var bounds := sample.get_image().get_used_rect()
-		if bounds.size.y < 60:
+		# Verified raster frames already register their opaque height
+		# from CPU pixels during decode; avoid a first-use GPU readback.
+		var sample_height := ChessFootballSpriteBank.frame_height(sample)
+		if sample_height <= 0.0:
+			# Compatibility for unregistered legacy or test-only textures.
+			var source_image := sample.get_image()
+			if source_image != null:
+				sample_height = float(source_image.get_used_rect().size.y)
+		if sample_height < 60.0:
 			push_error("Chess Football: empty/invalid approved football silhouette")
 			return 1.0
-		heights.append(float(bounds.size.y))
+		heights.append(sample_height)
 	heights.sort()
 	var scale := normalized_body_scale(heights[1])
 	body_scale_cache[cache_key] = scale

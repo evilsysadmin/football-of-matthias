@@ -442,6 +442,30 @@ func _initialize() -> void:
 	assert(is_equal_approx(prior, 6.0))
 	assert(stage.xi_near_line_live_correction(8.0, 6.0, 1.0) == 8.0)
 	print("FOOTBALL_XI_NEAR_FLANK_CAMERA_OK direct_projection=true continuous_guard=true full_margin=true")
+	# Cached CPU silhouette metrics must match the former GPU readback
+	# exactly, including a cold body-scale cache on each new run view.
+	for club in range(2):
+		var athlete: Footballer = game.teams[club][2]
+		var driver: AnimatedSprite3D = stage.player_sprites[athlete.get_instance_id()]
+		for animation in [&"run", &"run_front", &"run_back", &"run_front_diagonal", &"run_back_diagonal"]:
+			if not driver.sprite_frames.has_animation(animation):
+				continue
+			driver.play(animation)
+			driver.pause()
+			var count := driver.sprite_frames.get_frame_count(animation)
+			var heights: Array[float] = []
+			var samples := [0, 3, 6] if count == 8 else [0, 4, 8]
+			for frame in samples:
+				var texture := driver.sprite_frames.get_frame_texture(animation, frame) as ImageTexture
+				assert(texture != null)
+				var measured := float(texture.get_image().get_used_rect().size.y)
+				assert(ChessFootballSpriteBank.frame_height(texture) == measured)
+				heights.append(measured)
+			heights.sort()
+			var expected: float = stage.normalized_body_scale(heights[1])
+			stage.body_scale_cache.clear()
+			assert(is_equal_approx(stage._canonical_body_scale(driver, athlete.role, club), expected))
+	print("FOOTBALL_XI_CACHED_BODY_HEIGHT_OK both_clubs=true exact_geometry=true cold_cache=true")
 	# 5v5 stays on the original Sprite3D renderer and has no XI quads.
 	var small = scene.instantiate()
 	small.match_team_size = 5
