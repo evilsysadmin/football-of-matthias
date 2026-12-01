@@ -236,6 +236,20 @@ func _initialize() -> void:
 				assert(game.ball.carrier == null and game.ball.global_position == loose_position,
 					"An expired pending claim cannot move an unreachable ball")
 		game.ball.release(Vector2.ZERO, 0.0)
+	# Early consolidation still requires the exact same physical reach.
+	for actor: Footballer in [human_tackler, cpu_tackler]:
+		game.ball.release(Vector2.RIGHT, 0.0)
+		game.ball.global_position = actor.global_position + Vector2(60.0, 0.0)
+		game.pending_tackle_player = actor
+		game.pending_tackle_seconds = game.TACKLE_STEAL_DELAY
+		game._update_pending_tackle_claim(0.10)
+		assert(game.ball.carrier == null and game.pending_tackle_player == actor)
+		game.ball.global_position = actor.global_position + Vector2(20.0, 0.0)
+		var contact: Vector2 = game.ball.global_position
+		game._update_pending_tackle_claim(0.01)
+		assert(game.ball.carrier == actor and game.pending_tackle_player == null)
+		assert(game.ball.global_position == contact)
+		game.ball.release(Vector2.ZERO, 0.0)
 	print("FOOTBALL_XI_TACKLE_CLAIM_OK both_clubs=true physical_reach=true speed_height=true")
 
 	# New physical slide primitive is independent from F and standing E.
