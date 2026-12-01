@@ -694,8 +694,23 @@ func _initialize() -> void:
 	game._prepare_set_piece("SAQUE DE BANDA", 0, throw_spot, throw_exit)
 	assert(game.set_piece_active and game.xi_throw_phase == "collect")
 	assert(game.ball.carrier == null and game.ball.global_position == throw_exit)
+	game.debug_refresh_hud()
+	assert(game.help_label.text == "SAQUE DE BANDA · buscando el balón")
+	for pickup_tick in range(600):
+		if game.xi_throw_phase != "collect":
+			break
+		game._update_set_piece(1.0 / 60.0)
+	assert(game.xi_throw_phase == "pickup")
+	game.debug_refresh_hud()
+	assert(game.help_label.text == "SAQUE DE BANDA · recogiendo el balón")
+	game._update_set_piece(game.XI_THROW_PICKUP_SECONDS)
+	assert(game.xi_throw_phase == "carry")
+	game.debug_refresh_hud()
+	assert(game.help_label.text == "SAQUE DE BANDA · volviendo a la línea")
 	game.debug_force_set_piece_ready()
 	assert(game.human_set_piece_available() and game.xi_throw_phase == "ready")
+	game.debug_refresh_hud()
+	assert(game.help_label.text.begins_with("SAQUE DE BANDA · WASD/Flechas orienta"))
 	var real_thrower: Footballer = game.set_piece_player
 	assert(real_thrower != null and game.ball.carrier == real_thrower)
 	assert(game._release_outfield_set_piece(null, Vector2.UP))
@@ -706,6 +721,7 @@ func _initialize() -> void:
 	assert(game.ball.flight_height > game.XI_THROW_HOLD_HEIGHT)
 	assert(game.ball.flight_height < game.XI_THROW_RELEASE_HEIGHT)
 	game.debug_refresh_hud()
+	assert(game.help_label.text == "SAQUE DE BANDA · lanzando")
 	stage.sync_presentation(8.0, "broadcast")
 	if DisplayServer.get_name() != "headless":
 		for _render_step in range(3):
@@ -718,6 +734,14 @@ func _initialize() -> void:
 		var throw_path := "user://chess-football-xi-restart-mid_throw.png"
 		assert(throw_image.save_png(throw_path) == OK)
 		print("FOOTBALL_XI_RESTART_CAPTURE_MID_THROW=" + ProjectSettings.globalize_path(throw_path))
+	# A rival throw never advertises the human's directional controls.
+	game._update_set_piece(game.XI_THROW_WINDUP_SECONDS)
+	assert(not game.set_piece_active)
+	game._prepare_set_piece("SAQUE DE BANDA", 1, throw_spot, throw_exit)
+	assert(game.xi_throw_phase == "collect" and not game.human_set_piece_available())
+	game.debug_refresh_hud()
+	assert(game.help_label.text == "SAQUE DE BANDA RIVAL · buscando el balón")
+	print("FOOTBALL_XI_THROW_HUD_OK actual_phases=true human_ready_controls=true rival_wait=true")
 	# Render both XI penalties on the real goal lines, not the obsolete
 	# arcade goal near midfield. Capture the kicker, keeper, mouth and the
 	# withdrawn formation as seen by the player (both attack directions).

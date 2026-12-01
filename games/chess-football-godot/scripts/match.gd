@@ -1651,6 +1651,21 @@ func _refresh_hud() -> void:
 		help_text = "DESCANSO · continúa para empezar la segunda parte"
 	elif human_set_piece_available():
 		help_text = "%s · WASD/Flechas orienta · ESPACIO saca · en móvil toca compañero" % set_piece_kind
+	elif set_piece_active and match_team_size == 11 and set_piece_kind == "SAQUE DE BANDA" and not xi_throw_phase.is_empty():
+		# The authoritative throw sequence owns input availability.
+		# Never advertise dribbling, shooting or another throw mid-action.
+		var throw_label := "SAQUE DE BANDA" if set_piece_team_id == 0 else "SAQUE DE BANDA RIVAL"
+		match xi_throw_phase:
+			"collect":
+				help_text = throw_label + " · buscando el balón"
+			"pickup":
+				help_text = throw_label + " · recogiendo el balón"
+			"carry":
+				help_text = throw_label + " · volviendo a la línea"
+			"windup":
+				help_text = throw_label + " · lanzando"
+			_:
+				help_text = throw_label + " · espera la reanudación"
 	elif set_piece_active and set_piece_kind == "PENALTI":
 		if set_piece_team_id == 0:
 			help_text = "PENALTI · W/S apunta · mantén Enter para cargar y suelta para tirar"
