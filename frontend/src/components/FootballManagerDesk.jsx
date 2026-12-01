@@ -1,10 +1,12 @@
 import './FootballManagerDesk.css';
+import { footballClubSeasonStats } from '../footballManagerSeason.js';
 
 // Pure presentation: the journal remains the sole authority for the season.
 export default function FootballManagerDesk({ club, season, standings, onNavigate }) {
   if (!club || !season) return null;
   const position = standings.findIndex((row) => row.id === club.id);
   const ownRow = standings[position];
+  const stats = footballClubSeasonStats(season, club.id);
   const finished = season.currentRound >= season.rounds.length;
   const fixture = finished ? null : season.rounds[season.currentRound]?.find(
     (match) => match.homeId === club.id || match.awayId === club.id,
@@ -49,6 +51,22 @@ export default function FootballManagerDesk({ club, season, standings, onNavigat
         <button type="button" onClick={() => onNavigate('table')}>Clasificación</button>
         <button type="button" onClick={() => onNavigate('results')}>Resultados</button>
       </nav>
+      {stats && <details className="football-manager-desk__season-stats">
+        <summary>Estadísticas del equipo · temporada</summary>
+        <dl aria-label="Balance de la temporada">
+          {[
+            ['Victorias', stats.won], ['Empates', stats.drawn], ['Derrotas', stats.lost],
+            ['Goles a favor', stats.scored], ['Goles en contra', stats.conceded],
+            ['Diferencia', stats.difference > 0 ? '+' + stats.difference : stats.difference],
+            ['Porterías a cero', stats.cleanSheets],
+            ['Victorias %', stats.winRate === null ? '—' : stats.winRate + '%'],
+          ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        </dl>
+        <p>Últimos cinco partidos: {stats.form.length
+          ? stats.form.map(value => ({ V: 'Victoria', E: 'Empate', D: 'Derrota' })[value]).join(' · ')
+          : 'Aún no hay resultados'}</p>
+        <small>Resultados de la liga simulada. No incluye partidos Godot.</small>
+      </details>}
       <small className="football-manager-desk__scope">Simulación estadística · Partidos Godot independientes.</small>
     </section>
   );

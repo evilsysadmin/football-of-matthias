@@ -212,3 +212,24 @@ export function footballStandings(season) {
     || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return freeze(ranked);
 }
+
+// Read-only season report: the same simulated scores that feed standings.
+// Do not invent match telemetry or mix Godot quick matches into the journal.
+export function footballClubSeasonStats(season, clubId) {
+  const row = footballStandings(season).find(entry => entry.id === clubId);
+  if (!row) return null;
+  const games = season.results.filter(game => game.homeId === clubId || game.awayId === clubId)
+    .map(game => {
+      const home = game.homeId === clubId;
+      const scored = home ? game.homeGoals : game.awayGoals;
+      const conceded = home ? game.awayGoals : game.homeGoals;
+      return { round: game.round, scored, conceded,
+        outcome: scored > conceded ? 'V' : scored === conceded ? 'E' : 'D' };
+    }).sort((a, b) => a.round - b.round);
+  return {
+    ...row,
+    cleanSheets: games.filter(game => game.conceded === 0).length,
+    winRate: row.played ? Math.round(row.won * 100 / row.played) : null,
+    form: games.slice(-5).map(game => game.outcome),
+  };
+}

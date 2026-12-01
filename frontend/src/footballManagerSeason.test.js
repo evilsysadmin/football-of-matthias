@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FOOTBALL_MANAGER_CLUBS } from './footballManagerClubs.js';
-import { advanceFootballSeason, createFootballSeason, footballStandings, FOOTBALL_MANAGER_TACTICS } from './footballManagerSeason.js';
+import { advanceFootballSeason, createFootballSeason, footballStandings, footballClubSeasonStats, FOOTBALL_MANAGER_TACTICS } from './footballManagerSeason.js';
 
 function finishSeason(seed) {
   let season = createFootballSeason({ seed });
@@ -138,5 +138,31 @@ describe('Football manager season slice 0', () => {
     expect(() => createFootballSeason({ clubs: FOOTBALL_MANAGER_CLUBS.slice(0, 4) })).toThrow('six');
     expect(() => createFootballSeason({ clubs: [...FOOTBALL_MANAGER_CLUBS.slice(0, 5), FOOTBALL_MANAGER_CLUBS[0]] }))
       .toThrow('repeated');
+  });
+});
+
+describe('Football club season statistics', () => {
+  it('uses the real home and away scores, chronological form and standings totals', () => {
+    const season = finishSeason(2026);
+    const original = JSON.stringify(season);
+    for (const row of footballStandings(season)) {
+      const report = footballClubSeasonStats(season, row.id);
+      expect(report).toMatchObject(row);
+      const scores = season.results.filter(g => g.homeId === row.id || g.awayId === row.id)
+        .map(g => g.homeId === row.id ? [g.homeGoals,g.awayGoals] : [g.awayGoals,g.homeGoals]);
+      expect(report.cleanSheets).toBe(scores.filter(([, against]) => against === 0).length);
+      expect(report.winRate).toBe(Math.round(row.won / row.played * 100));
+      expect(report.form).toEqual(scores.slice(-5).map(([gf,ga]) => gf > ga ? 'V' : gf === ga ? 'E' : 'D'));
+    }
+    expect(JSON.stringify(season)).toBe(original);
+    expect(footballClubSeasonStats(season, 'unknown')).toBeNull();
+  });
+  it('distinguishes no matches from zero percent wins', () => {
+    const season = createFootballSeason();
+    expect(footballClubSeasonStats(season, 'fc-matthias')).toMatchObject({
+      played: 0, scored: 0, conceded: 0, cleanSheets: 0, winRate: null, form: [],
+    });
+    const first = advanceFootballSeason(season);
+    expect(footballClubSeasonStats(first, 'fc-matthias').form).toHaveLength(1);
   });
 });

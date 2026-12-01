@@ -184,6 +184,24 @@ try{
   await firstPlayer.screenshot({path:resolve(out,viewport.width+'-scouting-detail.png')});
   assert.equal(errors.length,0,errors.join('\n'));await page.close();
  }
+ // Manager season report: real results, not the independent Godot match.
+ for (const viewport of [{width:1280,height:800},{width:390,height:844}]) {
+  const statsPage=await browser.newPage({viewport});
+  await statsPage.goto('http://127.0.0.1:'+server.address().port+'/');
+  await statsPage.getByRole('button',{name:/Modo mánager/}).click();
+  await statsPage.getByRole('button',{name:'Elegir FC Matthias'}).click();
+  await statsPage.getByRole('button',{name:'Empezar temporada de prueba'}).click();
+  const report=statsPage.locator('.football-manager-desk__season-stats');
+  await report.locator('summary').click();
+  assert.ok(await report.getByText('Aún no hay resultados',{exact:false}).isVisible());
+  await statsPage.getByRole('button',{name:'Simular siguiente jornada'}).click();
+  assert.equal(await report.locator('dt').count(),8);
+  assert.ok(!(await report.getByText('Aún no hay resultados',{exact:false}).isVisible()));
+  await report.locator('summary').evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest'}));
+  assert.equal(await statsPage.locator('.chess-football-entry').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+  await statsPage.screenshot({path:resolve(out,viewport.width+'-season-team-stats.png')});
+  await statsPage.close();
+ }
  // Staging cloud activation is explicitly gated by server session state.
  // Real backend credentials and Mongo are never used in this UI fixture.
  cloudMode=true;
