@@ -336,6 +336,8 @@ const DRIBBLE_AUTO_LOOKAHEAD := 132.0
 const DRIBBLE_AUTO_SIDELINE_WEIGHT := 0.34
 
 const KICKOFF_FREEZE_SECONDS := 1.10
+# Use the end of the existing kickoff wait for the authored wind-up.
+const XI_KICKOFF_WINDUP_SECONDS := 0.18
 const KICKOFF_AI_PASS_POWER := 430.0
 const KICKOFF_RECEIVER_INDEX := 3
 const KICKOFF_TEAM_HALF_GAP := 120.0
@@ -481,6 +483,8 @@ var ai_xi_human_support_owner: Footballer = null
 var ai_xi_human_support_slots: Array = [null, null]
 var ai_xi_human_lane_memory: Dictionary = {}
 var ai_xi_human_recycle_memory: Dictionary = {}
+# One bounded commitment for the active possession's leading deep runner.
+var ai_xi_vision_run_memory: Dictionary = {}
 # Real cut -> physical outplay -> one forward runner, possession-scoped.
 # Never a speed/ball buff: its target is fixed from real pitch geometry,
 # and the runner uses the ordinary stamina-draining AI sprint.
@@ -1407,6 +1411,7 @@ func _cancel_committed_slides() -> void:
 
 
 func _freeze_match_interval() -> void:
+	ai_xi_vision_run_memory.clear()
 	_reset_xi_throw()
 	_cancel_committed_slides()
 	_cancel_shot_charge()
@@ -2309,6 +2314,8 @@ func _release_charged_shot() -> void:
 	_show_action_feedback(feedback)
 
 func _update_ai(delta: float) -> void:
+	if match_team_size != 11 or ball.carrier == null or ai_xi_vision_run_memory.get("owner") != ball.carrier or kickoff_active or set_piece_active or goal_restart_active:
+		ai_xi_vision_run_memory.clear()
 	if (
 		match_team_size != 11
 		or ball.carrier == null
@@ -3630,6 +3637,8 @@ func _ai_xi_human_lane_clearance_from(
 # blocked. Only the existing lead runner can do this; the recycling
 # outlet, byline cutback and explicit breakaway remain unchanged.
 func _ai_xi_vision_run_destination(player: Footballer, base_target: Vector2) -> Vector2:
+	if ai_xi_vision_run_memory.get("owner") != ball.carrier or ball.carrier == null:
+		ai_xi_vision_run_memory.clear()
 	if (
 		match_team_size != 11 or ball.carrier == null or ball.carrier.team_id != player.team_id
 		or player == controlled or player == ball.carrier or player.sent_off
@@ -3639,10 +3648,23 @@ func _ai_xi_vision_run_destination(player: Footballer, base_target: Vector2) -> 
 		or (player.team_id == 0 and _xi_human_byline_attack())
 		or (player.team_id == 1 and _ai_xi_away_cutback_available(player))
 	):
+		if ai_xi_vision_run_memory.get("actor") == player:
+			ai_xi_vision_run_memory.clear()
 		return base_target
 	var slots: Array = ai_xi_human_support_slots if player.team_id == 0 else ai_xi_support_rank_slots
 	if slots.is_empty() or slots[0] != player:
+		if ai_xi_vision_run_memory.get("actor") == player:
+			ai_xi_vision_run_memory.clear()
 		return base_target
+	# Hold the chosen space while the support shape remains nearby. The
+	# normal sprint gate still decides pace every tick, but nearing the
+	# target or escaping the marker must not send the runner backwards.
+	if ai_xi_vision_run_memory.get("actor") == player:
+		var old_base: Vector2 = ai_xi_vision_run_memory["base"]
+		var old_target: Vector2 = ai_xi_vision_run_memory["target"]
+		if old_base.distance_to(base_target) <= 80.0 and _ai_xi_vision_support_run(player, old_target, true):
+			return old_target
+	ai_xi_vision_run_memory.clear()
 	if _ai_xi_vision_support_run(player, base_target):
 		return base_target
 	# Try the smallest tactical change first, then either diagonal.
@@ -3653,11 +3675,12 @@ func _ai_xi_vision_run_destination(player: Footballer, base_target: Vector2) -> 
 	for offset: Vector2 in [Vector2(120.0 * forward, 0), Vector2(100.0 * forward, 90.0 * side), Vector2(100.0 * forward, -90.0 * side)]:
 		var candidate := base_target + offset
 		if _ai_xi_vision_support_run(player, candidate):
+			ai_xi_vision_run_memory = {"owner": ball.carrier, "actor": player, "base": base_target, "target": candidate}
 			return candidate
 	return base_target
 
 
-func _ai_xi_vision_support_run(player: Footballer, target: Vector2) -> bool:
+func _ai_xi_vision_support_run(player: Footballer, target: Vector2, continuing: bool = false) -> bool:
 	if (
 		match_team_size != 11 or ball.carrier == null or ball.carrier.team_id != player.team_id
 		or player == ball.carrier or player == controlled or player.sent_off
@@ -3675,10 +3698,11 @@ func _ai_xi_vision_support_run(player: Footballer, target: Vector2) -> bool:
 	var travel: Vector2 = target - player.global_position
 	var forward := 1.0 if player.team_id == 0 else -1.0
 	var vision := clampf((float(player.scouting_vision) - 80.0) / 19.0, 0.0, 1.0)
-	if travel.length() < 90.0 or travel.length() > 380.0 + 100.0 * vision:
+	if travel.length() > 380.0 + 100.0 * vision or (not continuing and travel.length() < 90.0):
 		return false
-	if travel.x * forward < 65.0 or (target.x - origin.x) * forward < 60.0:
+	if travel.x * forward < (-35.0 if continuing else 65.0) or (target.x - origin.x) * forward < 60.0:
 		return false
+	var travel_sq: float = maxf(1.0, travel.length_squared())
 	if not match_pitch.has_point(target):
 		return false
 	# The deeper target is chosen AFTER the normal spacing pass. Reject
@@ -3690,7 +3714,7 @@ func _ai_xi_vision_support_run(player: Footballer, target: Vector2) -> bool:
 		for point: Vector2 in [teammate.global_position, _ai_xi_project_defender(teammate)]:
 			if point.distance_to(target) < 82.0:
 				return false
-			var progress := (point - player.global_position).dot(travel) / travel.length_squared()
+			var progress := (point - player.global_position).dot(travel) / travel_sq
 			if progress > 0.18 and progress <= 1.0 and point.distance_to(player.global_position + travel * progress) < 46.0:
 				return false
 	var nearest_marker := INF
@@ -3707,12 +3731,12 @@ func _ai_xi_vision_support_run(player: Footballer, target: Vector2) -> bool:
 			if point.distance_to(target) < 110.0:
 				return false
 			# A marker already behind the runner is not an obstacle.
-			var progress := (point - player.global_position).dot(travel) / travel.length_squared()
+			var progress := (point - player.global_position).dot(travel) / travel_sq
 			if progress > 0.12 and progress <= 1.0 and point.distance_to(player.global_position + travel * progress) < 55.0:
 				return false
 			if _ai_xi_lane_point_gap(point, origin, corridor, corridor_sq, target) < 70.0:
 				return false
-	return nearest_marker <= 140.0 + 40.0 * vision
+	return continuing or nearest_marker <= 140.0 + 40.0 * vision
 
 
 func _ai_xi_lane_point_gap(
@@ -6083,6 +6107,7 @@ func _check_goal() -> void:
 		_score_goal(1)
 
 func _score_goal(team_id: int) -> void:
+	ai_xi_vision_run_memory.clear()
 	if goal_restart_active or kickoff_active or set_piece_active:
 		return
 	_cancel_committed_slides()
@@ -6452,6 +6477,7 @@ static func ai_penalty_aim_from_roll(roll: float) -> float:
 
 
 func _prepare_set_piece(kind: String, team_id: int, spot: Vector2, out_position: Vector2 = Vector2.INF) -> void:
+	ai_xi_vision_run_memory.clear()
 	_reset_xi_throw()
 	_cancel_committed_slides()
 	_cancel_shot_charge()
@@ -7078,6 +7104,7 @@ func _kickoff_position(team_id: int, player: Footballer) -> Vector2:
 	return player.home_position
 
 func _prepare_kickoff(team_id: int, is_initial: bool) -> void:
+	ai_xi_vision_run_memory.clear()
 	_reset_xi_throw()
 	_cancel_committed_slides()
 	_cancel_shot_charge()

@@ -22,7 +22,7 @@ export default function FootballManagerDesk({ club, season, standings, onNavigat
         <div>
           <small>Despacho del míster · Liga</small>
           <strong>{club.name}</strong>
-          <span>Jornada {season.currentRound} de {season.rounds.length} · Temporada en curso</span>
+          <span>Jornada {season.currentRound} de {season.rounds.length} · {finished ? 'Temporada completada' : 'Temporada en curso'}</span>
         </div>
       </header>
       <div className="football-manager-desk__overview">
@@ -82,7 +82,7 @@ export default function FootballManagerDesk({ club, season, standings, onNavigat
         <ul className="football-manager-desk__stats-players">
           {stats.players.map(player => <li key={player.id}>
             <strong>{player.name} · {player.role}</strong>
-            <span>{player.starts} titularidades · Fatiga {player.fatigue}%</span>
+            <span>{player.starts} {player.starts === 1 ? 'titularidad' : 'titularidades'} · Fatiga {player.fatigue}%</span>
             <span>Nivel {player.progression.level} · XP {player.progression.xp}</span>
             <progress aria-label={'Progreso al siguiente nivel de ' + player.name} value={player.progression.xpIntoLevel} max={player.progression.xpIntoLevel + player.progression.xpToNextLevel} />
             {player.scoutingGrowth.length > 0 ? <span data-earned-scouting>Mejoras: {player.scoutingGrowth.map(({label,base,value,gain}) => label + ' ' + base + ' → ' + value + ' (+' + gain + ')').join(' · ')}</span> : null}
