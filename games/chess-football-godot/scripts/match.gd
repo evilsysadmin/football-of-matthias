@@ -4855,12 +4855,11 @@ func _tackle_hitbox(
 func _standing_tackle_body_reachable(tackler: Footballer, victim: Footballer, aggressive: bool = false) -> bool:
 	if match_team_size != 11 or aggressive or tackler.tackle_aggressive_active():
 		return true
-	if tackler.global_position.distance_squared_to(victim.global_position) <= XI_STANDING_TACKLE_BODY_RANGE * XI_STANDING_TACKLE_BODY_RANGE:
-		return true
-	# E cut/feint already samples the real displaced ball, not a phantom
-	# torso target. Preserve its existing directional boot-contact geometry
-	# and attempt radius rather than imposing a second, incompatible range.
-	return _tackle_contact_target(victim) != victim.global_position
+	# Retain the proven 64-unit standing limit for ordinary challenges.
+	# E cut/feint uses the actual displaced ball, but must obey that same
+	# finite limit rather than bypassing reach altogether.
+	var target := _tackle_contact_target(victim)
+	return tackler.global_position.distance_squared_to(target) <= XI_STANDING_TACKLE_BODY_RANGE * XI_STANDING_TACKLE_BODY_RANGE
 
 
 func _tackle_attempt_range(tackler: Footballer, aggressive_override: bool = false) -> float:
