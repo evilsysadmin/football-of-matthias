@@ -174,14 +174,44 @@ try{
   }
   await page.getByRole('button',{name:'Elegir FC Matthias'}).click();
   await page.locator('.chess-football-entry__development > summary').click();
-  const firstPlayer=page.locator('.chess-football-entry__player-card').first();
+  const squad=page.locator('[data-squad-summary]');
+  const playerCards=page.locator('.chess-football-entry__development li > .chess-football-entry__player-card');
+  await squad.locator('summary').click();
+  await squad.locator('summary').evaluate(el=>el.scrollIntoView({block:'start',inline:'nearest'}));
+  assert.ok(await squad.getByText('Media del equipo',{exact:true}).isVisible());
+  assert.equal(await squad.locator('.chess-football-entry__scouting dt').count(),8);
+  assert.ok(await squad.getByText('Visión',{exact:true}).isVisible());
+  assert.ok(await squad.getByText(/Plantilla de carrera/).isVisible());
+  await page.screenshot({path:resolve(out,viewport.width+'-scouting-team.png')});
+  await squad.locator('summary').click();
+  const firstPlayer=playerCards.first();
   await firstPlayer.locator('summary').click();
   await firstPlayer.locator('summary').evaluate(el=>el.scrollIntoView({block:'start',inline:'nearest'}));
   assert.ok(await firstPlayer.getByText('Portero de reflejos felinos',{exact:false}).isVisible());
-  assert.equal(await firstPlayer.locator('.chess-football-entry__scouting dt').count(),7);
+  assert.equal(await firstPlayer.locator('.chess-football-entry__scouting dt').count(),8);
+  assert.ok(await firstPlayer.getByText('Visión',{exact:true}).isVisible());
   assert.equal(await page.locator('.chess-football-entry').evaluate(el=>el.scrollWidth<=el.clientWidth),true,'Manager must not overflow horizontally');
   await page.screenshot({path:resolve(out,viewport.width+'-scouting-card.png')});
   await firstPlayer.screenshot({path:resolve(out,viewport.width+'-scouting-detail.png')});
+  await page.getByLabel('Ordenar plantilla').selectOption('vision');
+  assert.ok((await playerCards.first().locator('summary').innerText()).includes('Sergio Cano'));
+  await page.getByLabel('Plantilla a consultar').selectOption('eleven');
+  assert.equal(await playerCards.count(),11);
+  assert.ok(await squad.getByText('11 futbolistas · XI de referencia',{exact:true}).isVisible());
+  await page.getByLabel('Ordenar plantilla').evaluate(el=>el.scrollIntoView({block:'start',inline:'nearest'}));
+  if(viewport.width<=740){
+    const selectBox=await page.getByLabel('Ordenar plantilla').boundingBox();
+    const logoutBox=await page.getByRole('button',{name:'Salir de ShadowOps ID'}).boundingBox();
+    assert.ok(selectBox && logoutBox && selectBox.y>=logoutBox.y+logoutBox.height,'Mobile sorting must remain below fixed logout action');
+  }
+  await squad.locator('summary').click();
+  assert.equal(await squad.locator('.chess-football-entry__scouting dt').count(),8);
+  await squad.locator('summary').evaluate(el=>el.scrollIntoView({block:'start',inline:'nearest'}));
+  await page.screenshot({path:resolve(out,viewport.width+'-scouting-team-xi.png')});
+  await squad.locator('summary').click();
+  assert.ok(await page.getByText('XI de referencia · 4-3-3.',{exact:false}).isVisible());
+  assert.equal(await page.locator('.chess-football-entry').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+  await page.screenshot({path:resolve(out,viewport.width+'-scouting-xi.png')});
   assert.equal(errors.length,0,errors.join('\n'));await page.close();
  }
  // A fresh career browser must not inherit the artificial release B from
