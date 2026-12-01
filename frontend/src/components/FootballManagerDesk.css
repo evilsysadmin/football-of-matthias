@@ -48,3 +48,7 @@
 .football-manager-desk__stats-players li { display: grid; gap: .25rem; min-width: 0; padding: .6rem; border-radius: 6px; background: rgba(255,255,255,.05); overflow-wrap: anywhere; }
 .football-manager-desk__stats-players span { color: #d3dfc7; font-size: .8rem; }
 .football-manager-desk__stats-players progress { width: 100%; height: .45rem; accent-color: #b8d4a6; }
+
+.football-manager-desk__venue-stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,170px),1fr)); gap: .45rem; }
+.football-manager-desk__venue-stats > section { min-width: 0; padding: .6rem; border-radius: 6px; background: rgba(255,255,255,.05); }
+.football-manager-desk__venue-stats p { margin: .25rem 0 0; }

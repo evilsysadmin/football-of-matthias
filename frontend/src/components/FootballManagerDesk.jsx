@@ -63,6 +63,19 @@ export default function FootballManagerDesk({ club, season, standings, onNavigat
           ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
         </dl>
         <p>Últimos cinco partidos: {stats.recentForm.length ? stats.recentForm.map(value => ({V:'Victoria', E:'Empate', D:'Derrota'})[value]).join(' · ') : 'Sin partidos todavía'}</p>
+        <h3>En casa y a domicilio</h3>
+        <div className="football-manager-desk__venue-stats" aria-label="Balance por sede">
+          {[['En casa', stats.home], ['A domicilio', stats.away]].map(([label, record]) => (
+            <section key={label} aria-label={label}>
+              <strong>{label}</strong>
+              {record.played ? <>
+                <p>{record.played} {record.played === 1 ? 'partido' : 'partidos'} · {record.points} {record.points === 1 ? 'punto' : 'puntos'}</p>
+                <p>V {record.won} · E {record.drawn} · D {record.lost}</p>
+                <p>Goles a favor {record.scored} · En contra {record.conceded}</p>
+              </> : <p>Aún no hay partidos.</p>}
+            </section>
+          ))}
+        </div>
         <h3>Participación y evolución</h3>
         <p>Titularidades de esta temporada; nivel, XP y mejoras de scouting acumulados. Las mejoras de scouting se calculan para una futura integración con Godot; la liga actual usa ATQ, DEF y fatiga.</p>
         <ul className="football-manager-desk__stats-players">
