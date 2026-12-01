@@ -828,6 +828,21 @@ jobs:
             exit 1
           fi
           grep -q 'chess-football keeper motion smoke: OK' "$log"
+      - name: XI keeper sweeper, foot claim and outside-area distribution
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot="$GITHUB_WORKSPACE/.godot-ci/$GODOT_VERSION/godot"
+          log="$RUNNER_TEMP/football-xi-keeper-sweeper.log"
+          set +e
+          timeout 30s "$godot" --headless --quit-after 360 --path games/chess-football-godot --script res://tests/keeper_sweeper_smoke.gd 2>&1 | tee "$log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [[ "$status" -ne 0 ]] || grep -Eq 'SCRIPT ERROR:|Assertion failed|ERROR: Failed to load script|Parse Error:' "$log"; then
+            echo '::error::XI keeper sweeper decision contract failed.'
+            exit 1
+          fi
+          grep -q 'FOOTBALL_XI_KEEPER_SWEEPER_OK clubs=2' "$log"
       - name: Outfield frame advance and action poses in real 3D runtime
         shell: bash
         run: |
