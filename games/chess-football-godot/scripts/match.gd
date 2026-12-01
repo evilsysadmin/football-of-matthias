@@ -336,6 +336,8 @@ const DRIBBLE_AUTO_LOOKAHEAD := 132.0
 const DRIBBLE_AUTO_SIDELINE_WEIGHT := 0.34
 
 const KICKOFF_FREEZE_SECONDS := 1.10
+# Use the end of the existing kickoff wait for the authored wind-up.
+const XI_KICKOFF_WINDUP_SECONDS := 0.18
 const KICKOFF_AI_PASS_POWER := 430.0
 const KICKOFF_RECEIVER_INDEX := 3
 const KICKOFF_TEAM_HALF_GAP := 120.0
