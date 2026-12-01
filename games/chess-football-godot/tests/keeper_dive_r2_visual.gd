@@ -42,6 +42,11 @@ func _initialize() -> void:
 		var keeper: Footballer = game.teams[team_id][0]
 		var old_position: Vector2 = keeper.global_position
 		keeper.global_position = centre
+		# Each club's candidate review starts from the same real camera
+		# target. The previous legal save leaves the ball at the far goal
+		# (and may leave control on an outfielder), outside the next crop.
+		game.ball.release(Vector2.RIGHT, 0.0)
+		game.ball.global_position = centre
 		for _focus in range(4):
 			game.debug_focus_presentation()
 		presenter.sync_presentation(0.0, "broadcast")
@@ -154,7 +159,12 @@ func _initialize() -> void:
 		game.ball.set_physics_process(false)
 		game.ball.release(Vector2.RIGHT, 0.0)
 		var save_direction := 1.0 if team_id == 0 else -1.0
-		game.ball.global_position = centre + Vector2(0.0, save_direction * 50.0)
+		var save_goal := ChessFootballMath.goal_center(1 - team_id, game.match_pitch)
+		var save_position := save_goal + Vector2((1.0 if team_id == 0 else -1.0) * 250.0, 0.0)
+		keeper.global_position = save_position
+		game.ball.global_position = save_position + Vector2(0.0, save_direction * 50.0)
+		for _focus in range(4):
+			game.debug_focus_presentation()
 		game.ball.velocity = Vector2(-650.0 if team_id == 0 else 650.0, 0.0)
 		game.ball.flight_height = 0.0
 		assert(game.debug_try_keeper_save(keeper))
@@ -174,7 +184,7 @@ func _initialize() -> void:
 			assert(sprite.flip_h == (save_direction < 0.0))
 			assert(is_zero_approx(sprite.rotation.z))
 			assert(material.albedo_texture == live_bank.get_frame_texture(live_animation, frame_id))
-			assert(game.ball.carrier == keeper and keeper.global_position == centre)
+			assert(game.ball.carrier == keeper and keeper.global_position == save_position)
 			if frame_id == 0:
 				fixed_foot_y = sprite.position.y
 			else:

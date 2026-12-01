@@ -95,6 +95,14 @@ const KEEPER_SHORT_PASS_LANE_CLEARANCE := 72.0
 const KEEPER_SHORT_PASS_POWER := 520.0
 const KEEPER_CLEAR_POWER := 840.0
 const KEEPER_CLEAR_LIFT := 210.0
+# XI sweeper-keeper only pursues a claimable loose ball in a bounded
+# corridor near its own area; shots and closer field players take priority.
+const KEEPER_SWEEP_EXTRA_DEPTH := 130.0
+const KEEPER_SWEEP_SIDE_MARGIN := 100.0
+const KEEPER_SWEEP_MAX_BALL_SPEED := 360.0
+const KEEPER_SWEEP_LEAD_SECONDS := 0.18
+const KEEPER_SWEEP_RIVAL_MARGIN := 40.0
+const KEEPER_SWEEP_TEAMMATE_MARGIN := 70.0
 
 const AI_DECISION_INTERVAL := 0.28
 const AI_SHOOT_DISTANCE := 650.0
@@ -1306,7 +1314,14 @@ func _menu_change_view() -> void:
 	if not halftime_active:
 		_toggle_pause_menu()
 
+func _cancel_committed_slides() -> void:
+	for team in teams:
+		for player: Footballer in team:
+			player.cancel_xi_slide()
+
+
 func _freeze_match_interval() -> void:
+	_cancel_committed_slides()
 	_cancel_shot_charge()
 	_cancel_pass_charge()
 	set_piece_active = false
@@ -1424,7 +1439,7 @@ func contextual_help_text(touch: bool = false) -> String:
 	return (
 		"DEFIENDES · rival: entrada · mantén para segada · compañero: cambia"
 		if touch else
-		"DEFIENDES · E entrada · F segada · Q/Tab cambia · Shift sprint"
+		"DEFIENDES · E entrada · Shift+E segada · Q/Tab cambia · Shift sprint"
 	)
 
 func _show_action_feedback(cue: String) -> void:
@@ -1656,7 +1671,7 @@ func _handle_human(delta: float) -> void:
 	if match_team_size == 11 and Input.is_action_just_pressed("special_move"):
 		_handle_contextual_special(direction)
 	elif Input.is_action_just_pressed("tackle"):
-		_handle_contextual_e(direction, Input.is_action_pressed("sprint") and match_team_size != 11)
+		_handle_contextual_e(direction, Input.is_action_pressed("sprint"))
 	var pass_pressed := Input.is_action_pressed("pass_ball")
 	if pass_pressed and not desktop_pass_input_active:
 		desktop_pass_input_active = true
@@ -2224,6 +2239,12 @@ func _update_ai(delta: float) -> void:
 					and player != xi_breakaway_runner and not _xi_human_byline_attack()
 				)
 				target = _ai_spaced_target(player, target, preserve_outlet_lane)
+			# One existing leading outlet can recognize an earned forward
+			# run, rather than always jogging into a marked short triangle.
+			# Evaluate the final spaced target; neither team gains extra
+			# runners, speed multipliers, or automatic receiving privileges.
+			if team_has_ball and player != ball.carrier and _ai_xi_vision_support_run(player, target):
+				intensity = maxf(intensity, 1.0)
 			# Only the opposing team changes effort; human teammates remain unchanged.
 			if team_id == 1:
 				intensity = _ai_cpu_intensity(intensity)
@@ -3380,6 +3401,56 @@ func _ai_xi_human_lane_clearance_from(
 	return clearance
 
 
+# Vision converts an existing leading outlet into a genuine sprint only
+# when its observed marker is close, its forward path and the receiving
+# lane are open, and the runner has enough stamina. Shared by both clubs.
+# The recycler, defenders and manually controlled actor are never promoted.
+func _ai_xi_vision_support_run(player: Footballer, target: Vector2) -> bool:
+	if (
+		match_team_size != 11 or ball.carrier == null or ball.carrier.team_id != player.team_id
+		or player == ball.carrier or player == controlled or player.sent_off
+		or player.xi_collision_down_seconds > 0.0 or player.contact_stun_seconds > 0.0
+		or player.xi_slide_recovery_active() or player.action_lock_seconds > 0.0
+		or player.scouting_vision < 80 or player.stamina < 25.0 or player.sprint_exhausted
+		or not player.role in ["midfielder", "wing", "forward"]
+		or kickoff_active or goal_restart_active or set_piece_active
+	):
+		return false
+	var slots: Array = ai_xi_human_support_slots if player.team_id == 0 else ai_xi_support_rank_slots
+	if slots.is_empty() or slots[0] != player:
+		return false
+	var origin: Vector2 = ball.carrier.global_position
+	var travel: Vector2 = target - player.global_position
+	var forward := 1.0 if player.team_id == 0 else -1.0
+	var vision := clampf((float(player.scouting_vision) - 80.0) / 19.0, 0.0, 1.0)
+	if travel.length() < 90.0 or travel.length() > 380.0 + 100.0 * vision:
+		return false
+	if travel.x * forward < 65.0 or (target.x - origin.x) * forward < 60.0:
+		return false
+	if not match_pitch.has_point(target):
+		return false
+	var nearest_marker := INF
+	var corridor: Vector2 = target - origin
+	var corridor_sq := corridor.length_squared()
+	for rival: Footballer in teams[1 - player.team_id]:
+		if rival.sent_off:
+			continue
+		nearest_marker = minf(nearest_marker, rival.global_position.distance_to(player.global_position))
+		# Current and observed projected positions must leave BOTH the
+		# running lane and the pass corridor clear. No future inputs.
+		var projected := _ai_xi_project_defender(rival)
+		for point: Vector2 in [rival.global_position, projected]:
+			if point.distance_to(target) < 110.0:
+				return false
+			# A marker already behind the runner is not an obstacle.
+			var progress := (point - player.global_position).dot(travel) / travel.length_squared()
+			if progress > 0.12 and progress <= 1.0 and point.distance_to(player.global_position + travel * progress) < 55.0:
+				return false
+			if _ai_xi_lane_point_gap(point, origin, corridor, corridor_sq, target) < 70.0:
+				return false
+	return nearest_marker <= 140.0 + 40.0 * vision
+
+
 func _ai_xi_lane_point_gap(
 	point: Vector2, origin: Vector2, corridor: Vector2, length_sq: float, destination: Vector2
 ) -> float:
@@ -3671,9 +3742,13 @@ func _update_keeper_ai(player: Footballer, delta: float) -> void:
 		var kind := String(plan.get("kind", "hold"))
 		if kind == "hold":
 			return
-		player.play_action("pass", 0.72)
+		var outside_area := match_team_size == 11 and not _in_penalty_area(1 - player.team_id, player.global_position)
+		player.play_action("shoot" if outside_area and kind == "clear" else "pass", 0.72)
 		if audio_fx != null:
-			audio_fx.play_pass()
+			if outside_area and kind == "clear":
+				audio_fx.play_shot(0.9)
+			else:
+				audio_fx.play_pass()
 		if kind == "short":
 			var outlet: Footballer = plan.get("target")
 			if outlet != null:
@@ -3694,9 +3769,45 @@ func _update_keeper_ai(player: Footballer, delta: float) -> void:
 		return
 
 	keeper_distribution_started_at.erase(keeper_key)
+	var sweep: Variant = _keeper_sweep_target(player)
+	if sweep is Vector2:
+		player.move_ai(delta, sweep, 1.0)
+		return
 	var threat_target := _keeper_defensive_target(player)
 	var emergency := _keeper_reading_shot(player, threat_target.x)
 	player.move_ai(delta, threat_target, 1.0 if emergency else KEEPER_TRACK_INTENSITY)
+
+
+func _keeper_sweep_target(player: Footballer) -> Variant:
+	if (
+		match_team_size != 11 or ball.carrier != null or player.role != "keeper"
+		or player.keeper_save_active() or player.keeper_hold_active()
+		or kickoff_active or goal_restart_active or set_piece_active
+		or ball.flight_height > FIRST_TOUCH_SLOW_MAX_HEIGHT
+		or ball.velocity.length() > KEEPER_SWEEP_MAX_BALL_SPEED
+	):
+		return null
+	var own_goal := ChessFootballMath.goal_center(1 - player.team_id, match_pitch)
+	var forward := 1.0 if player.team_id == 0 else -1.0
+	var target := ChessFootballMath.clamp_to_pitch(
+		ball.global_position + ball.velocity * KEEPER_SWEEP_LEAD_SECONDS, match_pitch
+	)
+	var depth := (target.x - own_goal.x) * forward
+	if depth < KEEPER_LINE_OFFSET or depth > ChessFootballMath.penalty_area_depth(match_pitch) + KEEPER_SWEEP_EXTRA_DEPTH:
+		return null
+	if absf(target.y - own_goal.y) > ChessFootballMath.penalty_area_half_width(match_pitch) + KEEPER_SWEEP_SIDE_MARGIN:
+		return null
+	var keeper_distance := player.global_position.distance_to(target)
+	var vision_reach := clampf(680.0 + float(player.scouting_vision - 75) * 2.0, 620.0, 730.0)
+	if keeper_distance > vision_reach:
+		return null
+	for rival in teams[1 - player.team_id]:
+		if not rival.sent_off and rival.global_position.distance_to(target) + KEEPER_SWEEP_RIVAL_MARGIN < keeper_distance:
+			return null
+	for teammate in teams[player.team_id]:
+		if teammate != player and not teammate.sent_off and teammate.global_position.distance_to(target) + KEEPER_SWEEP_TEAMMATE_MARGIN < keeper_distance:
+			return null
+	return target
 
 
 # Positioning uses a modest near-post shuffle for distant play; close danger
@@ -3810,7 +3921,7 @@ func _keeper_distribution_plan(player: Footballer, distribution_age: float) -> D
 	var outlet: Footballer = _keeper_safe_outlet(player)
 	if outlet != null:
 		return {"kind": "short", "target": outlet}
-	if _keeper_under_pressure(player) or distribution_age >= KEEPER_DISTRIBUTION_WAIT_SECONDS:
+	if (match_team_size == 11 and not _in_penalty_area(1 - player.team_id, player.global_position)) or _keeper_under_pressure(player) or distribution_age >= KEEPER_DISTRIBUTION_WAIT_SECONDS:
 		return {"kind": "clear", "clear_y": _keeper_clear_y_bias(player)}
 	return {"kind": "hold"}
 
@@ -3840,6 +3951,8 @@ func _keeper_try_save(keeper: Footballer) -> bool:
 	if keeper.sent_off or keeper.role != "keeper" or ball.carrier != null:
 		return false
 	if keeper.keeper_dive_recovery_active():
+		return false
+	if match_team_size == 11 and not _in_penalty_area(1 - keeper.team_id, ball.global_position):
 		return false
 	if ball.velocity.length() < KEEPER_SAVE_MIN_SPEED:
 		return false
@@ -3875,7 +3988,9 @@ func _keeper_try_save(keeper: Footballer) -> bool:
 	keeper.begin_keeper_hold(hold_duration)
 	ball.record_keeper_shot_stop(keeper)
 	ball.attach_to(keeper)
-	if keeper.team_id == 0:
+	# XI keeps the goalkeeper autonomous after a save. The human still
+	# controls an outfielder and may explicitly switch if desired.
+	if keeper.team_id == 0 and match_team_size != 11:
 		_select_player(keeper)
 	return true
 
@@ -4975,8 +5090,8 @@ func _update_xi_human_tackle_buffer() -> void:
 	_try_tackle(tackler, aggressive)
 
 
-# XI: E is the ordinary contextual action even while Shift is held.
-# Legacy 5v5 keeps its historical sprint+E behavior for test parity.
+# XI: Shift+E commits a physical slide only without possession.
+# With the ball, E remains the normal contextual dribble. Legacy 5v5 unchanged.
 func _handle_contextual_e(direction: Vector2, sprinting: bool) -> void:
 	if controlled == null or controlled.sent_off:
 		return
@@ -4984,6 +5099,10 @@ func _handle_contextual_e(direction: Vector2, sprinting: bool) -> void:
 	_clear_xi_human_tackle_buffer()
 	if controlled.has_ball:
 		_try_dribble(direction, special)
+	elif match_team_size == 11 and sprinting:
+		if not (kickoff_active or goal_restart_active or set_piece_active or pause_menu_open) and (ball.carrier == null or ball.carrier.team_id != controlled.team_id):
+			if controlled.start_xi_slide(direction):
+				_show_action_feedback("SEGADA")
 	else:
 		if not _try_tackle(controlled, special):
 			_queue_xi_human_tackle(controlled, direction, special)
@@ -5390,7 +5509,7 @@ func _try_claim_loose_ball() -> void:
 				continue
 			# Committed slides must win the ball through their swept boot contact,
 			# not the ordinary proximity pickup (including the launch windup).
-			if match_team_size == 11 and player.xi_slide_committed:
+			if match_team_size == 11 and (player.xi_slide_committed or player.xi_slide_recovery_active()):
 				continue
 			var distance: float = player.global_position.distance_to(ball.global_position)
 			if distance < _first_touch_reach(player, speed) and distance < distances[player.team_id]:
@@ -5410,7 +5529,11 @@ func _try_claim_loose_ball() -> void:
 	if best != null:
 		ball.attach_to(best, match_team_size == 11)
 		if best.team_id == 0:
-			if not _maybe_complete_one_two(best):
+			if match_team_size == 11 and best.role == "keeper":
+				# A sweeper claim is a foot reception; keep human control on
+				# the outfield so goalkeeper distribution AI can run next tick.
+				_clear_one_two()
+			elif not _maybe_complete_one_two(best):
 				_select_player(best)
 		else:
 			_clear_one_two()
@@ -5675,6 +5798,7 @@ func _check_goal() -> void:
 func _score_goal(team_id: int) -> void:
 	if goal_restart_active or kickoff_active or set_piece_active:
 		return
+	_cancel_committed_slides()
 	score[team_id] += 1
 	last_goal_text = "GOAL · FC Matthias" if team_id == 0 else "GOAL · Real Enroque"
 	if audio_fx != null:
@@ -6041,6 +6165,7 @@ static func ai_penalty_aim_from_roll(roll: float) -> float:
 
 
 func _prepare_set_piece(kind: String, team_id: int, spot: Vector2) -> void:
+	_cancel_committed_slides()
 	_cancel_shot_charge()
 	_cancel_pass_charge()
 	set_piece_touch_target = null
@@ -6555,6 +6680,7 @@ func _kickoff_position(team_id: int, player: Footballer) -> Vector2:
 	return player.home_position
 
 func _prepare_kickoff(team_id: int, is_initial: bool) -> void:
+	_cancel_committed_slides()
 	_cancel_shot_charge()
 	_cancel_pass_charge()
 	penalty_human_ready = false

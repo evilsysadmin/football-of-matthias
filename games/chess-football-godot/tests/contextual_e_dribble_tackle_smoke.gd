@@ -2,7 +2,7 @@ extends SceneTree
 
 # Real XI actors and authoritative physical tackle path, not input mocks.
 # XI: E feints/cuts, F makes a long touch with possession or slides in defense.
-# Shift remains sprint ONLY. No double tap or animation/physics shortcuts.
+# Shift+E commits a physical XI slide without possession; E with ball stays contextual.
 func _reset_dribble(player: Footballer) -> void:
 	player.dribble_burst_seconds = 0.0
 	player.dribble_cooldown_seconds = 0.0
@@ -11,6 +11,7 @@ func _reset_dribble(player: Footballer) -> void:
 
 
 func _reset_tackle(player: Footballer) -> void:
+	player.cancel_xi_slide()
 	player.tackle_active_seconds = 0.0
 	player.tackle_cooldown_seconds = 0.0
 	player.tackle_recovery_seconds = 0.0
@@ -287,13 +288,33 @@ func _initialize() -> void:
 	assert(not defender.tackle_aggressive)
 	assert(game.score == initial_score)
 
-	# Shift+E must stay an ordinary tackle; dedicated F slides.
+	# Shift+E must enter the committed physical slide, not the legacy cone.
 	_reset_tackle(defender)
 	victim.global_position = center + Vector2(83, 0)
 	game.ball.attach_to(victim)
-	game._handle_contextual_e(Vector2.ZERO, true)
-	assert(defender.visual.animation == &"tackle")
-	assert(not defender.tackle_aggressive_active())
+	assert(game.contextual_help_text(false).contains("Shift+E segada"))
+	# Earlier movement checks resume on physics_frame. Synthetic Input
+	# edges belong to the idle input frame, as in the F/Q fixtures.
+	await process_frame
+	game.kickoff_active = false
+	game.goal_restart_active = false
+	game.set_piece_active = false
+	game.pause_menu_open = false
+	game._select_player(defender)
+	defender.contact_stun_seconds = 0.0
+	defender.xi_collision_down_seconds = 0.0
+	defender.stamina = defender.STAMINA_MAX
+	assert(defender.can_tackle() and not defender.has_ball)
+	Input.action_press("sprint")
+	Input.action_press("tackle")
+	assert(Input.is_action_pressed("sprint") and Input.is_action_just_pressed("tackle"))
+	game._handle_human(0.0)
+	Input.action_release("tackle")
+	Input.action_release("sprint")
+	assert(defender.visual.animation == &"slide_tackle", "Shift+E must launch slide through real input")
+	assert(defender.xi_slide_motion_active() and defender.xi_slide_recovery_active())
+	assert(game.ball.carrier == victim and game.xi_buffered_tackle_actor == null)
+	assert(game.action_feedback_text == "SEGADA")
 	_reset_tackle(defender)
 	victim.global_position = center + Vector2(108, 0)
 	game.ball.attach_to(victim)
@@ -438,6 +459,21 @@ func _initialize() -> void:
 	assert(game._update_xi_dribble_body_contacts() == "")
 	game.match_team_size = 11
 
+	# Restart cancels actual motion and recovery without refunding the launch.
+	var restart_slider: Footballer = game.teams[0][1]
+	_reset_tackle(restart_slider)
+	restart_slider.has_ball = false
+	restart_slider.contact_stun_seconds = 0.0
+	restart_slider.xi_collision_down_seconds = 0.0
+	restart_slider.stamina = restart_slider.STAMINA_MAX
+	assert(restart_slider.start_xi_slide(Vector2.RIGHT))
+	var paid_stamina: float = restart_slider.stamina
+	var paid_cooldown: float = restart_slider.tackle_cooldown_seconds
+	game._prepare_kickoff(0, false)
+	assert(not restart_slider.xi_slide_motion_active() and not restart_slider.xi_slide_recovery_active())
+	assert(restart_slider.velocity == Vector2.ZERO)
+	assert(restart_slider.stamina == paid_stamina and restart_slider.tackle_cooldown_seconds == paid_cooldown)
+
 	# The longer two-beat action is XI-only; the legacy five-a-side feint
 	# retains its exact old window and speed profile.
 	var historical = packed.instantiate()
@@ -460,5 +496,5 @@ func _initialize() -> void:
 	assert(historical.contextual_help_text(false).contains("E regate/entrada"))
 	assert(not historical.contextual_help_text(false).contains("E quieto"))
 
-	print("FOOTBALL_CONTEXTUAL_E_OK feint_cut_burst=1 technique=1 E_standing=1 repeated_E_no_slide=1 F_slide=1 shift_E_normal=1 physical_contact=1 xi_body_falls=1 fallen_auto_switch=1 delayed_claim_fall_guard=1 no_instant_reclaim=1 score_isolated=1")
+	print("FOOTBALL_CONTEXTUAL_E_OK feint_cut_burst=1 technique=1 E_standing=1 repeated_E_no_slide=1 F_slide=1 shift_E_physical_slide=1 restart_cancels_slide=1 physical_contact=1 xi_body_falls=1 fallen_auto_switch=1 delayed_claim_fall_guard=1 no_instant_reclaim=1 score_isolated=1")
 	quit(0)

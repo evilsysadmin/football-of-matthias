@@ -645,3 +645,15 @@
 .chess-football-entry__quick-version-content [role=alert] { color:#ffd6a3; font-weight:700; }
 @media(max-width:680px) { .chess-football-entry__quick-setup { padding:1rem .75rem; } .chess-football-entry__quick-levels { grid-template-columns:repeat(2,minmax(0,1fr)); gap:.45rem; } .chess-football-entry__quick-level { min-height:104px; padding:.65rem; } .chess-football-entry__quick-level.is-selected { padding:calc(.65rem - 1px); } .chess-football-entry__quick-kickoff { width:100%; } }
 
+
+/* The authenticated sign-out action is fixed above the scroll surface.
+   Give the long manager views a separate mobile header strip so controls
+   cannot slide underneath it. Quick match and the pitch keep their layout. */
+@media (max-width: 740px) {
+  .chess-football-entry[data-football-view="club"],
+  .chess-football-entry[data-football-view="season"] {
+    top: 64px;
+    min-height: 0;
+    height: calc(100dvh - 64px);
+  }
+}
