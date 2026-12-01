@@ -99,22 +99,25 @@ func _initialize() -> void:
 		ChessFootballMath.goal_crossbar_flight_height(eleven), eleven)
 	assert(String(left_bar.get("kind", "")) == "crossbar")
 	assert(is_equal_approx(float(left_bar["goal_x"]), left_x))
-	# Explicit shooting techniques release the actual ball and use its
-	# real gravity/ground friction. Same charge, different trajectories.
-	assert(InputMap.has_action("cycle_shot_style"))
+	# Real action modifiers choose technique at charge start. Releasing
+	# the modifier before Enter cannot change a committed shot.
 	var shooter: Footballer = game.teams[0][10]
 	game._select_player(shooter)
 	shooter.global_position = Vector2(right_x - 550.0, center_y)
 	shooter.velocity = Vector2.RIGHT * 100.0
 	var ground_speed: float = 0.0
-	for style in ["ground", "chip"]:
+	for sample in [["ground", "shot_ground_modifier", "RASO"], ["chip", "shot_chip_modifier", "VASELINA"], ["power", "sprint", "PEPINAZO DIRECTO"]]:
+		var style: String = sample[0]
+		var modifier: String = sample[1]
+		assert(InputMap.has_action(modifier))
 		game.ball.attach_to(shooter)
-		assert(game._cycle_xi_shot_style())
-		if style == "chip":
-			assert(game._cycle_xi_shot_style())
+		Input.action_press(modifier)
+		game._begin_desktop_shot_charge(0.4)
+		Input.action_release(modifier)
 		assert(game.xi_shot_style == style)
-		game.debug_force_shot_charge(0.75, 0.4)
-		assert(game._xi_shot_style_label(0.75) == ("RASO" if style == "ground" else "VASELINA"))
+		var ratio := 0.75 if style != "power" else 0.05
+		game.shot_charge_seconds = ratio * game.SHOT_CHARGE_SECONDS
+		assert(game._xi_shot_style_label(ratio) == sample[2])
 		game.debug_release_charged_shot()
 		assert(game.ball.carrier == null and game.ball.last_release_was_shot)
 		assert(game.xi_shot_style == "auto")
@@ -123,18 +126,25 @@ func _initialize() -> void:
 			assert(game.ball.vertical_velocity == 0.0)
 			game.ball.tick_ball(0.10)
 			assert(game.ball.flight_height == 0.0)
-		else:
+		elif style == "chip":
 			assert(game.ball.velocity.length() < ground_speed)
 			assert(game.ball.vertical_velocity > 200.0)
 			game.ball.tick_ball(0.10)
 			assert(game.ball.flight_height > 20.0)
+		else:
+			assert(game.ball.velocity.length() > ground_speed)
+			assert(game.ball.vertical_velocity <= 140.0)
 	game.ball.attach_to(shooter)
-	assert(game._cycle_xi_shot_style())
-	game._cancel_shot_charge()
+	game._begin_desktop_shot_charge(0.0)
 	assert(game.xi_shot_style == "auto")
+	game._cancel_shot_charge()
 	game.match_team_size = 5
-	assert(not game._cycle_xi_shot_style())
+	Input.action_press("sprint")
+	game._begin_desktop_shot_charge(0.0)
+	Input.action_release("sprint")
+	assert(game.xi_shot_style == "auto")
+	game._cancel_shot_charge()
 	game.match_team_size = 11
-	print("FOOTBALL_XI_SHOT_STYLES_OK ground=true chip=true actual_ball=true legacy=true")
+	print("FOOTBALL_XI_SHOT_STYLES_OK ground=true chip=true power=true modifier_latched=true legacy=true")
 	print("FOOTBALL_XI_GOAL_LINE_OK full_pitch=1 no_old_goal=1 woodwork=1 both_sides=1 legacy=unchanged")
 	quit(0)

@@ -410,7 +410,6 @@ const PASS_SHORT_MAX_RATIO := 0.24
 const PASS_LONG_MIN_RATIO := 0.72
 
 const SHOT_CHARGE_SECONDS := 0.90
-const XI_SHOT_STYLES := ["auto", "ground", "chip"]
 const SHOT_MIN_POWER := 430.0
 const SHOT_MAX_POWER := 1260.0
 const SHOT_DRIVE_MAX_RATIO := 0.24
@@ -1412,7 +1411,7 @@ func _exit_to_host() -> void:
 # holds the ball. The 5v5 historical test fixture retains its old strip.
 func contextual_help_text(touch: bool = false) -> String:
 	if match_team_size != 11:
-		return "WASD/Flechas · Shift sprint · Space pase · Enter tiro · C tipo de tiro · E regate/entrada · Shift+E segada · Q/Tab jugador cercano · V vista · ESC menú"
+		return "WASD/Flechas · Shift sprint · Space pase · Enter tiro · E regate/entrada · Shift+E segada · Q/Tab jugador cercano · V vista · ESC menú"
 	if kickoff_active or goal_restart_active:
 		return "REANUDACIÓN · espera al saque" if touch else "REANUDACIÓN · espera al saque · V vista · ESC menú"
 	if ball == null or ball.carrier == null:
@@ -1434,7 +1433,7 @@ func contextual_help_text(touch: bool = false) -> String:
 		return (
 			"ATACAS · compañero: pase · portería: tiro · césped libre: regate"
 			if touch else
-			"ATACAS · Space pase · Enter tiro · C tipo de tiro · E amago/recorte · F toque largo"
+			"ATACAS · Space pase · Enter tiro (Shift potente / Ctrl raso / C vaselina) · E quieto: amago · E en marcha: recorte · F toque largo"
 		)
 	if ball.carrier.team_id == 0:
 		return "ATACAMOS · toca un compañero para controlarlo" if touch else "ATACAMOS · Q/Tab cambia jugador · WASD mueve · Shift sprint"
@@ -1686,11 +1685,9 @@ func _handle_human(delta: float) -> void:
 		if pass_charging and pass_directional_charge:
 			_release_charged_pass()
 
-	if Input.is_action_just_pressed("cycle_shot_style"):
-		_cycle_xi_shot_style()
 	if Input.is_action_just_pressed("shoot_ball") and ball.carrier == controlled:
 		_cancel_pass_charge()
-		_begin_shot_charge(direction.y)
+		_begin_desktop_shot_charge(direction.y)
 	if shot_charging:
 		shot_charge_seconds = minf(SHOT_CHARGE_SECONDS, shot_charge_seconds + delta)
 		if absf(direction.y) > 0.18:
@@ -1714,10 +1711,11 @@ func _handle_human(delta: float) -> void:
 				pass_target = null
 			pass_charge_seconds = minf(PASS_CHARGE_SECONDS, pass_charge_seconds + delta)
 
-func _begin_shot_charge(initial_aim_y: float = 0.0) -> void:
+func _begin_shot_charge(initial_aim_y: float = 0.0, style: String = "auto") -> void:
 	if controlled != null and controlled.keeper_dive_recovery_active():
 		return
 	_cancel_pass_charge()
+	xi_shot_style = style if match_team_size == 11 and not set_piece_active and style in ["ground", "chip", "power"] else "auto"
 	shot_charging = true
 	shot_charge_seconds = 0.0
 	shot_aim_y_input = clampf(initial_aim_y, -1.0, 1.0)
@@ -1757,13 +1755,19 @@ func _shot_profile_name(ratio: float) -> String:
 
 # Explicit shot technique is independent of the existing charge curve.
 # The default and all five-a-side/penalty mechanics remain unchanged.
-func _cycle_xi_shot_style() -> bool:
-	if match_team_size != 11 or set_piece_active or controlled == null or ball.carrier != controlled or controlled.role == "keeper":
-		return false
-	var index := XI_SHOT_STYLES.find(xi_shot_style)
-	xi_shot_style = XI_SHOT_STYLES[(index + 1) % XI_SHOT_STYLES.size()]
-	_show_action_feedback("TIRO: " + _xi_shot_style_label(_shot_charge_ratio()))
-	return true
+# Capture the modifier when Enter starts charging, not when it is released.
+# A player may let go of Shift while aiming without changing the technique.
+func _begin_desktop_shot_charge(initial_aim_y: float) -> void:
+	var style := "auto"
+	if match_team_size == 11 and not set_piece_active and controlled != null and controlled.role != "keeper":
+		# Explicit loft takes priority, then grounded drive, then power.
+		if Input.is_action_pressed("shot_chip_modifier"):
+			style = "chip"
+		elif Input.is_action_pressed("shot_ground_modifier"):
+			style = "ground"
+		elif Input.is_action_pressed("sprint"):
+			style = "power"
+	_begin_shot_charge(initial_aim_y, style)
 
 
 func _xi_shot_style_label(ratio: float) -> String:
@@ -1772,6 +1776,8 @@ func _xi_shot_style_label(ratio: float) -> String:
 			return "RASO"
 		if xi_shot_style == "chip":
 			return "VASELINA"
+		if xi_shot_style == "power":
+			return "PEPINAZO DIRECTO"
 	return _shot_profile_name(ratio)
 
 
@@ -1785,6 +1791,9 @@ func _xi_shot_parameters(style: String, ratio: float) -> Vector2:
 		elif style == "chip":
 			power = lerpf(400.0, 780.0, r)
 			lift = lerpf(350.0, 590.0, r)
+		elif style == "power":
+			power = lerpf(1050.0, SHOT_MAX_POWER, r)
+			lift = lerpf(80.0, 140.0, r)
 	return Vector2(power, lift)
 
 
