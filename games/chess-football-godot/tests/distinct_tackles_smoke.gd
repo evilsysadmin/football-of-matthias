@@ -2,7 +2,10 @@ extends SceneTree
 
 # A genuine standalone slide state permits new R2 art later. Today its frames
 # must remain byte-identical to canonical tackle, without affecting physics.
+const SlideContact = preload("res://scripts/football_slide_contact.gd")
+
 func _initialize() -> void:
+	_verify_slide_geometry()
 	var packed := load("res://main.tscn") as PackedScene
 	assert(packed != null)
 	var match_node = packed.instantiate()
@@ -49,3 +52,31 @@ func _initialize() -> void:
 		assert(is_equal_approx(player.tackle_recovery_seconds, 0.68))
 	print("football separate standing/slide tackles with canonical fallback: OK")
 	quit(0)
+
+
+func _verify_slide_geometry() -> void:
+	var start := Vector2.ZERO
+	var finish := Vector2(30, 0)
+	# A ball far beyond the actual foot segment cannot be stolen.
+	assert(is_inf(SlideContact.first_contact_fraction(start, finish, Vector2(80, 0), Vector2(80, 0), 8.0)))
+	# True contact can occur between the two 60 Hz samples.
+	var ball_hit := SlideContact.first_contact_fraction(start, finish, Vector2(20, 0), Vector2(20, 0), 5.0)
+	var body_hit := SlideContact.first_contact_fraction(start, finish, Vector2(28, 0), Vector2(28, 0), 5.0)
+	assert(is_equal_approx(ball_hit, 0.5))
+	assert(SlideContact.classify(ball_hit, body_hit) == "ball_first")
+	assert(SlideContact.classify(body_hit, ball_hit) == "body_first")
+	assert(SlideContact.classify(ball_hit, ball_hit) == "body_first")
+	assert(SlideContact.classify(INF, INF) == "none")
+	assert(SlideContact.classify(ball_hit, INF) == "ball_first")
+	assert(SlideContact.classify(INF, body_hit) == "body_first")
+	# Relative motion: a moving target can cross the foot within one tick.
+	assert(is_equal_approx(SlideContact.first_contact_fraction(start, finish, Vector2(15, 20), Vector2(15, -20), 5.0), 0.4))
+	assert(is_inf(SlideContact.first_contact_fraction(start, finish, Vector2(10, 0), Vector2(40, 0), 5.0)))
+	assert(is_inf(SlideContact.first_contact_fraction(start, finish, Vector2(15, 10), Vector2(15, 10), 5.0)))
+	assert(SlideContact.first_contact_fraction(start, start, start, start, 5.0) == 0.0)
+	assert(is_inf(SlideContact.first_contact_fraction(start, start, Vector2(20, 0), Vector2(20, 0), 5.0)))
+	assert(is_inf(SlideContact.first_contact_fraction(start, finish, start, start, -1.0)))
+	assert(is_inf(SlideContact.first_contact_fraction(start, finish, Vector2(NAN, 0), start, 5.0)))
+	# Horizontal mirror preserves time-of-impact.
+	assert(is_equal_approx(SlideContact.first_contact_fraction(-start, -finish, Vector2(-20, 0), Vector2(-20, 0), 5.0), ball_hit))
+	print("FOOTBALL_XI_SLIDE_SWEEP_OK ball_first=true body_first=true moving_target=true no_remote_contact=true")
