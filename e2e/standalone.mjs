@@ -178,10 +178,18 @@ try{
   await firstPlayer.locator('summary').click();
   await firstPlayer.locator('summary').evaluate(el=>el.scrollIntoView({block:'start',inline:'nearest'}));
   assert.ok(await firstPlayer.getByText('Portero de reflejos felinos',{exact:false}).isVisible());
-  assert.equal(await firstPlayer.locator('.chess-football-entry__scouting dt').count(),7);
+  assert.equal(await firstPlayer.locator('.chess-football-entry__scouting dt').count(),8);
+  assert.ok(await firstPlayer.getByText('Visión',{exact:true}).isVisible());
   assert.equal(await page.locator('.chess-football-entry').evaluate(el=>el.scrollWidth<=el.clientWidth),true,'Manager must not overflow horizontally');
   await page.screenshot({path:resolve(out,viewport.width+'-scouting-card.png')});
   await firstPlayer.screenshot({path:resolve(out,viewport.width+'-scouting-detail.png')});
+  await page.getByLabel('Ordenar plantilla').selectOption('vision');
+  assert.ok((await page.locator('.chess-football-entry__player-card').first().locator('summary').innerText()).includes('Sergio Cano'));
+  await page.getByLabel('Plantilla a consultar').selectOption('eleven');
+  assert.equal(await page.locator('.chess-football-entry__player-card').count(),11);
+  assert.ok(await page.getByText('XI de referencia · 4-3-3.',{exact:false}).isVisible());
+  assert.equal(await page.locator('.chess-football-entry').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+  await page.screenshot({path:resolve(out,viewport.width+'-scouting-xi.png')});
   assert.equal(errors.length,0,errors.join('\n'));await page.close();
  }
  // Staging cloud activation is explicitly gated by server session state.

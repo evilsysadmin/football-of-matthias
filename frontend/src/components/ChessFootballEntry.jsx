@@ -8,7 +8,8 @@ import { FOOTBALL_TRAINING_PLANS } from '../footballManagerTraining.js';
 import { getDevelopedFootballRoster, FOOTBALL_MAX_GROWTH_PER_ATTRIBUTE } from '../footballManagerDevelopment.js';
 import { createFootballCareer, editFootballCareer, playFootballCareerRound, startNextFootballSeason, FOOTBALL_CAREER_MAX_SEASONS, readFootballCareer, replayFootballCareer, writeFootballCareer } from '../footballManagerCareer.js';
 import { getFootballClubRoster, getDefaultFootballLineup, FOOTBALL_FIVE_POSITIONS, getFootballFatigue } from '../footballManagerRoster.js';
-import { FOOTBALL_SCOUTING_ATTRIBUTES } from '../footballPlayerProfiles.js';
+import { FOOTBALL_TEAM_SCOUTING_ATTRIBUTES, footballSquadScouting } from '../footballSquadScouting.js';
+import { getFootballElevenMatchStarters } from '../footballElevenRoster.js';
 import { FOOTBALL_QUICK_DIFFICULTIES, DEFAULT_FOOTBALL_QUICK_DIFFICULTY, FOOTBALL_QUICK_DURATIONS, DEFAULT_FOOTBALL_QUICK_DURATION } from '../footballQuickDifficulty.js';
 import { resolveChessFootballGodotUrl } from '../chessFootballGodotRuntime.js';
 import { FOOTBALL_BUILD_ID } from '../releaseUpdate.js';
@@ -57,29 +58,53 @@ function FootballQuickVersionDetails() {
   );
 }
 
-function FootballSquadDevelopment({ players }) {
+function FootballSquadDevelopment({ players, club }) {
+  const [scope, setScope] = useState('career');
+  const [order, setOrder] = useState('roster');
+  const reference = scope === 'eleven' && club;
+  const rows = footballSquadScouting(reference ? getFootballElevenMatchStarters(club) : players, order);
   const grown = players.filter((player) => player.attackGrowth || player.defenseGrowth).length;
   return (
     <details className="chess-football-entry__development" aria-label="Fichas de la plantilla">
       <summary>Plantilla · {players.length} futbolistas{grown ? ` · ${grown} mejorados` : ''}</summary>
-      <p>Abre cada ficha para ver su biografía y sus siete atributos (1–99). La GRL pondera su posición. En Partido rápido, los siete atributos ya influyen en el partido (velocidad, resistencia, técnica, pase, remate, defensa y portería). La liga mánager sigue usando ATQ, DEF y fatiga.</p>
+      <p>Compara los atributos (1–99) y abre cada ficha para ver su perfil completo. Visión mide la lectura del juego; la liga mánager sigue usando ATQ, DEF y fatiga. La GRL conserva su ponderación actual.</p>
+      <div className="chess-football-entry__lineup-slots">
+        {club ? (
+          <label><span>Plantilla a consultar</span>
+            <select aria-label="Plantilla a consultar" value={scope} onChange={(event) => setScope(event.target.value)}>
+              <option value="career">Carrera · fútbol 5</option>
+              <option value="eleven">XI · alineación de referencia</option>
+            </select>
+          </label>
+        ) : null}
+        <label><span>Ordenar por</span>
+          <select aria-label="Ordenar plantilla" value={order} onChange={(event) => setOrder(event.target.value)}>
+            <option value="roster">Posición en la plantilla</option>
+            <option value="overall">GRL</option>
+            {FOOTBALL_TEAM_SCOUTING_ATTRIBUTES.map(({key, label}) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+      </div>
+      {reference ? <p>XI de referencia · 4-3-3. Estos perfiles base no son la alineación ni las mejoras de tu carrera estadística.</p> : null}
       <ul>
-        {players.map((player) => (
+        {rows.map((player) => (
           <li key={player.id}>
             <details className="chess-football-entry__player-card">
               <summary>
-                <span><strong>{player.name}</strong><small>{player.role} · {player.age} años · {player.starts} titularidades</small></span>
+                <span><strong>{player.name}</strong><small>{player.role} · {player.age} años{reference ? '' : ` · ${player.starts} titularidades`}</small>
+                  <small>VIS {player.scouting.vision} · VEL {player.scouting.pace} · RES {player.scouting.stamina}{order !== 'roster' && order !== 'overall' && !['vision','pace','stamina'].includes(order) ? ` · ${FOOTBALL_TEAM_SCOUTING_ATTRIBUTES.find(a => a.key === order)?.label} ${player.scouting[order]}` : ''}</small>
+                </span>
                 <b>GRL {player.overall}</b>
               </summary>
               <p>{player.bio}</p>
               <dl className="chess-football-entry__scouting">
-                {FOOTBALL_SCOUTING_ATTRIBUTES.map(({ key, label }) => (
+                {FOOTBALL_TEAM_SCOUTING_ATTRIBUTES.map(({ key, label }) => (
                   <div key={key}><dt>{label}</dt><dd>{player.scouting[key]}</dd></div>
                 ))}
               </dl>
-              <p className="chess-football-entry__player-growth">
+              {!reference ? <p className="chess-football-entry__player-growth">
                 Simulación actual: ATQ {player.attack}{player.attackGrowth ? ` (+${player.attackGrowth})` : ''} · DEF {player.defense}{player.defenseGrowth ? ` (+${player.defenseGrowth})` : ''}
-              </p>
+              </p> : null}
             </details>
           </li>
         ))}
@@ -438,7 +463,7 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
                 <p>Liga de seis clubes y diez jornadas, con quinteto y fatiga. La carrera se guarda {careerStorage==='mongo'?'en Mongo con tu ShadowOps ID':'en este dispositivo'}; los partidos Godot aún van por separado.</p>
               </div>
             ) : null}
-            {selectedClub ? <FootballSquadDevelopment players={developedRoster} /> : null}
+            {selectedClub ? <FootballSquadDevelopment players={developedRoster} club={selectedClub} /> : null}
             {replacePending ? (
               <div className="chess-football-entry__career-confirm" role="group" aria-label="Confirmar nueva temporada">
                 <p>Ya existe una carrera guardada. Crear otra sustituirá su historial, resultados y fatiga. Esta acción no se puede deshacer.</p>
@@ -525,8 +550,8 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
                       );
                     })}
                   </div>
-                  <FootballSquadDevelopment players={developedRoster} />
                 </details>
+                <FootballSquadDevelopment players={developedRoster} club={selectedClub} />
               </section>
             ) : null}
             {season && season.currentRound < season.rounds.length ? (
@@ -577,7 +602,7 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
             ) : (
               <section className="chess-football-entry__lineup" aria-label="Plantilla al cierre" data-manager-section="squad" tabIndex={-1}>
                 <p>Temporada completada. La clasificación final ya está calculada.</p>
-                <FootballSquadDevelopment players={developedRoster} />
+                <FootballSquadDevelopment players={developedRoster} club={selectedClub} />
               </section>
             )}
             {season?.currentRound === season?.rounds.length && season ? (
