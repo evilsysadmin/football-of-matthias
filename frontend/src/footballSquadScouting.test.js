@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { FOOTBALL_MANAGER_CLUBS } from './footballManagerClubs.js';
 import { getFootballClubRoster } from './footballManagerRoster.js';
 import { getFootballElevenMatchStarters } from './footballElevenRoster.js';
-import { FOOTBALL_MATCH_VISION, FOOTBALL_TEAM_SCOUTING_ATTRIBUTES, footballSquadScouting, footballSquadSummary } from './footballSquadScouting.js';
+import { FOOTBALL_MATCH_VISION, FOOTBALL_TEAM_SCOUTING_ATTRIBUTES, footballSquadScouting, footballSquadSummary, footballCompareSquadPlayers } from './footballSquadScouting.js';
 
 describe('Football · visible squad scouting', () => {
   it('mirrors exactly the 72 authoritative Godot vision ratings without changing career stats', () => {
@@ -48,5 +48,23 @@ describe('Football · visible squad scouting', () => {
     const players = getFootballClubRoster({id:'custom-legacy',level:3});
     expect(footballSquadScouting(players,'pace').map(p => p.scouting.pace)).toEqual(players.map(p => p.scouting.pace).sort((a,b)=>b-a));
     expect(footballSquadScouting(players).every(p => p.scouting.vision === 75)).toBe(true);
+  });
+});
+
+describe('Football · direct squad comparison', () => {
+  it('compares eight real attributes and preserves the source rows', () => {
+    const rows = footballSquadScouting(getFootballClubRoster(FOOTBALL_MANAGER_CLUBS[0]));
+    const before = JSON.stringify(rows);
+    const a = rows.find(p => p.id.endsWith('-med-1'));
+    const b = rows.find(p => p.id.endsWith('-del-1'));
+    const result = footballCompareSquadPlayers(rows,a.id,b.id);
+    expect(result.attributes).toHaveLength(8);
+    expect(result.attributes.find(x=>x.key==='vision')).toMatchObject({left:93,right:65,difference:28});
+    expect(result.attributes.find(x=>x.key==='pace')).toMatchObject({left:71,right:90,difference:-19});
+    expect(footballCompareSquadPlayers(rows,b.id,a.id).attributes.find(x=>x.key==='vision').difference).toBe(-28);
+    expect(JSON.stringify(rows)).toBe(before);
+    expect(footballCompareSquadPlayers(rows,a.id,a.id)).toBeNull();
+    expect(footballCompareSquadPlayers(rows,a.id,'missing')).toBeNull();
+    expect(footballCompareSquadPlayers(rows,'',b.id)).toBeNull();
   });
 });

@@ -212,6 +212,19 @@ try{
   assert.ok(await page.getByText('XI de referencia · 4-3-3.',{exact:false}).isVisible());
   assert.equal(await page.locator('.chess-football-entry').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
   await page.screenshot({path:resolve(out,viewport.width+'-scouting-xi.png')});
+  const comparison=page.locator('.football-squad-compare');
+  await comparison.locator('summary').click();
+  await comparison.getByLabel('Jugador A').selectOption('fc-matthias-med-1');
+  await comparison.getByLabel('Jugador B').selectOption('fc-matthias-del-1');
+  const visionRow=comparison.getByRole('row').filter({has:comparison.getByRole('rowheader',{name:'Visión',exact:true})});
+  assert.equal(await visionRow.locator('td').first().innerText(),'93');
+  assert.equal(await visionRow.locator('td').last().innerText(),'65');
+  assert.equal(await comparison.locator('tbody tr').count(),8);
+  assert.equal(await page.locator('.chess-football-entry').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+  await comparison.screenshot({path:resolve(out,viewport.width+'-scouting-compare.png')});
+  await page.getByLabel('Plantilla a consultar').selectOption('career');
+  assert.equal(await comparison.getByLabel('Jugador A').inputValue(),'');
+  assert.equal(await comparison.getByLabel('Jugador B').inputValue(),'');
   assert.equal(errors.length,0,errors.join('\n'));await page.close();
  }
  // A fresh career browser must not inherit the artificial release B from
