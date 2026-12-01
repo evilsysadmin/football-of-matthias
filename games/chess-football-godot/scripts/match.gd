@@ -2108,7 +2108,16 @@ func _safe_shot_lift(
 	power: float,
 	requested_lift: float,
 ) -> float:
-	var offset := target - player.global_position
+	return _safe_shot_lift_from_origin(player.global_position, target, power, requested_lift)
+
+
+func _safe_shot_lift_from_origin(
+	origin: Vector2,
+	target: Vector2,
+	power: float,
+	requested_lift: float,
+) -> float:
+	var offset := target - origin
 	var direction := offset.normalized() if offset.length_squared() > 0.001 else Vector2.RIGHT
 	var horizontal_speed := maxf(1.0, power * absf(direction.x) * SHOT_TRAVEL_SPEED_FACTOR)
 	var travel_seconds := clampf(absf(offset.x) / horizontal_speed, 0.08, 1.60)
@@ -2170,18 +2179,25 @@ func _release_charged_shot() -> void:
 	var target := _assisted_shot_target(controlled, aim_y)
 	var parameters := _xi_shot_parameters(style, ratio)
 	var power := parameters.x * controlled.shot_power_multiplier()
-	var lift := _safe_shot_lift(controlled, target, power, parameters.y)
+	# XI carry has its own moving boot/ball anchor. Aim and lift from
+	# that actual kick origin rather than the player's torso. Do not
+	# move the ball to a convenient origin or modify legacy/keeper play.
+	var origin := controlled.global_position
+	var physical_origin := match_team_size == 11 and not set_piece_active and controlled.role != "keeper"
+	if physical_origin:
+		origin = ball.global_position
+	var lift := _safe_shot_lift_from_origin(origin, target, minf(power, ball.max_speed) if physical_origin else power, parameters.y)
 	# Latch the committed technique on the actor before releasing possession.
 	# The old shoot bank and physical lock remain the fallback.
 	controlled.play_action("shoot", lerpf(0.58, 0.82, ratio), style)
 	if audio_fx != null:
 		audio_fx.play_shot(ratio)
 	_record_ai_pressure(0, 2.0)
-	var launch := target - controlled.global_position
+	var launch := target - origin
 	var curve := 0.0
 	if style == "finesse":
 		curve = _xi_finesse_curve(controlled, target)
-		launch = _xi_finesse_launch_direction(ball.global_position, target, minf(power, ball.max_speed), lift, curve)
+		launch = _xi_finesse_launch_direction(origin, target, minf(power, ball.max_speed), lift, curve)
 	ball.release(launch, power, lift, true, curve)
 	_show_action_feedback(feedback)
 
