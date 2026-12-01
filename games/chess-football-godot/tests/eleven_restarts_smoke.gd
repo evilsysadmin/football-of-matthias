@@ -61,9 +61,9 @@ func _initialize() -> void:
 	assert(game.ball.global_position == exit_point)
 	var thrower: Footballer = game.set_piece_player
 	assert(thrower.team_id == 0 and not game.human_set_piece_available())
-	var previous: Vector2 = thrower.global_position
+	var collection_start: Vector2 = thrower.global_position
 	game._update_set_piece(1.0 / 60.0)
-	assert(thrower.global_position.distance_to(previous) <= game.XI_THROW_COLLECT_SPEED / 60.0 + 0.01)
+	assert(thrower.global_position.distance_to(collection_start) <= game.XI_THROW_COLLECT_SPEED / 60.0 + 0.01)
 	assert(game.ball.global_position == exit_point)
 	assert(not game._release_outfield_set_piece())
 	var nearby := 0
