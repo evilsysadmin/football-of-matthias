@@ -417,6 +417,8 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
                     <div><dt>WASD / flechas</dt><dd>Mover</dd></div>
                     <div><dt>Shift</dt><dd>Esprintar</dd></div>
                     <div><dt>Espacio / Intro</dt><dd>Pasar / tirar</dd></div>
+                    <div><dt>Shift / Ctrl + Intro</dt><dd>Pepinazo / tiro raso</dd></div>
+                    <div><dt>C / X + Intro</dt><dd>Vaselina / tiro colocado</dd></div>
                     <div><dt>Q / V</dt><dd>Cambiar jugador / cámara</dd></div>
                     <div><dt>E</dt><dd>Amago parado, recorte corriendo o entrada defendiendo</dd></div>
                     <div><dt>F</dt><dd>Toque largo con balón o segada defendiendo</dd></div>

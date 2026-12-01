@@ -49,6 +49,10 @@ shoot_ball={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":4194309)]
 }
+shot_finesse_modifier={
+"deadzone": 0.2,
+"events": [Object(InputEventKey,"physical_keycode":88)]
+}
 shot_chip_modifier={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":67)]
