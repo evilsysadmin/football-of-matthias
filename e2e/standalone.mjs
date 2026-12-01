@@ -250,6 +250,13 @@ try{
   assert.equal(await statsPage.locator('.chess-football-entry').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
   await statsPage.screenshot({path:resolve(out,viewport.width+'-season-team-stats.png')});
   await report.screenshot({path:resolve(out,viewport.width+'-season-team-stats-detail.png')});
+  const training=statsPage.getByRole('region',{name:'Entrenamiento de la jornada'});
+  await training.locator('summary').click();
+  await training.getByRole('button',{name:'Remates',exact:true}).click();
+  await statsPage.getByRole('button',{name:'Simular siguiente jornada'}).click();
+  await statsPage.getByRole('button',{name:'Simular siguiente jornada'}).click();
+  assert.ok(await report.getByText('Mejoras: Remate 92 → 93 (+1)',{exact:true}).isVisible());
+  await report.screenshot({path:resolve(out,viewport.width+'-earned-training-gains.png')});
   assert.equal(statsErrors.length,0,statsErrors.join('\n'));
   await statsPage.close();
  }
