@@ -5029,8 +5029,8 @@ static func xi_broadcast_line_screen_y(
 # Find the MINIMUM broadcast pitch that keeps the actual lower white line
 # visible with room for a controlled player's ground ring. This is used
 # only near that touchline: midfield/far-side camera zoom stays untouched.
-# A short binary search solves the real perspective equation without
-# moving the camera or changing any player/world scale.
+# Solve the same perspective equation directly in the YZ plane,
+# without repeated projections or moving the actual camera.
 static func xi_broadcast_near_line_safe_look_z(
 	camera_position: Vector3, vertical_fov: float, viewport_height: float,
 	near_line_z: float, original_look_z: float, margin_px: float
@@ -5042,19 +5042,27 @@ static func xi_broadcast_near_line_safe_look_z(
 		camera_position, original_look_z, near_line_z, vertical_fov, viewport_height
 	) <= bottom_limit:
 		return original_look_z
-	var lower: float = original_look_z
 	var upper: float = minf(camera_position.z - 0.5, near_line_z + 8.0)
-	if upper <= lower:
-		return lower
-	for step in range(16):
-		var middle: float = (lower + upper) * 0.5
-		if xi_broadcast_line_screen_y(
-			camera_position, middle, near_line_z, vertical_fov, viewport_height
-		) > bottom_limit:
-			lower = middle
-		else:
-			upper = middle
-	return upper
+	if upper <= original_look_z:
+		return original_look_z
+	# Screen offset = tan(grass_angle - look_angle) / tan(fov/2).
+	# Solve for the minimum look angle that satisfies the bottom margin.
+	var grass_angle := atan2(near_line_z - camera_position.z, camera_position.y - 0.02)
+	var allowed_angle := atan((1.0 - 2.0 * margin_px / viewport_height) * tan(deg_to_rad(vertical_fov) * 0.5))
+	var required_angle := grass_angle - allowed_angle
+	var upper_angle := atan2(upper - camera_position.z, camera_position.y)
+	var original_angle := atan2(original_look_z - camera_position.z, camera_position.y)
+	if required_angle >= upper_angle:
+		return upper
+	if required_angle <= original_angle:
+		return original_look_z
+	return clampf(camera_position.z + camera_position.y * tan(required_angle) + 0.0001, original_look_z, upper)
+
+
+# The previous final live correction jumped from zero to the entire
+# safety offset at weight 0.98. Blend into the hard guarantee instead.
+static func xi_near_line_live_correction(look_z: float, safe_look_z: float, guard_weight: float) -> float:
+	return lerpf(look_z, maxf(look_z, safe_look_z), smoothstep(0.65, 0.98, guard_weight))
 
 
 static func xi_broadcast_fov_for_aspect(view_size: Vector2, wide_restart: bool = false) -> float:
@@ -5342,12 +5350,12 @@ func _sync_camera(delta: float, mode: String) -> void:
 	camera.fov = lerpf(camera.fov, wanted_fov, t)
 	if (
 		mode == "broadcast" and match_node.match_team_size == 11
-		and near_line_guard_weight >= 0.98
+		and near_line_guard_weight > 0.65
 	):
 		# The target can be perfect while the ACTUAL camera still lags.
-		# Enforce the same white-line margin with the interpolated position
-		# and FOV before drawing this frame. The camera moves normally in
-		# X/depth and only the necessary downward pitch is corrected.
+		# Ease into the full white-line margin using the interpolated pose.
+		# Full safety remains in force at weight >= 0.98; earlier correction
+		# avoids the discontinuous pitch jump at that threshold.
 		# No snap on camera changes, restarts, far/midfield or the 5v5.
 		var near_white_z: float = (
 			match_node.match_pitch.end.y - match_node.match_pitch.get_center().y
@@ -5356,7 +5364,7 @@ func _sync_camera(delta: float, mode: String) -> void:
 			camera.position, camera.fov, get_viewport().get_visible_rect().size.y,
 			near_white_z, smoothed_restart_look_z, XI_BROADCAST_NEAR_LINE_MARGIN_PX
 		)
-		smoothed_restart_look_z = maxf(smoothed_restart_look_z, safe_live_look_z)
+		smoothed_restart_look_z = xi_near_line_live_correction(smoothed_restart_look_z, safe_live_look_z, near_line_guard_weight)
 	var look_target := wanted_look
 	if mode == "broadcast":
 		# Follow the smoothed body in normal play; blend yaw and pitch smoothly

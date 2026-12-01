@@ -11,6 +11,8 @@ describe('Manager · replay-derived team statistics', () => {
     const { season } = replayFootballCareer(createFootballCareer(club.id));
     const stats = getFootballManagerTeamStats(club, season);
     expect(stats).toMatchObject({played:0,won:0,drawn:0,lost:0,points:0,scored:0,conceded:0,cleanSheets:0,difference:0,winRate:null,recentForm:[]});
+    expect(stats.home).toMatchObject({played:0,points:0,winRate:null});
+    expect(stats.away).toEqual(stats.home);
     expect(stats.players).toHaveLength(9);
     expect(stats.players.every(p => p.starts === 0 && p.fatigue === 0 && p.progression.xp === 0)).toBe(true);
   });
@@ -36,6 +38,32 @@ describe('Manager · replay-derived team statistics', () => {
     expect(JSON.stringify(season)).toBe(before);
     expect(Object.isFrozen(stats.players)).toBe(true);
   });
+  it('splits the complete season by venue using actual scores from the club perspective', () => {
+    let journal = createFootballCareer(club.id, 43);
+    for(let i=0;i<10;i++) journal=playFootballCareerRound(journal).journal;
+    const {season} = replayFootballCareer(journal);
+    const original = JSON.stringify(season);
+    const stats = getFootballManagerTeamStats(club,season);
+    for(const [key, home] of [['home',true],['away',false]]) {
+      const results = season.results.filter(r => (home ? r.homeId : r.awayId) === club.id);
+      const scores = results.map(r => home ? [r.homeGoals,r.awayGoals] : [r.awayGoals,r.homeGoals]);
+      expect(scores).toHaveLength(5);
+      const won = scores.filter(([gf,ga]) => gf > ga).length;
+      const drawn = scores.filter(([gf,ga]) => gf === ga).length;
+      expect(stats[key]).toMatchObject({
+        played:5,won,drawn,lost:5-won-drawn,points:won*3+drawn,
+        scored:scores.reduce((sum,[gf]) => sum+gf,0),
+        conceded:scores.reduce((sum,[,ga]) => sum+ga,0),
+        cleanSheets:scores.filter(([,ga])=>ga===0).length,
+        winRate:Math.round(won*100/5),
+      });
+      expect(Object.isFrozen(stats[key])).toBe(true);
+    }
+    for(const key of ['played','won','drawn','lost','points','scored','conceded','difference','cleanSheets']) {
+      expect(stats.home[key]+stats.away[key]).toBe(stats[key]);
+    }
+    expect(JSON.stringify(season)).toBe(original);
+  });
   it('shows only earned, capped scouting gains for actual trainees', () => {
     let journal = createFootballCareer(club.id);
     const roster = getFootballClubRoster(club);
@@ -57,6 +85,7 @@ describe('Manager · replay-derived team statistics', () => {
     const {season} = startNextFootballSeason(journal);
     const stats = getFootballManagerTeamStats(club, season);
     expect(stats.played).toBe(0);
+    expect(stats.home.played+stats.away.played).toBe(0);
     expect(stats.players.find(p=>p.id===starter)).toMatchObject({starts:0,fatigue:0,progression:{xp:1000,level:3}});
   });
 });

@@ -408,6 +408,40 @@ func _initialize() -> void:
 		assert(sprite.animation != &"shoot_chip")
 		sprite.sprite_frames = original_bank
 	print("FOOTBALL_XI_SHOT_VARIANT_ROUTING_OK both_clubs=true incomplete_fallback=true action_clock=true")
+	# Lower-flank broadcast camera: the direct solver must preserve the
+	# old perspective guarantee, including different lens/viewport sizes.
+	var line_z: float = game.match_pitch.size.y * 0.5 * stage.WORLD_SCALE
+	for lens in [37.5, 41.0, 44.0]:
+		for height in [720.0, 1080.0]:
+			for depth in [30.26, 34.0]:
+				var camera_pose := Vector3(0.0, 14.112, depth)
+				var original := -0.85
+				var margin := stage.XI_BROADCAST_NEAR_LINE_MARGIN_PX
+				var safe: float = stage.xi_broadcast_near_line_safe_look_z(camera_pose, lens, height, line_z, original, margin)
+				var lower := original
+				var upper := minf(depth - 0.5, line_z + 8.0)
+				if stage.xi_broadcast_line_screen_y(camera_pose, original, line_z, lens, height) <= height - margin:
+					upper = original
+				else:
+					for step in range(16):
+						var middle := (lower + upper) * 0.5
+						if stage.xi_broadcast_line_screen_y(camera_pose, middle, line_z, lens, height) > height - margin:
+							lower = middle
+						else:
+							upper = middle
+				assert(absf(safe - upper) < 0.002)
+				assert(stage.xi_broadcast_line_screen_y(camera_pose, safe, line_z, lens, height) <= height - margin + 0.02)
+	# Sweep through the old 0.98 cliff in small steps and back. A fixed
+	# correction of 6 stage units used to jump in one frame at that edge.
+	var prior: float = stage.xi_near_line_live_correction(0.0, 6.0, 0.64)
+	for step in range(1, 361):
+		var weight: float = 0.64 + float(step) * 0.001
+		var corrected: float = stage.xi_near_line_live_correction(0.0, 6.0, weight)
+		assert(corrected >= prior and corrected - prior < 0.03)
+		prior = corrected
+	assert(is_equal_approx(prior, 6.0))
+	assert(stage.xi_near_line_live_correction(8.0, 6.0, 1.0) == 8.0)
+	print("FOOTBALL_XI_NEAR_FLANK_CAMERA_OK direct_projection=true continuous_guard=true full_margin=true")
 	# Cached CPU silhouette metrics must match the former GPU readback
 	# exactly, including a cold body-scale cache on each new run view.
 	for club in range(2):
