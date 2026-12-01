@@ -22,7 +22,7 @@ func _verify_spread(game: Node) -> void:
 		var positions: Array[Vector2] = []
 		for player in game.teams[team_id]:
 			var thrower_outside: bool = game.set_piece_kind == "SAQUE DE BANDA" and game.set_piece_player == player and game.xi_throw_phase in ["collect", "pickup", "carry", "ready", "windup"]
-			assert(XI.has_point(player.global_position) or thrower_outside)
+			assert(XI.has_point(player.global_position) or thrower_outside, "%s team=%d slot=%d pos=%s" % [game.set_piece_kind, team_id, player.squad_index, player.global_position])
 			if player.sent_off:
 				continue
 			for other in positions:
@@ -153,6 +153,25 @@ func _initialize() -> void:
 	assert(game.xi_throw_power_for_distance(0.0) == game.XI_THROW_MIN_POWER)
 	assert(game.xi_throw_power_for_distance(10000.0) == game.XI_THROW_MAX_POWER)
 	print("FOOTBALL_XI_THROW_RANGE_OK physical_landing=true mirrored=true short_long=true bounded=true")
+	# Reproduce the previously intermittent out-of-bounds corner taker
+	# with BOTH inherited facings at all four corners. Force only facing,
+	# not the placement or ball anchor that the real restart computes.
+	for club in range(2):
+		for flank in [-1.0, 1.0]:
+			for face_left in [false, true]:
+				for athlete in game.teams[club]:
+					if athlete.visual != null:
+						athlete.visual.flip_h = face_left
+					athlete.dribble_burst_seconds = 0.0
+					athlete.velocity = Vector2.ZERO
+				var goal_x: float = XI.end.x if club == 0 else XI.position.x
+				var corner_y: float = XI.position.y + 55.0 if flank < 0.0 else XI.end.y - 55.0
+				_deliver(game, 1 - club, Vector2(goal_x + (32.0 if club == 0 else -32.0), corner_y))
+				assert(game.set_piece_kind == "CÓRNER")
+				assert(XI.has_point(game.set_piece_player.global_position))
+				assert(game.ball.global_position == game.set_piece_spot)
+				_verify_spread(game)
+	print("FOOTBALL_XI_CORNER_BOUNDARY_OK all_corners=true both_facings=true exact_ball_mark=true")
 	# Right corner after defender touches; 11 starters must NOT collapse
 	# onto the four 5v5 slots.
 	_deliver(game, 1, Vector2(XI.end.x + 32.0, XI.position.y + 55.0))

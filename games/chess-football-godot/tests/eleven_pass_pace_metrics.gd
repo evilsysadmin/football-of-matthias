@@ -88,8 +88,13 @@ func _run_trial(level: String) -> Dictionary:
 	var hold_owner: Footballer = null
 	var hold_seconds: float = 0.0
 	var max_hold_seconds: float = 0.0
+	var min_pass_control_seconds: float = INF
+	var max_observed_pass_speed: float = 0.0
+	var sampled_releases: int = 0
 
 	for tick in range(TICKS_PER_LEVEL):
+		var before_owner: Footballer = game.ball.carrier
+		var before_age: float = game.ball.possession_seconds
 		game._physics_process(STEP)
 		var open_play: bool = not (
 			game.kickoff_active or game.goal_restart_active
@@ -145,6 +150,12 @@ func _run_trial(level: String) -> Dictionary:
 				pending = false
 
 		if started_pass:
+			if before_owner != null and before_owner.team_id == 1:
+				# This is the age at the preceding physics tick, not an
+				# inferred duration from the accelerated scoreboard.
+				min_pass_control_seconds = minf(min_pass_control_seconds, before_age)
+				sampled_releases += 1
+			max_observed_pass_speed = maxf(max_observed_pass_speed, game.ball.velocity.length())
 			# A second kick must not erase the previous unresolved pass.
 			# This is defensive accounting; normally a new carrier touch
 			# resolves the first kick before another could occur.
@@ -166,6 +177,8 @@ func _run_trial(level: String) -> Dictionary:
 			prior_last_claimed_team = owner.team_id
 
 	max_hold_seconds = maxf(max_hold_seconds, hold_seconds)
+	if sampled_releases > 0:
+		assert(min_pass_control_seconds >= game.CPU_XI_PASS_DANGER_DELAY - STEP - 0.001)
 	var pending_at_end: int = 1 if pending else 0
 	var in_play_seconds: float = float(active_ticks) * STEP
 	var cpu_seconds: float = float(cpu_ticks) * STEP
@@ -186,6 +199,9 @@ func _run_trial(level: String) -> Dictionary:
 		"max_consecutive_intended_passes": max_chain,
 		"cpu_to_human_possession_changes": turnovers,
 		"longest_single_cpu_touch_seconds": snappedf(max_hold_seconds, 0.01),
+		"sampled_pass_releases": sampled_releases,
+		"shortest_pre_pass_control_seconds": snappedf(min_pass_control_seconds, 0.01) if sampled_releases > 0 else null,
+		"max_observed_pass_speed": snappedf(max_observed_pass_speed, 0.1),
 	}
 	root.remove_child(game)
 	game.queue_free()

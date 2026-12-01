@@ -679,8 +679,45 @@ func _initialize() -> void:
 					"XI near-corner frame still wastes the right side on black space")
 			var restart_path: String = "user://chess-football-xi-restart-" + case_name.to_lower() + ".png"
 			assert(restart_image.save_png(restart_path) == OK)
-			print("FOOTBALL_XI_RESTART_CAPTURE_%s=%s" %
-				[case_name, ProjectSettings.globalize_path(restart_path)])
+			# The synthetic mid-pitch spot above is a camera geometry
+			# fixture, not a real throw. Never publish it as mid-release.
+			if case_name == "NEAR_CORNER":
+				print("FOOTBALL_XI_RESTART_CAPTURE_%s=%s" %
+					[case_name, ProjectSettings.globalize_path(restart_path)])
+	# Capture the actual XI hand-release lifecycle, with all competing
+	# restart states disabled. The match process is already frozen; advance
+	# only the authoritative restart sequence so the frame cannot drift.
+	game.kickoff_active = false
+	game.goal_restart_active = false
+	var throw_spot := Vector2(game.match_pitch.get_center().x, game.match_pitch.end.y - game.RESTART_TOUCHLINE_INSET)
+	var throw_exit := Vector2(throw_spot.x, game.match_pitch.end.y + 32.0)
+	game._prepare_set_piece("SAQUE DE BANDA", 0, throw_spot, throw_exit)
+	assert(game.set_piece_active and game.xi_throw_phase == "collect")
+	assert(game.ball.carrier == null and game.ball.global_position == throw_exit)
+	game.debug_force_set_piece_ready()
+	assert(game.human_set_piece_available() and game.xi_throw_phase == "ready")
+	var real_thrower: Footballer = game.set_piece_player
+	assert(real_thrower != null and game.ball.carrier == real_thrower)
+	assert(game._release_outfield_set_piece(null, Vector2.UP))
+	game._update_set_piece(game.XI_THROW_WINDUP_SECONDS * 0.5)
+	assert(game.set_piece_active and game.xi_throw_phase == "windup")
+	assert(not game.kickoff_active and not game.goal_restart_active)
+	assert(game.ball.carrier == real_thrower)
+	assert(game.ball.flight_height > game.XI_THROW_HOLD_HEIGHT)
+	assert(game.ball.flight_height < game.XI_THROW_RELEASE_HEIGHT)
+	game.debug_refresh_hud()
+	stage.sync_presentation(8.0, "broadcast")
+	if DisplayServer.get_name() != "headless":
+		for _render_step in range(3):
+			stage.sync_presentation(0.0, "broadcast")
+			await process_frame
+			await RenderingServer.frame_post_draw
+		assert(game.set_piece_active and game.xi_throw_phase == "windup")
+		assert(game.ball.carrier == real_thrower and not game.kickoff_active)
+		var throw_image: Image = viewport.get_texture().get_image()
+		var throw_path := "user://chess-football-xi-restart-mid_throw.png"
+		assert(throw_image.save_png(throw_path) == OK)
+		print("FOOTBALL_XI_RESTART_CAPTURE_MID_THROW=" + ProjectSettings.globalize_path(throw_path))
 	# Render both XI penalties on the real goal lines, not the obsolete
 	# arcade goal near midfield. Capture the kicker, keeper, mouth and the
 	# withdrawn formation as seen by the player (both attack directions).
