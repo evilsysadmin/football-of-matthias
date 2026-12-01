@@ -36,6 +36,20 @@ describe('Manager · replay-derived team statistics', () => {
     expect(JSON.stringify(season)).toBe(before);
     expect(Object.isFrozen(stats.players)).toBe(true);
   });
+  it('shows only earned, capped scouting gains for actual trainees', () => {
+    let journal = createFootballCareer(club.id);
+    const roster = getFootballClubRoster(club);
+    const forward = roster.find(p => p.id === journal.nextLineup[4]);
+    const substitute = roster.find(p => p.role === 'DEL' && p.id !== forward.id);
+    expect(getFootballManagerTeamStats(club,replayFootballCareer(journal).season).players.every(p => p.scoutingGrowth.length === 0)).toBe(true);
+    journal = editFootballCareer(journal,{training:'shooting'}).journal;
+    journal = playFootballCareerRound(journal).journal;
+    const {season} = playFootballCareerRound(journal);
+    const stats = getFootballManagerTeamStats(club,season);
+    expect(stats.players.find(p=>p.id===forward.id).scoutingGrowth).toEqual([{key:'shooting',label:'Remate',base:forward.scouting.shooting,value:forward.scouting.shooting+1,gain:1}]);
+    expect(stats.players.find(p=>p.id===substitute.id).scoutingGrowth).toEqual([]);
+    expect(Object.isFrozen(stats.players.find(p=>p.id===forward.id).scoutingGrowth)).toBe(true);
+  });
   it('resets season appearances but retains earned career XP after renewal', () => {
     let journal = createFootballCareer(club.id);
     const starter = journal.nextLineup[0];

@@ -89,5 +89,32 @@ func _initialize() -> void:
 	winger.move_human(STEP, Vector2.RIGHT, false)
 	assert(winger.global_position.x <= eleven_pitch.end.x - 20.0)
 	assert(winger.global_position.y <= eleven_pitch.end.y - 20.0)
+	# The real actor owns the shot technique for the existing action
+	# lifetime. No atlas, input, ball physics or lock changes in this slice.
+	for club in range(2):
+		var actor: Footballer = team_actors[club][10]
+		for technique in ["ground", "power", "chip", "finesse"]:
+			actor.play_action("shoot", 0.7, technique)
+			assert(actor.xi_active_shot_art_style() == technique)
+			assert(actor.visual.animation == &"shoot")
+			assert(is_equal_approx(actor.action_lock_seconds, 0.7))
+			actor.advance_action_clock(0.3)
+			assert(actor.xi_active_shot_art_style() == technique)
+			actor.advance_action_clock(0.5)
+			assert(actor.xi_active_shot_art_style() == "auto")
+		actor.play_action("shoot", 0.7, "chip")
+		actor.play_action("pass", 0.6)
+		assert(actor.xi_active_shot_art_style() == "auto")
+		actor.play_action("shoot", 0.7, "unknown")
+		assert(actor.xi_active_shot_art_style() == "auto")
+		actor.play_action("shoot", 0.7, "power")
+		actor.play_action("shoot", 0.7)
+		assert(actor.xi_active_shot_art_style() == "auto")
+		var keeper: Footballer = team_actors[club][0]
+		keeper.play_action("shoot", 0.7, "chip")
+		assert(keeper.xi_active_shot_art_style() == "auto")
+	legacy.play_action("shoot", 0.7, "power")
+	assert(legacy.xi_active_shot_art_style() == "auto")
+	print("FOOTBALL_XI_SHOT_ART_IDENTITY_OK both_clubs=true expiry=true interruption=true fallback=true")
 	print("FOOTBALL_ELEVEN_ACTORS_OK real=22 distinct=22 wide_human=1 wide_cpu=1 live_five=unchanged")
 	quit(0)

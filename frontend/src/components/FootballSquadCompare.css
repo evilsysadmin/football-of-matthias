@@ -1,0 +1,9 @@
+.football-squad-compare { margin: .65rem 0; padding: .6rem; border: 1px solid rgba(219,225,169,.25); border-radius: 8px; background: rgba(5,22,17,.4); text-align: left; }
+.football-squad-compare > summary { cursor: pointer; min-height: 44px; align-content: center; font-weight: 750; color: #f8e3a9; }
+.football-squad-compare__selectors { grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr)); }
+.football-squad-compare__table { width: 100%; table-layout: fixed; border-collapse: collapse; margin: .7rem 0; font-size: .82rem; }
+.football-squad-compare__table th,.football-squad-compare__table td { padding: .5rem .3rem; overflow-wrap: anywhere; border-bottom: 1px solid rgba(235,211,158,.16); text-align: center; }
+.football-squad-compare__table th:first-child { text-align: left; width: 36%; }
+.football-squad-compare__table td { font-variant-numeric: tabular-nums; }
+.football-squad-compare__table .is-higher { color: #cbe8b6; font-weight: 800; background: rgba(145,195,112,.14); }
+.football-squad-compare p { font-size: .8rem; color: #cbd8c5; }

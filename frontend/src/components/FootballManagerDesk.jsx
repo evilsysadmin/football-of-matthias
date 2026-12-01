@@ -64,13 +64,14 @@ export default function FootballManagerDesk({ club, season, standings, onNavigat
         </dl>
         <p>Últimos cinco partidos: {stats.recentForm.length ? stats.recentForm.map(value => ({V:'Victoria', E:'Empate', D:'Derrota'})[value]).join(' · ') : 'Sin partidos todavía'}</p>
         <h3>Participación y evolución</h3>
-        <p>Titularidades de esta temporada; nivel y XP acumulados en la carrera.</p>
+        <p>Titularidades de esta temporada; nivel, XP y mejoras de scouting acumulados. Las mejoras de scouting se calculan para una futura integración con Godot; la liga actual usa ATQ, DEF y fatiga.</p>
         <ul className="football-manager-desk__stats-players">
           {stats.players.map(player => <li key={player.id}>
             <strong>{player.name} · {player.role}</strong>
             <span>{player.starts} titularidades · Fatiga {player.fatigue}%</span>
             <span>Nivel {player.progression.level} · XP {player.progression.xp}</span>
             <progress aria-label={'Progreso al siguiente nivel de ' + player.name} value={player.progression.xpIntoLevel} max={player.progression.xpIntoLevel + player.progression.xpToNextLevel} />
+            {player.scoutingGrowth.length > 0 ? <span data-earned-scouting>Mejoras: {player.scoutingGrowth.map(({label,base,value,gain}) => label + ' ' + base + ' → ' + value + ' (+' + gain + ')').join(' · ')}</span> : null}
           </li>)}
         </ul>
         <small>Resultados de la liga estadística. No se registran goleadores, asistencias ni minutos individuales.</small>

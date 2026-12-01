@@ -212,6 +212,20 @@ try{
   assert.ok(await page.getByText('XI de referencia · 4-3-3.',{exact:false}).isVisible());
   assert.equal(await page.locator('.chess-football-entry').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
   await page.screenshot({path:resolve(out,viewport.width+'-scouting-xi.png')});
+  const comparison=page.locator('.football-squad-compare');
+  await comparison.locator('summary').click();
+  await comparison.getByLabel('Jugador A').selectOption('fc-matthias-med-1');
+  await comparison.getByLabel('Jugador B').selectOption('fc-matthias-del-1');
+  const visionRow=comparison.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Visión',exact:true})});
+  assert.equal(await visionRow.locator('td').first().innerText(),'93');
+  assert.equal(await visionRow.locator('td').last().innerText(),'65');
+  assert.equal(await comparison.locator('tbody tr').count(),8);
+  assert.equal(await page.locator('.chess-football-entry').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+  await comparison.screenshot({path:resolve(out,viewport.width+'-scouting-compare.png')});
+  await page.getByLabel('Plantilla a consultar').selectOption('career');
+  await comparison.locator('summary').click();
+  assert.equal(await comparison.getByLabel('Jugador A').inputValue(),'');
+  assert.equal(await comparison.getByLabel('Jugador B').inputValue(),'');
   assert.equal(errors.length,0,errors.join('\n'));await page.close();
  }
  // A fresh career browser must not inherit the artificial release B from
@@ -248,6 +262,13 @@ try{
   assert.equal(await statsPage.locator('.chess-football-entry').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
   await statsPage.screenshot({path:resolve(out,viewport.width+'-season-team-stats.png')});
   await report.screenshot({path:resolve(out,viewport.width+'-season-team-stats-detail.png')});
+  const training=statsPage.getByRole('region',{name:'Entrenamiento de la jornada'});
+  await training.locator('summary').click();
+  await training.getByRole('button',{name:'Remates',exact:true}).click();
+  await statsPage.getByRole('button',{name:'Simular siguiente jornada'}).click();
+  await statsPage.getByRole('button',{name:'Simular siguiente jornada'}).click();
+  assert.ok(await report.getByText('Mejoras: Remate 92 → 93 (+1)',{exact:true}).isVisible());
+  await report.screenshot({path:resolve(out,viewport.width+'-earned-training-gains.png')});
   assert.equal(statsErrors.length,0,statsErrors.join('\n'));
   await statsPage.close();
  }

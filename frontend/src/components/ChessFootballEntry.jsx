@@ -20,6 +20,7 @@ import ReleaseUpdateNotice from './ReleaseUpdateNotice.jsx';
 import FootballSaveTransfer from './FootballSaveTransfer.jsx';
 import FootballManagerDesk from './FootballManagerDesk.jsx';
 import FootballLineupPitch from './FootballLineupPitch.jsx';
+import FootballSquadCompare from './FootballSquadCompare.jsx';
 
 const ChessFootballGodotHost = lazy(() => import('./ChessFootballGodotHost.jsx'));
 
@@ -95,6 +96,7 @@ function FootballSquadDevelopment({ players, club }) {
         </dl>
         <p>Medias de los perfiles mostrados, no estadísticas de rendimiento en partidos.</p>
       </details> : null}
+      <FootballSquadCompare key={`${club?.id || "legacy"}:${scope}`} rows={rows} />
       <ul>
         {rows.map((player) => (
           <li key={player.id}>
@@ -418,6 +420,8 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
                     <div><dt>WASD / flechas</dt><dd>Mover</dd></div>
                     <div><dt>Shift</dt><dd>Esprintar</dd></div>
                     <div><dt>Espacio / Intro</dt><dd>Pasar / tirar</dd></div>
+                    <div><dt>Shift / Ctrl + Intro</dt><dd>Pepinazo / tiro raso</dd></div>
+                    <div><dt>C / X + Intro</dt><dd>Vaselina / tiro colocado</dd></div>
                     <div><dt>Q / V</dt><dd>Cambiar jugador / cámara</dd></div>
                     <div><dt>E</dt><dd>Amago parado, recorte corriendo o entrada defendiendo</dd></div>
                     <div><dt>F</dt><dd>Toque largo con balón o segada defendiendo</dd></div>

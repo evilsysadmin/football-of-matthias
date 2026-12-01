@@ -216,6 +216,42 @@ func _initialize() -> void:
 	assert(human_tackler.tackle_active_seconds == 0.0)
 	game._clear_xi_human_tackle_buffer()
 
+	# Delayed clean-tackle consolidation cannot teleport a loose ball to
+	# the winner. Test both teams, including the former 72-unit reward.
+	for actor: Footballer in [human_tackler, cpu_tackler]:
+		actor.global_position = point
+		actor.xi_collision_down_seconds = 0.0
+		actor.sent_off = false
+		for sample in [[60.0, 0.0, 0.0, false], [20.0, 0.0, 0.0, true], [20.0, 0.0, 30.0, false], [20.0, 1000.0, 0.0, false]]:
+			game.ball.release(Vector2.RIGHT, float(sample[1]))
+			game.ball.global_position = point + Vector2(float(sample[0]), 0.0)
+			game.ball.flight_height = float(sample[2])
+			var loose_position: Vector2 = game.ball.global_position
+			game.pending_tackle_player = actor
+			game.pending_tackle_seconds = 0.01
+			game._update_pending_tackle_claim(0.02)
+			assert((game.ball.carrier == actor) == bool(sample[3]))
+			assert(game.pending_tackle_player == null)
+			if not bool(sample[3]):
+				assert(game.ball.carrier == null and game.ball.global_position == loose_position,
+					"An expired pending claim cannot move an unreachable ball")
+		game.ball.release(Vector2.ZERO, 0.0)
+	# Early consolidation still requires the exact same physical reach.
+	for actor: Footballer in [human_tackler, cpu_tackler]:
+		game.ball.release(Vector2.RIGHT, 0.0)
+		game.ball.global_position = actor.global_position + Vector2(60.0, 0.0)
+		game.pending_tackle_player = actor
+		game.pending_tackle_seconds = game.TACKLE_STEAL_DELAY
+		game._update_pending_tackle_claim(0.10)
+		assert(game.ball.carrier == null and game.pending_tackle_player == actor)
+		game.ball.global_position = actor.global_position + Vector2(20.0, 0.0)
+		var contact: Vector2 = game.ball.global_position
+		game._update_pending_tackle_claim(0.01)
+		assert(game.ball.carrier == actor and game.pending_tackle_player == null)
+		assert(game.ball.global_position == contact)
+		game.ball.release(Vector2.ZERO, 0.0)
+	print("FOOTBALL_XI_TACKLE_CLAIM_OK both_clubs=true physical_reach=true speed_height=true")
+
 	# New physical slide primitive is independent from F and standing E.
 	# No game input binding in this iteration; test both actual XI actors.
 	for actor: Footballer in [human_tackler, cpu_tackler]:
