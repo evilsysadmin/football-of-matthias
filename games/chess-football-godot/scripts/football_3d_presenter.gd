@@ -4880,14 +4880,15 @@ func _sync_player_secondary_motion(
 			shadow_scale * (1.0 - 0.05 * slide_scrape_weight)
 		)
 
-# Human-owned touchline restarts need a little extra camera clearance on
-# either edge: far away from the top chyron, near restarts above the bottom crop.
-# Penalties, CPU restarts, tactical view and normal play remain unaffected.
+# Touchline restarts need extra camera clearance at either edge.
+# XI rival throw-ins now have a real collection and elevated release,
+# so frame those just like human throws. Preserve CPU corner and 5v5 framing.
 static func broadcast_restart_look_z(
 	active: bool, team_id: int, kind: String, spot: Vector2,
 	pitch: Rect2 = ChessFootballMath.PITCH_RECT
 ) -> float:
-	if not active or team_id != 0 or kind not in ["CÓRNER", "SAQUE DE BANDA"]:
+	var xi_rival_throw := team_id == 1 and kind == "SAQUE DE BANDA" and pitch == FootballMatchFormation.ELEVEN_PITCH_RECT
+	if not active or (team_id != 0 and not xi_rival_throw) or kind not in ["CÓRNER", "SAQUE DE BANDA"]:
 		return BROADCAST_BASE_LOOK_Z
 	var distance_from_center := spot.y - pitch.get_center().y
 	if distance_from_center <= -pitch.size.y * 0.35:
