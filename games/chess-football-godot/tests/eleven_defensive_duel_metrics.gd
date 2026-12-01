@@ -53,12 +53,20 @@ func _initialize() -> void:
 		{"id":"first_glancing", "offset":Vector2(38.0, -25.0), "cover":false,
 			"unguarded":"loose", "guarded":"loose"},
 		{"id":"first_clean", "offset":Vector2(31.0, -8.0), "cover":false,
-			"unguarded":"recovered", "guarded":"recovered"},
+			"unguarded":"loose", "guarded":"loose"},
 		{"id":"first_rear_foul", "offset":Vector2(-18.0, 0.0), "cover":false,
 			"unguarded":"foul", "guarded":"contain"},
 		{"id":"cover_glancing", "offset":Vector2(38.0, -25.0), "cover":true,
 			"unguarded":"loose", "guarded":"contain"},
 		{"id":"cover_clean", "offset":Vector2(31.0, -8.0), "cover":true,
+			"unguarded":"loose", "guarded":"loose"},
+		# A different physical carry anchor leaves the deflection within
+		# normal first-touch reach: clean recoveries still have to work.
+		{"id":"first_clean_reachable", "offset":Vector2(31.0, -8.0), "cover":false,
+			"owner_velocity":Vector2(-220.0, -130.0),
+			"unguarded":"recovered", "guarded":"recovered"},
+		{"id":"cover_clean_reachable", "offset":Vector2(31.0, -8.0), "cover":true,
+			"owner_velocity":Vector2(-220.0, -130.0),
 			"unguarded":"recovered", "guarded":"recovered"},
 		{"id":"cover_rear_foul", "offset":Vector2(-18.0, 0.0), "cover":true,
 			"unguarded":"foul", "guarded":"contain"},
@@ -128,7 +136,7 @@ func _run_duel(
 	game.pending_tackle_player = null
 	game.pending_tackle_seconds = 0.0
 	owner.global_position = origin
-	owner.velocity = Vector2(220.0, 130.0)
+	owner.velocity = item.get("owner_velocity", Vector2(220.0, 130.0))
 	owner.contact_stun_seconds = 0.0
 	owner.tackle_recovery_seconds = 0.0
 	defender.global_position = origin + item["offset"]

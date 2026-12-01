@@ -5494,7 +5494,7 @@ func _update_pending_tackle_claim(delta: float) -> void:
 	var distance: float = winner.global_position.distance_to(ball.global_position)
 	var in_reach := distance < reach if match_team_size == 11 else distance <= reach
 	if in_reach:
-		ball.attach_to(winner)
+		ball.attach_to(winner, match_team_size == 11)
 		if winner.team_id == 0:
 			if not _maybe_complete_one_two(winner):
 				_select_player(winner)
