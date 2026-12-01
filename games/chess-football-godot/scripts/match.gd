@@ -5606,12 +5606,32 @@ func _update_pending_tackle_claim(delta: float) -> void:
 		pending_tackle_seconds = 0.0
 		return
 	pending_tackle_seconds = maxf(0.0, pending_tackle_seconds - delta)
-	if pending_tackle_seconds > 0.0:
+	# Keep a short visible deflection beat, but do not force a defender
+	# to wait the full 200 ms when the loose ball is already reachable.
+	# Legacy 5v5 keeps the original fixed delay.
+	var expired := pending_tackle_seconds <= 0.0
+	if not expired and (match_team_size != 11 or pending_tackle_seconds > TACKLE_STEAL_DELAY - 0.08):
 		return
 	var winner := pending_tackle_player
-	pending_tackle_player = null
-	if winner.global_position.distance_to(ball.global_position) <= 72.0:
-		ball.attach_to(winner)
+	if expired:
+		pending_tackle_player = null
+	# XI must consolidate a clean tackle at actual first-touch distance.
+	# The old 72-unit reward radius could magnetically attach the deflected
+	# ball after the attacker had escaped. The delayed claim is an opportunity,
+	# not an exception to physical speed, height, reach or reclaim rules.
+	var reach := 72.0
+	if match_team_size == 11:
+		var speed: float = ball.velocity.length()
+		var max_height := FIRST_TOUCH_FAST_MAX_HEIGHT if speed > FIRST_TOUCH_SLOW_MAX_SPEED else FIRST_TOUCH_SLOW_MAX_HEIGHT
+		if speed > FIRST_TOUCH_FAST_MAX_SPEED or ball.flight_height > max_height or ball.reclaim_blocked_for(winner):
+			return
+		reach = _first_touch_reach(winner, speed)
+	var distance: float = winner.global_position.distance_to(ball.global_position)
+	var in_reach := distance < reach if match_team_size == 11 else distance <= reach
+	if in_reach:
+		pending_tackle_player = null
+		pending_tackle_seconds = 0.0
+		ball.attach_to(winner, match_team_size == 11)
 		if winner.team_id == 0:
 			if not _maybe_complete_one_two(winner):
 				_select_player(winner)
