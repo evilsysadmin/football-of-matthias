@@ -8,7 +8,7 @@ import { FOOTBALL_TRAINING_PLANS } from '../footballManagerTraining.js';
 import { getDevelopedFootballRoster, FOOTBALL_MAX_GROWTH_PER_ATTRIBUTE } from '../footballManagerDevelopment.js';
 import { createFootballCareer, editFootballCareer, playFootballCareerRound, startNextFootballSeason, FOOTBALL_CAREER_MAX_SEASONS, readFootballCareer, replayFootballCareer, writeFootballCareer } from '../footballManagerCareer.js';
 import { getFootballClubRoster, getDefaultFootballLineup, FOOTBALL_FIVE_POSITIONS, getFootballFatigue } from '../footballManagerRoster.js';
-import { FOOTBALL_TEAM_SCOUTING_ATTRIBUTES, footballSquadScouting } from '../footballSquadScouting.js';
+import { FOOTBALL_TEAM_SCOUTING_ATTRIBUTES, footballSquadScouting, footballSquadSummary } from '../footballSquadScouting.js';
 import { getFootballElevenMatchStarters } from '../footballElevenRoster.js';
 import { FOOTBALL_QUICK_DIFFICULTIES, DEFAULT_FOOTBALL_QUICK_DIFFICULTY, FOOTBALL_QUICK_DURATIONS, DEFAULT_FOOTBALL_QUICK_DURATION } from '../footballQuickDifficulty.js';
 import { resolveChessFootballGodotUrl } from '../chessFootballGodotRuntime.js';
@@ -63,6 +63,7 @@ function FootballSquadDevelopment({ players, club }) {
   const [order, setOrder] = useState('roster');
   const reference = scope === 'eleven' && club;
   const rows = footballSquadScouting(reference ? getFootballElevenMatchStarters(club) : players, order);
+  const squad = footballSquadSummary(rows);
   const grown = players.filter((player) => player.attackGrowth || player.defenseGrowth).length;
   return (
     <details className="chess-football-entry__development" aria-label="Fichas de la plantilla">
@@ -86,6 +87,13 @@ function FootballSquadDevelopment({ players, club }) {
         </label>
       </div>
       {reference ? <p>XI de referencia · 4-3-3. Estos perfiles base no son la alineación ni las mejoras de tu carrera estadística.</p> : null}
+      {squad ? <details className="chess-football-entry__player-card" data-squad-summary>
+        <summary><span><strong>Media del equipo</strong><small>{squad.count} futbolistas · {reference ? 'XI de referencia' : 'Plantilla de carrera'}</small></span><b>GRL {squad.overall ?? '—'}</b></summary>
+        <dl className="chess-football-entry__scouting">
+          {squad.attributes.map(({key, label, value}) => <div key={key}><dt>{label}</dt><dd>{value ?? '—'}</dd></div>)}
+        </dl>
+        <p>Medias de los perfiles mostrados, no estadísticas de rendimiento en partidos.</p>
+      </details> : null}
       <ul>
         {rows.map((player) => (
           <li key={player.id}>
