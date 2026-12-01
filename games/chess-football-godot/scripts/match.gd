@@ -350,6 +350,13 @@ const RESTART_OUT_MARGIN := 10.0
 const RESTART_TOUCHLINE_INSET := 28.0
 const RESTART_GOAL_LINE_INSET := 34.0
 const RESTART_THROW_POWER := 500.0
+const XI_THROW_COLLECT_SPEED := 300.0
+const XI_THROW_STANCE_OUTSIDE := 18.0
+const XI_THROW_PICKUP_SECONDS := 0.20
+const XI_THROW_WINDUP_SECONDS := 0.24
+const XI_THROW_HOLD_HEIGHT := 75.0
+const XI_THROW_RELEASE_HEIGHT := 125.0
+const XI_THROW_LIFT := 100.0
 const RESTART_GOAL_KICK_POWER := 620.0
 const RESTART_CORNER_POWER := 650.0
 const RESTART_CORNER_LIFT := 230.0
@@ -539,6 +546,13 @@ var set_piece_player: Footballer = null
 var set_piece_human_seconds_remaining: float = 0.0
 var set_piece_human_aim: Vector2 = Vector2.ZERO
 var set_piece_touch_target: Footballer = null
+# XI throw-ins have a distinct dead-ball collection/hand-release lifecycle.
+var xi_throw_phase: String = ""
+var xi_throw_line := Vector2.ZERO
+var xi_throw_inward := Vector2.ZERO
+var xi_throw_elapsed: float = 0.0
+var xi_throw_direction := Vector2.ZERO
+var xi_throw_receiver: Footballer = null
 var penalty_human_ready: bool = false
 var penalty_aim_y: float = 0.0
 var penalty_ai_committed_aim_y: float = 0.0
@@ -1398,6 +1412,7 @@ func _cancel_committed_slides() -> void:
 
 func _freeze_match_interval() -> void:
 	ai_xi_vision_run_memory.clear()
+	_reset_xi_throw()
 	_cancel_committed_slides()
 	_cancel_shot_charge()
 	_cancel_pass_charge()
@@ -6461,8 +6476,9 @@ static func ai_penalty_aim_from_roll(roll: float) -> float:
 	return lerpf(0.52, 0.90, (pick - 0.6) / 0.4)
 
 
-func _prepare_set_piece(kind: String, team_id: int, spot: Vector2) -> void:
+func _prepare_set_piece(kind: String, team_id: int, spot: Vector2, out_position: Vector2 = Vector2.INF) -> void:
 	ai_xi_vision_run_memory.clear()
+	_reset_xi_throw()
 	_cancel_committed_slides()
 	_cancel_shot_charge()
 	_cancel_pass_charge()
@@ -6495,9 +6511,12 @@ func _prepare_set_piece(kind: String, team_id: int, spot: Vector2) -> void:
 	else:
 		set_piece_player = _nearest_outfield_player_to_point(set_piece_team_id, set_piece_spot)
 	_arrange_set_piece_formation(kind)
-	set_piece_player.global_position = set_piece_spot - set_piece_player.ball_anchor()
-	set_piece_player.velocity = Vector2.ZERO
-	ball.attach_to(set_piece_player)
+	if match_team_size == 11 and kind == "SAQUE DE BANDA":
+		_begin_xi_throw_collection(out_position)
+	else:
+		set_piece_player.global_position = set_piece_spot - set_piece_player.ball_anchor()
+		set_piece_player.velocity = Vector2.ZERO
+		ball.attach_to(set_piece_player)
 	var restart_notice := "%s · %s" % [kind, _team_name(set_piece_team_id)]
 	last_goal_text = (
 		"%s · %s" % [card_notice, restart_notice]
@@ -6513,11 +6532,105 @@ func _prepare_set_piece(kind: String, team_id: int, spot: Vector2) -> void:
 	else:
 		_select_player(_nearest_player_to_ball(0))
 
+func _reset_xi_throw() -> void:
+	xi_throw_phase = ""
+	xi_throw_elapsed = 0.0
+	xi_throw_direction = Vector2.ZERO
+	xi_throw_receiver = null
+
+
+func _begin_xi_throw_collection(out_position: Vector2) -> void:
+	xi_throw_inward = Vector2.DOWN if set_piece_spot.y < match_pitch.get_center().y else Vector2.UP
+	xi_throw_line = Vector2(set_piece_spot.x, match_pitch.position.y if xi_throw_inward.y > 0.0 else match_pitch.end.y)
+	# Keep the ball at the actual observed exit point. No possession
+	# until the awarded outfielder physically reaches it.
+	var exit_point := out_position if out_position.is_finite() else xi_throw_line - xi_throw_inward * 24.0
+	if ball.carrier != null:
+		ball.release(Vector2.ZERO, 0.0)
+	ball.global_position = exit_point
+	ball.velocity = Vector2.ZERO
+	ball.flight_height = 0.0
+	ball.vertical_velocity = 0.0
+	ball.shot_curve_rate = 0.0
+	set_piece_player.action_lock_seconds = 0.0
+	set_piece_player.action_visual_duration_seconds = 0.0
+	set_piece_player.dribble_burst_seconds = 0.0
+	set_piece_player.xi_cut_exit_run_seconds = 0.0
+	set_piece_player.xi_feint_exit_run_seconds = 0.0
+	set_piece_player._sync_locomotion(false)
+	xi_throw_phase = "collect"
+	xi_throw_elapsed = 0.0
+
+
+func _xi_throw_walk_to(target: Vector2, delta: float) -> bool:
+	var taker := set_piece_player
+	var before: Vector2 = taker.global_position
+	# Only dead-ball retrieval may cross the white line.
+	taker.global_position = before.move_toward(target, XI_THROW_COLLECT_SPEED * maxf(delta, 0.0))
+	taker.velocity = (taker.global_position - before) / delta if delta > 0.0 else Vector2.ZERO
+	taker._sync_facing()
+	taker._sync_locomotion(false)
+	return taker.global_position.distance_squared_to(target) <= 0.01
+
+
+func _update_xi_throw_sequence(delta: float) -> bool:
+	if xi_throw_phase.is_empty() or xi_throw_phase == "ready":
+		return false
+	if xi_throw_phase == "collect":
+		if _xi_throw_walk_to(ball.global_position, delta):
+			ball.attach_to(set_piece_player, true)
+			xi_throw_phase = "carry"
+			xi_throw_elapsed = 0.0
+		return true
+	if xi_throw_phase == "carry":
+		var stance := xi_throw_line - xi_throw_inward * XI_THROW_STANCE_OUTSIDE
+		var arrived := _xi_throw_walk_to(stance, delta)
+		xi_throw_elapsed += maxf(delta, 0.0)
+		var pickup := clampf(xi_throw_elapsed / XI_THROW_PICKUP_SECONDS, 0.0, 1.0)
+		ball.global_position = set_piece_player.global_position + xi_throw_inward * (14.0 * pickup)
+		ball.flight_height = XI_THROW_HOLD_HEIGHT * pickup
+		if arrived and pickup >= 1.0:
+			set_piece_player.velocity = Vector2.ZERO
+			set_piece_player._sync_locomotion(false)
+			xi_throw_phase = "ready"
+			xi_throw_elapsed = 0.0
+			set_piece_seconds_remaining = RESTART_FREEZE_SECONDS
+		return true
+	if xi_throw_phase == "windup":
+		xi_throw_elapsed += maxf(delta, 0.0)
+		var windup := clampf(xi_throw_elapsed / XI_THROW_WINDUP_SECONDS, 0.0, 1.0)
+		ball.global_position = (set_piece_player.global_position + xi_throw_inward * 14.0).lerp(xi_throw_line, windup)
+		ball.flight_height = lerpf(XI_THROW_HOLD_HEIGHT, XI_THROW_RELEASE_HEIGHT, windup)
+		if windup >= 1.0:
+			_finish_xi_throw()
+		return true
+	return false
+
+
+func _finish_xi_throw() -> void:
+	var receiver := xi_throw_receiver
+	ball.global_position = xi_throw_line
+	ball.release(xi_throw_direction, RESTART_THROW_POWER, XI_THROW_LIFT)
+	ball.flight_height = XI_THROW_RELEASE_HEIGHT
+	set_piece_active = false
+	last_goal_text = ""
+	if set_piece_team_id == 0 and is_instance_valid(receiver) and not receiver.sent_off:
+		_select_player(receiver)
+	set_piece_player = null
+	set_piece_touch_target = null
+	set_piece_human_aim = Vector2.ZERO
+	set_piece_human_seconds_remaining = 0.0
+	_reset_xi_throw()
+
+
 func _update_set_piece(delta: float) -> void:
 	set_piece_seconds_remaining = maxf(0.0, set_piece_seconds_remaining - delta)
 	for id in range(2):
 		for player in teams[id]:
 			player.velocity = Vector2.ZERO
+
+	if _update_xi_throw_sequence(delta):
+		return
 
 	if set_piece_kind == "PENALTI" and set_piece_team_id == 1:
 		var keeper_axis := Input.get_axis("move_up", "move_down")
@@ -6561,6 +6674,7 @@ func human_set_piece_available() -> bool:
 		set_piece_active
 		and set_piece_team_id == 0
 		and set_piece_kind in ["SAQUE DE BANDA", "CÓRNER"]
+		and (xi_throw_phase.is_empty() or xi_throw_phase == "ready")
 		and set_piece_seconds_remaining <= 0.0
 	)
 
@@ -6578,8 +6692,9 @@ func _release_outfield_set_piece(
 		or explicit_target == restarter
 	):
 		return false
-	set_piece_active = false
-	last_goal_text = ""
+	var xi_throw := match_team_size == 11 and set_piece_kind == "SAQUE DE BANDA"
+	if xi_throw and xi_throw_phase != "ready":
+		return false
 	# The infringement already produced the referee cue. Corners, throws, goal kicks
 	# and ordinary free-kick restarts should not whistle again and pepper the match
 	# with duplicate beeps.
@@ -6602,6 +6717,17 @@ func _release_outfield_set_piece(
 	elif set_piece_kind == "SAQUE DE PUERTA":
 		power = RESTART_GOAL_KICK_POWER
 		lift = 70.0
+	if xi_throw:
+		# Commit once, correcting even outward aim to enter the field.
+		if direction.normalized().dot(xi_throw_inward) < 0.20:
+			direction = Vector2(direction.normalized().x, xi_throw_inward.y * 0.35)
+		xi_throw_direction = direction.normalized()
+		xi_throw_receiver = receiver
+		xi_throw_phase = "windup"
+		xi_throw_elapsed = 0.0
+		return true
+	set_piece_active = false
+	last_goal_text = ""
 	restarter.play_action("pass", 0.66)
 	if audio_fx != null:
 		audio_fx.play_pass()
@@ -6925,7 +7051,7 @@ func _check_ball_out() -> void:
 		var restart_team := 1 - last_touch if last_touch in [0, 1] else 0
 		var restart_y := pitch.position.y + RESTART_TOUCHLINE_INSET if point.y < pitch.position.y else pitch.end.y - RESTART_TOUCHLINE_INSET
 		var restart_x := clampf(point.x, pitch.position.x + 90.0, pitch.end.x - 90.0)
-		_prepare_set_piece("SAQUE DE BANDA", restart_team, Vector2(restart_x, restart_y))
+		_prepare_set_piece("SAQUE DE BANDA", restart_team, Vector2(restart_x, restart_y), point)
 		return
 
 	var beyond_right := point.x > pitch.end.x + RESTART_OUT_MARGIN
@@ -6979,6 +7105,7 @@ func _kickoff_position(team_id: int, player: Footballer) -> Vector2:
 
 func _prepare_kickoff(team_id: int, is_initial: bool) -> void:
 	ai_xi_vision_run_memory.clear()
+	_reset_xi_throw()
 	_cancel_committed_slides()
 	_cancel_shot_charge()
 	_cancel_pass_charge()
@@ -7254,6 +7381,13 @@ func debug_check_ball_out() -> void:
 	_check_ball_out()
 
 func debug_force_set_piece_ready() -> void:
+	if set_piece_active and not xi_throw_phase.is_empty():
+		# Advance the real sequence, not a teleport to ready.
+		for step in range(600):
+			if not set_piece_active or human_set_piece_available():
+				break
+			_update_set_piece(0.05)
+		return
 	if set_piece_active:
 		for team in teams:
 			for player in team:

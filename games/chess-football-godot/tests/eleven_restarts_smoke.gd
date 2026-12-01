@@ -21,7 +21,8 @@ func _verify_spread(game: Node) -> void:
 	for team_id in range(2):
 		var positions: Array[Vector2] = []
 		for player in game.teams[team_id]:
-			assert(XI.has_point(player.global_position))
+			var thrower_outside: bool = game.set_piece_kind == "SAQUE DE BANDA" and game.set_piece_player == player and game.xi_throw_phase in ["collect", "carry", "ready", "windup"]
+			assert(XI.has_point(player.global_position) or thrower_outside)
 			if player.sent_off:
 				continue
 			for other in positions:
@@ -55,8 +56,16 @@ func _initialize() -> void:
 	_deliver(game, 1, Vector2(XI.get_center().x - 220.0, XI.position.y - 32.0))
 	assert(game.set_piece_kind == "SAQUE DE BANDA" and game.set_piece_team_id == 0)
 	assert(is_equal_approx(game.set_piece_spot.y, XI.position.y + game.RESTART_TOUCHLINE_INSET))
-	assert(game.ball.carrier != null and game.ball.carrier.team_id == 0)
-	_verify_spread(game)
+	assert(game.ball.carrier == null and game.xi_throw_phase == "collect")
+	var exit_point: Vector2 = Vector2(XI.get_center().x - 220.0, XI.position.y - 32.0)
+	assert(game.ball.global_position == exit_point)
+	var thrower: Footballer = game.set_piece_player
+	assert(thrower.team_id == 0 and not game.human_set_piece_available())
+	var collection_start: Vector2 = thrower.global_position
+	game._update_set_piece(1.0 / 60.0)
+	assert(thrower.global_position.distance_to(collection_start) <= game.XI_THROW_COLLECT_SPEED / 60.0 + 0.01)
+	assert(game.ball.global_position == exit_point)
+	assert(not game._release_outfield_set_piece())
 	var nearby := 0
 	for teammate in game.teams[0]:
 		if teammate != game.set_piece_player and teammate.role != "keeper":
@@ -65,15 +74,30 @@ func _initialize() -> void:
 	assert(nearby >= 2)
 	game.debug_force_set_piece_ready()
 	assert(game.human_set_piece_available())
+	assert(game.ball.carrier == thrower and game.ball.flight_height == game.XI_THROW_HOLD_HEIGHT)
+	assert(thrower.global_position.y < XI.position.y)
+	_verify_spread(game)
 	assert(game._release_outfield_set_piece(null, Vector2.DOWN))
+	assert(game.xi_throw_phase == "windup" and game.ball.carrier == thrower)
+	assert(not game.human_set_piece_available() and not game._release_outfield_set_piece())
+	game._update_set_piece(game.XI_THROW_WINDUP_SECONDS * 0.5)
+	assert(game.ball.carrier == thrower and game.ball.flight_height > game.XI_THROW_HOLD_HEIGHT)
+	game._update_set_piece(game.XI_THROW_WINDUP_SECONDS)
 	assert(game.ball.carrier == null and not game.set_piece_active)
-	assert(game.ball.velocity.y > 0.0)
+	assert(game.ball.global_position.y == XI.position.y)
+	assert(game.ball.flight_height == game.XI_THROW_RELEASE_HEIGHT and game.ball.velocity.y > 0.0)
+	assert(thrower.visual.animation != &"pass")
 	_deliver(game, 0, Vector2(XI.get_center().x + 300.0, XI.end.y + 32.0))
 	assert(game.set_piece_kind == "SAQUE DE BANDA" and game.set_piece_team_id == 1)
 	assert(is_equal_approx(game.set_piece_spot.y, XI.end.y - game.RESTART_TOUCHLINE_INSET))
-	_verify_spread(game)
+	assert(game.ball.carrier == null and game.ball.global_position.y > XI.end.y)
+	var rival_thrower: Footballer = game.set_piece_player
 	game.debug_force_set_piece_ready()
 	assert(not game.set_piece_active and game.ball.carrier == null)
+	assert(game.ball.global_position.y == XI.end.y and game.ball.velocity.y < 0.0)
+	assert(game.ball.flight_height == game.XI_THROW_RELEASE_HEIGHT and rival_thrower.visual.animation != &"pass")
+	assert(game.ball.last_touch_team_id == 1)
+	print("FOOTBALL_XI_THROW_SEQUENCE_OK both_sides=true bounded_collection=true elevated_release=true no_foot_kick=true")
 	# Right corner after defender touches; 11 starters must NOT collapse
 	# onto the four 5v5 slots.
 	_deliver(game, 1, Vector2(XI.end.x + 32.0, XI.position.y + 55.0))
