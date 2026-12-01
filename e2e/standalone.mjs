@@ -253,6 +253,12 @@ try{
   const training=statsPage.getByRole('region',{name:'Entrenamiento de la jornada'});
   await training.locator('summary').click();
   await training.getByRole('button',{name:'Remates',exact:true}).click();
+  const fatiguePreview=training.getByRole('group',{name:'Previsión de fatiga'});
+  await fatiguePreview.locator('summary').click();
+  const forecast=fatiguePreview.locator('[data-training-preview-player="fc-matthias-del-1"]');
+  assert.deepEqual(await forecast.locator('dd').allTextContents(),['17%','24%','41%']);
+  await fatiguePreview.screenshot({path:resolve(out,viewport.width+'-training-fatigue-preview.png')});
+  await fatiguePreview.locator('summary').click();
   await statsPage.getByRole('button',{name:'Simular siguiente jornada'}).click();
   await statsPage.getByRole('button',{name:'Simular siguiente jornada'}).click();
   assert.ok(await report.getByText('Mejoras: Remate 92 → 93 (+1)',{exact:true}).isVisible());
