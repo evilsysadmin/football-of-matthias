@@ -293,12 +293,25 @@ func _initialize() -> void:
 	victim.global_position = center + Vector2(83, 0)
 	game.ball.attach_to(victim)
 	assert(game.contextual_help_text(false).contains("Shift+E segada"))
+	# Earlier movement checks resume on physics_frame. Synthetic Input
+	# edges belong to the idle input frame, as in the F/Q fixtures.
+	await process_frame
+	game.kickoff_active = false
+	game.goal_restart_active = false
+	game.set_piece_active = false
+	game.pause_menu_open = false
+	game._select_player(defender)
+	defender.contact_stun_seconds = 0.0
+	defender.xi_collision_down_seconds = 0.0
+	defender.stamina = defender.STAMINA_MAX
+	assert(defender.can_tackle() and not defender.has_ball)
 	Input.action_press("sprint")
 	Input.action_press("tackle")
+	assert(Input.is_action_pressed("sprint") and Input.is_action_just_pressed("tackle"))
 	game._handle_human(0.0)
 	Input.action_release("tackle")
 	Input.action_release("sprint")
-	assert(defender.visual.animation == &"slide_tackle")
+	assert(defender.visual.animation == &"slide_tackle", "Shift+E must launch slide through real input")
 	assert(defender.xi_slide_motion_active() and defender.xi_slide_recovery_active())
 	assert(game.ball.carrier == victim and game.xi_buffered_tackle_actor == null)
 	assert(game.action_feedback_text == "SEGADA")
