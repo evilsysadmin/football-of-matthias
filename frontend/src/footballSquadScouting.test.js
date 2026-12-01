@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { FOOTBALL_MANAGER_CLUBS } from './footballManagerClubs.js';
 import { getFootballClubRoster } from './footballManagerRoster.js';
 import { getFootballElevenMatchStarters } from './footballElevenRoster.js';
-import { FOOTBALL_MATCH_VISION, FOOTBALL_TEAM_SCOUTING_ATTRIBUTES, footballSquadScouting } from './footballSquadScouting.js';
+import { FOOTBALL_MATCH_VISION, FOOTBALL_TEAM_SCOUTING_ATTRIBUTES, footballSquadScouting, footballSquadSummary } from './footballSquadScouting.js';
 
 describe('Football · visible squad scouting', () => {
   it('mirrors exactly the 72 authoritative Godot vision ratings without changing career stats', () => {
@@ -24,6 +24,25 @@ describe('Football · visible squad scouting', () => {
         expect(footballSquadScouting(players).map(p => p.id)).toEqual(players.map(p => p.id));
       }
     }
+  });
+  it('summarizes the actual displayed career roster and XI, independent of sorting', () => {
+    for (const club of FOOTBALL_MANAGER_CLUBS) {
+      for (const roster of [getFootballClubRoster(club), getFootballElevenMatchStarters(club)]) {
+        const rows = footballSquadScouting(roster);
+        const snapshot = JSON.stringify(rows);
+        const result = footballSquadSummary(rows);
+        expect(result.count).toBe(rows.length);
+        expect(result.overall).toBe(Math.round(rows.reduce((sum, p) => sum + p.overall, 0) / rows.length));
+        expect(result.attributes).toHaveLength(8);
+        for (const {key, value} of result.attributes) {
+          expect(value).toBe(Math.round(rows.reduce((sum, p) => sum + p.scouting[key], 0) / rows.length));
+        }
+        expect(footballSquadSummary(footballSquadScouting(roster, 'vision'))).toEqual(result);
+        expect(JSON.stringify(rows)).toBe(snapshot);
+      }
+    }
+    expect(footballSquadSummary([])).toBeNull();
+    expect(footballSquadSummary([{overall: 80, scouting: {vision: 90}}, {overall: 70, scouting: {}}]).attributes.find(a => a.key === 'vision').value).toBeNull();
   });
   it('sorts pace and retains neutral vision for legacy custom identities', () => {
     const players = getFootballClubRoster({id:'custom-legacy',level:3});
