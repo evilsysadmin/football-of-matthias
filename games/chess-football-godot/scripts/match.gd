@@ -5388,6 +5388,10 @@ func _try_claim_loose_ball() -> void:
 		for player in team:
 			if player.sent_off or player.xi_collision_down_seconds > 0.0 or ball.reclaim_blocked_for(player):
 				continue
+			# Committed slides must win the ball through their swept boot contact,
+			# not the ordinary proximity pickup (including the launch windup).
+			if match_team_size == 11 and player.xi_slide_committed:
+				continue
 			var distance: float = player.global_position.distance_to(ball.global_position)
 			if distance < _first_touch_reach(player, speed) and distance < distances[player.team_id]:
 				distances[player.team_id] = distance

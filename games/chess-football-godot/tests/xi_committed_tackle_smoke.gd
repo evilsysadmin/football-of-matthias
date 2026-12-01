@@ -271,6 +271,31 @@ func _initialize() -> void:
 	# extended aggressive cone. Use the actual carrier ball anchor.
 	game.match_team_size = 11
 	human_tackler.match_pitch = Formation.ELEVEN_PITCH_RECT
+	# A ball behind a sliding actor is inside ordinary pickup reach but
+	# outside the committed boot path. Do not silently attach it.
+	for team in game.teams:
+		for actor: Footballer in team:
+			actor.global_position = game.match_pitch.position + Vector2(60.0 + actor.squad_index * 68.0, 60.0 + actor.team_id * 430.0)
+			actor.velocity = Vector2.ZERO
+	human_tackler.global_position = point
+	human_tackler.tackle_active_seconds = 0.0
+	human_tackler.tackle_cooldown_seconds = 0.0
+	human_tackler.tackle_recovery_seconds = 0.0
+	human_tackler.action_lock_seconds = 0.0
+	human_tackler.contact_stun_seconds = 0.0
+	human_tackler.stamina = human_tackler.STAMINA_MAX
+	game.pending_tackle_player = null
+	game.pending_tackle_seconds = 0.0
+	game.ball.release(Vector2.ZERO, 0.0)
+	game.ball.global_position = point - Vector2(10.0, 0.0)
+	assert(human_tackler.start_xi_slide(Vector2.RIGHT))
+	game._try_claim_loose_ball()
+	assert(game.ball.carrier == null, "A slide cannot bypass its physical boot contact via passive pickup")
+	human_tackler._process(0.90)
+	game._try_claim_loose_ball()
+	assert(game.ball.carrier == human_tackler, "Ordinary pickup returns after slide recovery")
+	game.ball.release(Vector2.ZERO, 0.0)
+	print("FOOTBALL_XI_SLIDE_PICKUP_OK no_passive_claim=true ordinary_claim_restored=true")
 	for scenario in ["miss", "ball", "body", "rear"]:
 		game.set_piece_active = false
 		game.pending_tackle_player = null
