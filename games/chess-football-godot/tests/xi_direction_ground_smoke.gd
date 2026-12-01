@@ -512,6 +512,40 @@ func _initialize() -> void:
 		driver.sprite_frames = original_bank
 		stage._dense_live_outfield_installed = was_dense
 	print("FOOTBALL_XI_KICKOFF_CONTACT_OK both_clubs=true windup=true real_release=true fallback=true")
+	# Rival throw-ins are now real visible dead-ball retrievals, not an
+	# instant foot pass. Exercise both actual XI touchlines and check that
+	# the camera includes the single out-of-play ball and the ready taker.
+	var throw_pitch: Rect2 = game.match_pitch
+	for side in [-1.0, 1.0]:
+		var inward := Vector2(0.0, -side)
+		var line := throw_pitch.get_center() + Vector2(0.0, side * throw_pitch.size.y * 0.5)
+		var spot: Vector2 = line + inward * game.RESTART_TOUCHLINE_INSET
+		var exit_point := line - inward * 32.0
+		assert(is_equal_approx(stage.broadcast_restart_look_z(true, 1, "SAQUE DE BANDA", spot, throw_pitch), stage.broadcast_restart_look_z(true, 0, "SAQUE DE BANDA", spot, throw_pitch)))
+		assert(stage.broadcast_restart_look_z(true, 1, "CÓRNER", spot, throw_pitch) == stage.BROADCAST_BASE_LOOK_Z)
+		assert(stage.broadcast_restart_look_z(false, 1, "SAQUE DE BANDA", spot, throw_pitch) == stage.BROADCAST_BASE_LOOK_Z)
+		assert(stage.broadcast_restart_look_z(true, 1, "SAQUE DE BANDA", spot) == stage.BROADCAST_BASE_LOOK_Z)
+		game._prepare_set_piece("SAQUE DE BANDA", 1, spot, exit_point)
+		assert(game.ball.carrier == null)
+		for settle in range(3):
+			stage.sync_presentation(1.0, "broadcast")
+		var canvas: Vector2 = game.get_viewport().get_visible_rect().size
+		var ball_px := stage.camera.unproject_position(stage.ball_node.global_position)
+		assert(ball_px.y > 0.0 and ball_px.y < canvas.y)
+		for tick in range(600):
+			if game.xi_throw_phase == "ready":
+				break
+			game._update_set_piece(0.05)
+		assert(game.xi_throw_phase == "ready")
+		for settle in range(3):
+			stage.sync_presentation(1.0, "broadcast")
+		var feet := stage.screen_position_for_world(game.set_piece_player.global_position, 0.05)
+		var head := stage.screen_position_for_world(game.set_piece_player.global_position, 1.65)
+		assert(feet.y > 0.0 and feet.y < canvas.y)
+		assert(head.y > 0.0 and head.y < feet.y)
+		game.debug_force_set_piece_ready()
+		assert(not game.set_piece_active)
+	print("FOOTBALL_XI_RIVAL_THROW_CAMERA_OK both_touchlines=true legacy_unchanged=true")
 	# 5v5 stays on the original Sprite3D renderer and has no XI quads.
 	var small = scene.instantiate()
 	small.match_team_size = 5
