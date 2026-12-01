@@ -204,6 +204,7 @@ var ball_shadow: MeshInstance3D
 var keeper_catch_rigs: Dictionary = {}
 # A keeper switches only after all eight verified CDN frames arrive.
 var _keeper_catch_r2_loaded: Dictionary = {}
+var _keeper_dive_r2_requested: Dictionary = {}
 # A successful R2 idle replacement is atomic for its entire actor family.
 # Legacy one-frame front responses must not overwrite animated frame zero.
 var _animated_idle_r2_loaded: Dictionary = {}
@@ -1416,6 +1417,53 @@ func _apply_verified_tackle_frames(
 
 
 
+# Optional XI-only dive admission. This does not select a live pose yet.
+# The current manifest deliberately keeps network activation disabled.
+func _request_keeper_dive_atlases_from_r2() -> void:
+	if not OS.has_feature("web") or match_node.match_team_size != 11:
+		return
+	if ChessFootballKeeperDiveR2.metadata().get("enabled") != true:
+		return
+	for team_id in range(2):
+		for action in ChessFootballKeeperDiveR2.ACTIONS:
+			var key := "%d:%s" % [team_id, action]
+			if _keeper_dive_r2_requested.has(key):
+				continue
+			var meta := ChessFootballKeeperDiveR2.review_entry(team_id, action)
+			if meta.is_empty():
+				continue
+			_keeper_dive_r2_requested[key] = true
+			var loader := ChessFootballR2AtlasLoader.new()
+			loader.name = "OptionalKeeperDive_%d_%s" % [team_id, action]
+			add_child(loader)
+			loader.atlas_ready.connect(_on_keeper_dive_atlas_ready.bind(team_id, action, meta))
+			loader.start(meta, ChessFootballKeeperDiveR2.ROOT)
+
+
+func _on_keeper_dive_atlas_ready(image: Image, team_id: int, action: String, meta: Dictionary) -> void:
+	var frames := ChessFootballKeeperDiveR2.frames_from_verified_image(image, meta)
+	_install_verified_keeper_dive_row(team_id, action, frames)
+
+
+func _install_verified_keeper_dive_row(team_id: int, action: String, frames: Array[Texture2D]) -> bool:
+	if not is_instance_valid(match_node) or match_node.match_team_size != 11 or team_id not in [0, 1]:
+		return false
+	var target: AnimatedSprite3D = null
+	for player: Footballer in match_node.teams[team_id]:
+		if player.role != "keeper":
+			continue
+		# XI must have exactly one keeper per club. Do not partially mutate
+		# a roster if it is incomplete or unexpectedly has two keepers.
+		if target != null:
+			return false
+		target = player_sprites.get(player.get_instance_id()) as AnimatedSprite3D
+		if target == null:
+			return false
+	if target == null:
+		return false
+	return ChessFootballKeeperDiveR2.install_verified_row(target.sprite_frames, action, frames)
+
+
 # Reception-only sheets never touch canonical run/tackle or keeper physics.
 # Bad bytes, wrong poses or failed HTTP leave the old glove rig available.
 func _request_keeper_catch_atlases_from_r2() -> void:
@@ -1572,6 +1620,7 @@ func setup(p_match: Node) -> void:
 		if _install_bundled_dense_outfield():
 			sync_presentation(0.0, "broadcast")
 			_request_keeper_catch_atlases_from_r2()
+			_request_keeper_dive_atlases_from_r2()
 			print("FOOTBALL_XI_DENSE_LIVE_INSTALLED clubs=2 outfield=20 directions=5 kicks=4 falls=2 source=pck temporary_idle_actions=true")
 			return
 		print("FOOTBALL_XI_DENSE_LIVE_FALLBACK incomplete_or_invalid_bundle")
@@ -1585,6 +1634,7 @@ func setup(p_match: Node) -> void:
 	_request_tackle_atlases_from_r2()
 	_request_action_poses_from_r2()
 	_request_keeper_catch_atlases_from_r2()
+	_request_keeper_dive_atlases_from_r2()
 	_request_motion_v4_from_r2()
 	if match_node.match_team_size == 11:
 		if complete_xi_art_release_ready() or _allow_xi_art_preview():

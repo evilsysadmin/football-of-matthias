@@ -85,8 +85,15 @@ func _initialize() -> void:
 			assert(not ChessFootballKeeperDiveR2.install_verified_row(bank, action, wrong_size))
 			assert(not bank.has_animation(animation))
 			assert(not ChessFootballKeeperDiveR2.install_verified_row(bank, "unknown", frames))
-			assert(ChessFootballKeeperDiveR2.install_verified_row(bank, action, frames))
-			assert(not ChessFootballKeeperDiveR2.install_verified_row(bank, action, frames))
+			assert(not presenter._install_verified_keeper_dive_row(-1, action, frames))
+			assert(presenter._install_verified_keeper_dive_row(team_id, action, frames))
+			assert(not presenter._install_verified_keeper_dive_row(team_id, action, frames))
+			for club in range(2):
+				for athlete: Footballer in game.teams[club]:
+					if athlete.role == "keeper":
+						continue
+					var outfield: AnimatedSprite3D = presenter.player_sprites[athlete.get_instance_id()]
+					assert(not outfield.sprite_frames.has_animation(animation))
 			assert(bank.get_frame_count(animation) == 8 and not bank.get_animation_loop(animation))
 			sprite.play(animation)
 			sprite.pause()
