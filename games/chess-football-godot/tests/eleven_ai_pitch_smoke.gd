@@ -2082,6 +2082,18 @@ func _vision_tactical_read(packed: PackedScene) -> void:
 		var deeper: Vector2 = game._ai_xi_vision_run_destination(runner, shallow)
 		assert(deeper == shallow + Vector2(120.0 * sign_x, 0.0))
 		assert(game._ai_xi_vision_support_run(runner, deeper))
+		# Arrival is not a new sprint. Preserve the open target rather
+		# than oscillating between the old triangle and deeper space.
+		var original_runner_position: Vector2 = runner.global_position
+		runner.global_position = deeper - Vector2(35.0 * sign_x, 0)
+		assert(not game._ai_xi_vision_support_run(runner, deeper))
+		assert(game._ai_xi_vision_run_destination(runner, shallow) == deeper, "Keep a valid receiving destination when approaching it")
+		runner.global_position = deeper
+		assert(game._ai_xi_vision_run_destination(runner, shallow) == deeper, "Hold the receiving space after arrival")
+		recycle.global_position = deeper
+		assert(game._ai_xi_vision_run_destination(runner, shallow) != deeper, "Release a blocked commitment immediately")
+		recycle.global_position = centre + Vector2(0, -420.0)
+		runner.global_position = original_runner_position
 		assert(game._ai_xi_vision_run_destination(runner, destination) == destination)
 		assert(game._ai_xi_vision_run_destination(recycle, shallow) == shallow)
 		# A teammate can occupy the deep target or cross the running path.
@@ -2106,9 +2118,12 @@ func _vision_tactical_read(packed: PackedScene) -> void:
 		marker.global_position = destination
 		assert(not game._ai_xi_vision_support_run(runner, destination), "Vision cannot sprint into a marked target")
 		marker.global_position = runner.global_position + Vector2(-85.0 * sign_x, 80.0)
+		assert(game._ai_xi_vision_run_destination(runner, shallow) == deeper)
 		game.ball.release(Vector2.ZERO, 0.0)
 		assert(not game._ai_xi_vision_support_run(runner, destination))
-	print("FOOTBALL_XI_VISION_OFFBALL_RUN_OK both_clubs=true open_space=true stamina=true possession_guard=true recycler_unchanged=true deeper_target=true teammate_spacing=true")
+		assert(game._ai_xi_vision_run_destination(runner, shallow) == shallow)
+		assert(game.ai_xi_vision_run_memory.is_empty(), "Never preserve a deep target after possession loss")
+	print("FOOTBALL_XI_VISION_OFFBALL_RUN_OK both_clubs=true open_space=true stamina=true possession_guard=true recycler_unchanged=true deeper_target=true teammate_spacing=true arrival_hold=true")
 	print("FOOTBALL_XI_VISION_READ_OK clubs=2 identity_catalog=true neutral_fallback=true bounded=true critical_roles_unfiltered=true")
 	game.queue_free()
 
