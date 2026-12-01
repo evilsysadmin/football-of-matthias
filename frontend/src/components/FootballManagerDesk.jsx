@@ -1,8 +1,10 @@
 import './FootballManagerDesk.css';
+import { getFootballManagerTeamStats } from '../footballManagerTeamStats.js';
 
 // Pure presentation: the journal remains the sole authority for the season.
 export default function FootballManagerDesk({ club, season, standings, onNavigate }) {
   if (!club || !season) return null;
+  const stats = getFootballManagerTeamStats(club, season);
   const position = standings.findIndex((row) => row.id === club.id);
   const ownRow = standings[position];
   const finished = season.currentRound >= season.rounds.length;
@@ -49,6 +51,27 @@ export default function FootballManagerDesk({ club, season, standings, onNavigat
         <button type="button" onClick={() => onNavigate('table')}>Clasificación</button>
         <button type="button" onClick={() => onNavigate('results')}>Resultados</button>
       </nav>
+      <details className="football-manager-desk__stats" aria-label="Estadísticas del equipo">
+        <summary>Estadísticas del equipo</summary>
+        <dl className="football-manager-desk__stats-grid">
+          {[
+            ['Victorias', stats.won], ['Empates', stats.drawn], ['Derrotas', stats.lost],
+            ['Goles a favor', stats.scored], ['Goles en contra', stats.conceded], ['Porterías a cero', stats.cleanSheets],
+          ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+        </dl>
+        <p>Últimos cinco partidos: {stats.recentForm.length ? stats.recentForm.join(' · ') : 'Sin partidos todavía'}</p>
+        <h3>Participación y evolución</h3>
+        <p>Titularidades de esta temporada; nivel y XP acumulados en la carrera.</p>
+        <ul className="football-manager-desk__stats-players">
+          {stats.players.map(player => <li key={player.id}>
+            <strong>{player.name} · {player.role}</strong>
+            <span>{player.starts} titularidades · Fatiga {player.fatigue}%</span>
+            <span>Nivel {player.progression.level} · XP {player.progression.xp}</span>
+            <progress aria-label={'Progreso al siguiente nivel de ' + player.name} value={player.progression.xpIntoLevel} max={player.progression.xpIntoLevel + player.progression.xpToNextLevel} />
+          </li>)}
+        </ul>
+        <small>Resultados de la liga estadística. No se registran goleadores, asistencias ni minutos individuales.</small>
+      </details>
       <small className="football-manager-desk__scope">Simulación estadística · Partidos Godot independientes.</small>
     </section>
   );
