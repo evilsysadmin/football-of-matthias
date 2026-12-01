@@ -3213,16 +3213,18 @@ func sync_presentation(delta: float, mode: String) -> void:
 						and not sprite.sprite_frames.get_animation_loop(&"fall_recover")
 					):
 						wanted_animation = &"fall_recover"
-				# Kickoff is a dead-ball wait, not a pass wind-up. The
-				# authoritative release tick clears kickoff_active before
-				# playing the kick. Suppress stale XI pass poses only; retain legacy 5v5, carry, dribble and fall visuals.
-				if (
-					match_node.match_team_size == 11 and match_node.kickoff_active
-					and match_node.ball.carrier == player
-					and player.role != "keeper" and String(wanted_animation).begins_with("pass")
-				):
-					var waiting_idle := ChessFootballRunDirection.animation_for(&"idle", run_view)
-					wanted_animation = waiting_idle if sprite.sprite_frames.has_animation(waiting_idle) else &"idle"
+				# Kickoff has a real pre-contact phase in the last part of
+				# the unchanged freeze, using only the verified Dense row.
+				# Earlier waiting frames still suppress stale pass poses.
+				var kickoff_windup_frame := -1
+				if match_node.match_team_size == 11 and match_node.kickoff_active and match_node.ball.carrier == player and player.role != "keeper":
+					if _dense_live_outfield_installed and sprite.sprite_frames.has_animation(&"pass"):
+						kickoff_windup_frame = xi_kickoff_windup_frame(sprite.sprite_frames.get_frame_count(&"pass"), match_node.kickoff_seconds_remaining, match_node.XI_KICKOFF_WINDUP_SECONDS)
+					if kickoff_windup_frame >= 0:
+						wanted_animation = &"pass"
+					elif String(wanted_animation).begins_with("pass"):
+						var waiting_idle := ChessFootballRunDirection.animation_for(&"idle", run_view)
+						wanted_animation = waiting_idle if sprite.sprite_frames.has_animation(waiting_idle) else &"idle"
 				# A verified complete landing row follows the real keeper save timer.
 				# Missing rows keep the established procedural XI/5v5 save.
 				var keeper_dive_pose: Dictionary = {}
@@ -3256,6 +3258,9 @@ func sync_presentation(delta: float, mode: String) -> void:
 					sprite.frame = clampi(int(floorf(grip_ratio * 7.0)), 0, 7)
 				else:
 					_sync_visible_animation(key, player, sprite, wanted_animation, delta)
+					if kickoff_windup_frame >= 0:
+						sprite.frame = kickoff_windup_frame
+						outfield_visual_phases[key] = float(kickoff_windup_frame)
 					if wanted_animation in [&"hero_feint", &"hero_cut"]:
 						var hero_progress: float = 1.0 - clampf(
 							player.dribble_burst_seconds / maxf(player.dribble_duration_seconds, 0.001),
@@ -3910,6 +3915,15 @@ static func _xi_dense_contact_phase(frame_count: int, total_seconds: float, rema
 	var progress := clampf(elapsed / visible_seconds, 0.0, 1.0)
 	return minf(float(frame_count - 1),
 		float(contact) + floorf(progress * float(frame_count - contact)))
+
+
+# Pre-contact frames 0..6 only; the authoritative release uses frame 7.
+# A fallback bank has no verified contact index and must not pretend.
+static func xi_kickoff_windup_frame(frame_count: int, remaining: float, duration: float) -> int:
+	if frame_count != 16 or duration <= 0.0 or remaining <= 0.0 or remaining > duration:
+		return -1
+	var progress := clampf(1.0 - remaining / duration, 0.0, 1.0)
+	return mini(DENSE_PASS_CONTACT_FRAME - 1, floori(progress * DENSE_PASS_CONTACT_FRAME))
 
 
 static func xi_dense_live_pass_phase(frame_count: int, total_seconds: float, remaining_seconds: float) -> float:

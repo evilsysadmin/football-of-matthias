@@ -466,6 +466,42 @@ func _initialize() -> void:
 			stage.body_scale_cache.clear()
 			assert(is_equal_approx(stage._canonical_body_scale(driver, athlete.role, club), expected))
 	print("FOOTBALL_XI_CACHED_BODY_HEIGHT_OK both_clubs=true exact_geometry=true cold_cache=true")
+	# The actual kickoff timer owns the wind-up. Native fixture installs
+	# a test-only 16-frame bank to exercise the Dense routing, without
+	# claiming these copied frames are the reviewed Web art.
+	assert(stage.xi_kickoff_windup_frame(8, 0.1, 0.18) == -1)
+	assert(stage.xi_kickoff_windup_frame(16, 0.20, 0.18) == -1)
+	assert(stage.xi_kickoff_windup_frame(16, 0.18, 0.18) == 0)
+	assert(stage.xi_kickoff_windup_frame(16, 0.001, 0.18) == 6)
+	var was_dense: bool = stage._dense_live_outfield_installed
+	for club in range(2):
+		game._prepare_kickoff(club, true)
+		var taker: Footballer = game.ball.carrier
+		var driver: AnimatedSprite3D = stage.player_sprites[taker.get_instance_id()]
+		var original_bank := driver.sprite_frames
+		var bank := original_bank.duplicate() as SpriteFrames
+		var sample := bank.get_frame_texture(&"pass", 0)
+		bank.clear(&"pass")
+		for pose in range(16):
+			bank.add_frame(&"pass", sample)
+		bank.set_animation_loop(&"pass", false)
+		driver.sprite_frames = bank
+		stage._dense_live_outfield_installed = true
+		var center: Vector2 = game.match_pitch.get_center()
+		assert(game.ball.global_position.is_equal_approx(center))
+		game._update_kickoff(game.KICKOFF_FREEZE_SECONDS - 0.12)
+		stage.sync_presentation(0.0, "broadcast")
+		assert(game.kickoff_active and game.ball.carrier == taker)
+		assert(driver.animation == &"pass" and driver.frame < stage.DENSE_PASS_CONTACT_FRAME)
+		game._update_kickoff(0.13)
+		stage.sync_presentation(0.0, "broadcast")
+		assert(not game.kickoff_active and game.ball.carrier == null)
+		assert(driver.animation == &"pass" and driver.frame == stage.DENSE_PASS_CONTACT_FRAME)
+		assert(game.ball.global_position.is_equal_approx(center))
+		assert(is_equal_approx(game.ball.velocity.length(), game.KICKOFF_AI_PASS_POWER))
+		driver.sprite_frames = original_bank
+		stage._dense_live_outfield_installed = was_dense
+	print("FOOTBALL_XI_KICKOFF_CONTACT_OK both_clubs=true windup=true real_release=true fallback=true")
 	# 5v5 stays on the original Sprite3D renderer and has no XI quads.
 	var small = scene.instantiate()
 	small.match_team_size = 5
