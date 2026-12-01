@@ -216,6 +216,39 @@ func _initialize() -> void:
 	assert(human_tackler.tackle_active_seconds == 0.0)
 	game._clear_xi_human_tackle_buffer()
 
+	# New physical slide primitive is independent from F and standing E.
+	# No game input binding in this iteration; test both actual XI actors.
+	for actor: Footballer in [human_tackler, cpu_tackler]:
+		actor.global_position = point + Vector2(0, -180 if actor.team_id == 0 else 180)
+		actor.has_ball = false
+		actor.tackle_active_seconds = 0.0
+		actor.tackle_cooldown_seconds = 0.0
+		actor.tackle_recovery_seconds = 0.0
+		actor.action_lock_seconds = 0.0
+		actor.contact_stun_seconds = 0.0
+		actor.stamina = actor.STAMINA_MAX
+		actor.velocity = Vector2.RIGHT * actor.base_speed * 1.3
+		var slide_origin: Vector2 = actor.global_position
+		assert(actor.start_xi_slide(Vector2.RIGHT))
+		assert(actor.xi_slide_motion_active() and actor.visual.animation == &"slide_tackle")
+		assert(is_equal_approx(actor.stamina, actor.STAMINA_MAX - actor.XI_SLIDE_STAMINA_COST))
+		var initial_slide_speed: float = actor.velocity.length()
+		for tick in range(24):
+			await physics_frame
+			if actor.team_id == 0:
+				actor.move_human(DT, Vector2.UP, true)
+			else:
+				actor.move_ai(DT, slide_origin + Vector2(0, 100), 1.0)
+			actor._process(DT)
+		var slide_travel: Vector2 = actor.global_position - slide_origin
+		assert(slide_travel.x > 30.0 and slide_travel.x < 130.0)
+		assert(absf(slide_travel.y) < 1.0)
+		assert(actor.velocity.length() < initial_slide_speed * 0.2)
+		actor._process(0.05)
+		assert(not actor.xi_slide_motion_active())
+		assert(actor.action_lock_seconds > 0.0 and not actor.can_tackle())
+		assert(actor.xi_tackle_launch_heading == Vector2.ZERO)
+	print("FOOTBALL_XI_SLIDE_MOTION_OK fixed_heading=true physical_travel=true friction=true recovery=true")
 	# Existing five-a-side has no buffered E and a live heading after a
 	# tackle is launched: do not silently change legacy physics.
 	game.match_team_size = 5
