@@ -251,7 +251,7 @@ try{
   await statsPage.screenshot({path:resolve(out,viewport.width+'-season-team-stats.png')});
   await report.screenshot({path:resolve(out,viewport.width+'-season-team-stats-detail.png')});
   const training=statsPage.getByRole('region',{name:'Entrenamiento de la jornada'});
-  await training.locator('summary').click();
+  await training.locator(':scope > details > summary').click();
   await training.getByRole('button',{name:'Remates',exact:true}).click();
   const fatiguePreview=training.getByRole('group',{name:'Previsión de fatiga'});
   await fatiguePreview.locator('summary').click();
