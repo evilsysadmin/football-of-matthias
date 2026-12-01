@@ -1275,6 +1275,25 @@ jobs:
             exit 1
           fi
           grep -q 'FOOTBALL_ACTION_POSES_R2_SMOKE_OK clubs=2 actions=4 slide_shadow_clean=1 grounded_boot=1 frames=8 fallback=1 visual_only=1' "$log"
+      - name: Verify published front throw-in atlas bytes
+        run: |
+          python - <<'PY'
+          import hashlib, urllib.request
+          root = 'https://pub-cda6a24cd2f94f7eaaf4d112351bf526.r2.dev/atlases/v1/'
+          entries = {
+              'fc_matthias_throw_in_front_v1.webp': 'b067265916371607f5228ceffccbbe302b87cd233e3fc3b32da52f796883d932',
+              'real_enroque_throw_in_front_v1.webp': '5b3cddaef4667b35ba50b0a15455fd1740956b757c61cdb82ce3f3dd2126b61b',
+          }
+          for filename, digest in entries.items():
+              req = urllib.request.Request(root + filename, headers={'Origin': 'https://staging.football.shadowops.dpdns.org', 'User-Agent': 'Football-throw-in-CI/1.0'})
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  assert response.headers.get('Access-Control-Allow-Origin') in ('*', 'https://staging.football.shadowops.dpdns.org')
+                  payload = response.read(4194305)
+                  assert len(payload) <= 4194304
+                  assert hashlib.sha256(payload).hexdigest() == digest
+                  assert payload[:4] == b'RIFF' and payload[8:12] == b'WEBP'
+              print('Verified', filename, digest)
+          PY
       - name: Optional keeper catch R2 eight-frame and fallback contract
         shell: bash
         run: |

@@ -57,6 +57,19 @@ func _initialize() -> void:
 	assert(game.set_piece_kind == "SAQUE DE BANDA" and game.set_piece_team_id == 0)
 	assert(is_equal_approx(game.set_piece_spot.y, XI.position.y + game.RESTART_TOUCHLINE_INSET))
 	assert(game.ball.carrier == null and game.xi_throw_phase == "collect")
+	var presenter: ChessFootball3DPresenter = game.presentation_3d
+	var candidate := Image.create(1024, 144, false, Image.FORMAT_RGBA8)
+	candidate.fill(Color.TRANSPARENT)
+	for i in range(8):
+		candidate.fill_rect(Rect2i(i * 128 + 38, 40, 52, 94), Color.WHITE)
+	var throw_frames := ChessFootballThrowInR2.frames_from_image(candidate)
+	assert(throw_frames.size() == 8)
+	assert(ChessFootballSpriteBank.frame_bottom(throw_frames[0]) == 132.0)
+	for team_id in range(2):
+		assert(ChessFootballR2AtlasLoader.valid_metadata(ChessFootballThrowInR2.metadata(team_id), ChessFootballThrowInR2.ROOT))
+		presenter._apply_verified_throw_in_frames(throw_frames, team_id)
+	assert(ChessFootballThrowInR2.phase_frame("ready", 0.0, Vector2.UP) == -1)
+	assert(ChessFootballThrowInR2.phase_frame("windup", 0.9, Vector2.DOWN) == 5)
 	var exit_point: Vector2 = Vector2(XI.get_center().x - 220.0, XI.position.y - 32.0)
 	assert(game.ball.global_position == exit_point)
 	var thrower: Footballer = game.set_piece_player
@@ -80,6 +93,10 @@ func _initialize() -> void:
 	assert(game.xi_throw_phase == "pickup")
 	assert(game.ball.carrier == thrower and game.ball.global_position == exit_point)
 	assert(thrower.global_position == exit_point and thrower.velocity == Vector2.ZERO)
+	presenter.sync_presentation(0.0, "broadcast")
+	var throw_sprite: AnimatedSprite3D = presenter.player_sprites[thrower.get_instance_id()]
+	assert(throw_sprite.animation == ChessFootballThrowInR2.ANIMATION and throw_sprite.frame == 1)
+	assert(not presenter.ball_node.visible and not presenter.ball_shadow.visible)
 	var pickup_position: Vector2 = thrower.global_position
 	game._update_set_piece(game.XI_THROW_PICKUP_SECONDS * 0.5)
 	assert(game.xi_throw_phase == "pickup")
@@ -102,6 +119,8 @@ func _initialize() -> void:
 	assert(game._release_outfield_set_piece(null, Vector2.DOWN))
 	assert(game.xi_throw_phase == "windup" and game.ball.carrier == thrower)
 	assert(not game.human_set_piece_available() and not game._release_outfield_set_piece())
+	presenter.sync_presentation(0.0, "broadcast")
+	assert(throw_sprite.frame == 4 and not presenter.ball_node.visible)
 	game._update_set_piece(game.XI_THROW_WINDUP_SECONDS * 0.5)
 	assert(game.ball.carrier == thrower and game.ball.flight_height > game.XI_THROW_HOLD_HEIGHT)
 	game._update_set_piece(game.XI_THROW_WINDUP_SECONDS)
@@ -109,6 +128,9 @@ func _initialize() -> void:
 	assert(game.ball.global_position.y == XI.position.y)
 	assert(game.ball.flight_height == game.XI_THROW_RELEASE_HEIGHT and game.ball.velocity.y > 0.0)
 	assert(thrower.visual.animation != &"pass")
+	presenter.sync_presentation(0.0, "broadcast")
+	assert(presenter.ball_node.visible and presenter.ball_shadow.visible)
+	print("FOOTBALL_XI_THROW_R2_HAND_POSES_OK")
 	_deliver(game, 0, Vector2(XI.get_center().x + 300.0, XI.end.y + 32.0))
 	assert(game.set_piece_kind == "SAQUE DE BANDA" and game.set_piece_team_id == 1)
 	assert(is_equal_approx(game.set_piece_spot.y, XI.end.y - game.RESTART_TOUCHLINE_INSET))
