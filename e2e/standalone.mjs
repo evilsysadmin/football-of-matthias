@@ -251,7 +251,13 @@ try{
   await pitch.screenshot({path:resolve(out,viewport.width+'-lineup-pitch.png')});
   await statsPage.locator('[data-lineup-slot="4"]').selectOption(oldForward);
   const report=statsPage.locator('.football-manager-desk__stats');
+  await statsPage.getByRole('button',{name:'Estadísticas',exact:true}).click();
+  assert.equal(await report.evaluate(el=>el.open),true);
+  assert.equal(await report.locator('summary').evaluate(el=>el===document.activeElement),true);
   await report.locator('summary').click();
+  assert.equal(await report.evaluate(el=>el.open),false);
+  await statsPage.getByRole('button',{name:'Estadísticas',exact:true}).click();
+  assert.equal(await report.evaluate(el=>el.open),true);
   assert.ok(await report.getByText('Sin partidos todavía',{exact:false}).isVisible());
   assert.equal(await report.locator('dt').count(),8);
   assert.equal(await report.locator('progress').count(),9);

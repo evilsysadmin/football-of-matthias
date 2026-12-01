@@ -157,6 +157,13 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
       || (area === 'plan' && root?.querySelector('[data-manager-section="objective"]'));
     if (!target) return;
     if (area === 'squad') target.querySelector('details')?.setAttribute('open', '');
+    if (area === 'stats') {
+      target.setAttribute('open', '');
+      const summary = target.querySelector('summary');
+      summary?.scrollIntoView({ block: 'start', behavior: 'auto' });
+      summary?.focus({ preventScroll: true });
+      return;
+    }
     target.scrollIntoView({ block: 'start', behavior: 'auto' });
     target.focus({ preventScroll: true });
   };

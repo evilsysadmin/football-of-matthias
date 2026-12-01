@@ -50,8 +50,9 @@ export default function FootballManagerDesk({ club, season, standings, onNavigat
         <button type="button" onClick={() => onNavigate('squad')}>Plantilla</button>
         <button type="button" onClick={() => onNavigate('table')}>Clasificación</button>
         <button type="button" onClick={() => onNavigate('results')}>Resultados</button>
+        <button type="button" onClick={() => onNavigate('stats')} aria-controls="football-manager-team-stats">Estadísticas</button>
       </nav>
-      <details className="football-manager-desk__stats" aria-label="Estadísticas del equipo">
+      <details id="football-manager-team-stats" className="football-manager-desk__stats" aria-label="Estadísticas del equipo" data-manager-section="stats">
         <summary>Estadísticas del equipo</summary>
         <dl className="football-manager-desk__stats-grid">
           {[
