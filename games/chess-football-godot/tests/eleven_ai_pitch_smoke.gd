@@ -2056,6 +2056,15 @@ func _vision_tactical_read(packed: PackedScene) -> void:
 		assert(game._ai_xi_vision_support_run(runner, deeper))
 		assert(game._ai_xi_vision_run_destination(runner, destination) == destination)
 		assert(game._ai_xi_vision_run_destination(recycle, shallow) == shallow)
+		# A teammate can occupy the deep target or cross the running path.
+		# Reject both cases, even when the opponent's lane is clear.
+		recycle.global_position = deeper
+		assert(not game._ai_xi_vision_support_run(runner, deeper), "Do not sprint into an occupied teammate destination")
+		assert(game._ai_xi_vision_run_destination(runner, shallow) != deeper)
+		recycle.global_position = runner.global_position.lerp(destination, 0.5)
+		assert(not game._ai_xi_vision_support_run(runner, destination), "Do not sprint through a teammate")
+		recycle.global_position = centre + Vector2(0, -420.0)
+		assert(game._ai_xi_vision_support_run(runner, destination))
 		runner.scouting_vision = 60
 		assert(game._ai_xi_vision_run_destination(runner, shallow) == shallow)
 		runner.scouting_vision = 95
@@ -2071,7 +2080,7 @@ func _vision_tactical_read(packed: PackedScene) -> void:
 		marker.global_position = runner.global_position + Vector2(-85.0 * sign_x, 80.0)
 		game.ball.release(Vector2.ZERO, 0.0)
 		assert(not game._ai_xi_vision_support_run(runner, destination))
-	print("FOOTBALL_XI_VISION_OFFBALL_RUN_OK both_clubs=true open_space=true stamina=true possession_guard=true recycler_unchanged=true deeper_target=true")
+	print("FOOTBALL_XI_VISION_OFFBALL_RUN_OK both_clubs=true open_space=true stamina=true possession_guard=true recycler_unchanged=true deeper_target=true teammate_spacing=true")
 	print("FOOTBALL_XI_VISION_READ_OK clubs=2 identity_catalog=true neutral_fallback=true bounded=true critical_roles_unfiltered=true")
 	game.queue_free()
 
