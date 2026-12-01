@@ -95,6 +95,14 @@ const KEEPER_SHORT_PASS_LANE_CLEARANCE := 72.0
 const KEEPER_SHORT_PASS_POWER := 520.0
 const KEEPER_CLEAR_POWER := 840.0
 const KEEPER_CLEAR_LIFT := 210.0
+# XI sweeper-keeper only pursues a claimable loose ball in a bounded
+# corridor near its own area; shots and closer field players take priority.
+const KEEPER_SWEEP_EXTRA_DEPTH := 130.0
+const KEEPER_SWEEP_SIDE_MARGIN := 100.0
+const KEEPER_SWEEP_MAX_BALL_SPEED := 360.0
+const KEEPER_SWEEP_LEAD_SECONDS := 0.18
+const KEEPER_SWEEP_RIVAL_MARGIN := 40.0
+const KEEPER_SWEEP_TEAMMATE_MARGIN := 70.0
 
 const AI_DECISION_INTERVAL := 0.28
 const AI_SHOOT_DISTANCE := 650.0
@@ -3671,9 +3679,13 @@ func _update_keeper_ai(player: Footballer, delta: float) -> void:
 		var kind := String(plan.get("kind", "hold"))
 		if kind == "hold":
 			return
-		player.play_action("pass", 0.72)
+		var outside_area := match_team_size == 11 and not _in_penalty_area(1 - player.team_id, player.global_position)
+		player.play_action("shoot" if outside_area and kind == "clear" else "pass", 0.72)
 		if audio_fx != null:
-			audio_fx.play_pass()
+			if outside_area and kind == "clear":
+				audio_fx.play_shot(0.9)
+			else:
+				audio_fx.play_pass()
 		if kind == "short":
 			var outlet: Footballer = plan.get("target")
 			if outlet != null:
@@ -3694,9 +3706,45 @@ func _update_keeper_ai(player: Footballer, delta: float) -> void:
 		return
 
 	keeper_distribution_started_at.erase(keeper_key)
+	var sweep: Variant = _keeper_sweep_target(player)
+	if sweep is Vector2:
+		player.move_ai(delta, sweep, 1.0)
+		return
 	var threat_target := _keeper_defensive_target(player)
 	var emergency := _keeper_reading_shot(player, threat_target.x)
 	player.move_ai(delta, threat_target, 1.0 if emergency else KEEPER_TRACK_INTENSITY)
+
+
+func _keeper_sweep_target(player: Footballer) -> Variant:
+	if (
+		match_team_size != 11 or ball.carrier != null or player.role != "keeper"
+		or player.keeper_save_active() or player.keeper_hold_active()
+		or kickoff_active or goal_restart_active or set_piece_active
+		or ball.flight_height > FIRST_TOUCH_SLOW_MAX_HEIGHT
+		or ball.velocity.length() > KEEPER_SWEEP_MAX_BALL_SPEED
+	):
+		return null
+	var own_goal := ChessFootballMath.goal_center(1 - player.team_id, match_pitch)
+	var forward := 1.0 if player.team_id == 0 else -1.0
+	var target := ChessFootballMath.clamp_to_pitch(
+		ball.global_position + ball.velocity * KEEPER_SWEEP_LEAD_SECONDS, match_pitch
+	)
+	var depth := (target.x - own_goal.x) * forward
+	if depth < KEEPER_LINE_OFFSET or depth > ChessFootballMath.penalty_area_depth(match_pitch) + KEEPER_SWEEP_EXTRA_DEPTH:
+		return null
+	if absf(target.y - own_goal.y) > ChessFootballMath.penalty_area_half_width(match_pitch) + KEEPER_SWEEP_SIDE_MARGIN:
+		return null
+	var keeper_distance := player.global_position.distance_to(target)
+	var vision_reach := clampf(680.0 + float(player.scouting_vision - 75) * 2.0, 620.0, 730.0)
+	if keeper_distance > vision_reach:
+		return null
+	for rival in teams[1 - player.team_id]:
+		if not rival.sent_off and rival.global_position.distance_to(target) + KEEPER_SWEEP_RIVAL_MARGIN < keeper_distance:
+			return null
+	for teammate in teams[player.team_id]:
+		if teammate != player and not teammate.sent_off and teammate.global_position.distance_to(target) + KEEPER_SWEEP_TEAMMATE_MARGIN < keeper_distance:
+			return null
+	return target
 
 
 # Positioning uses a modest near-post shuffle for distant play; close danger
@@ -3810,7 +3858,7 @@ func _keeper_distribution_plan(player: Footballer, distribution_age: float) -> D
 	var outlet: Footballer = _keeper_safe_outlet(player)
 	if outlet != null:
 		return {"kind": "short", "target": outlet}
-	if _keeper_under_pressure(player) or distribution_age >= KEEPER_DISTRIBUTION_WAIT_SECONDS:
+	if (match_team_size == 11 and not _in_penalty_area(1 - player.team_id, player.global_position)) or _keeper_under_pressure(player) or distribution_age >= KEEPER_DISTRIBUTION_WAIT_SECONDS:
 		return {"kind": "clear", "clear_y": _keeper_clear_y_bias(player)}
 	return {"kind": "hold"}
 
@@ -3840,6 +3888,8 @@ func _keeper_try_save(keeper: Footballer) -> bool:
 	if keeper.sent_off or keeper.role != "keeper" or ball.carrier != null:
 		return false
 	if keeper.keeper_dive_recovery_active():
+		return false
+	if match_team_size == 11 and not _in_penalty_area(1 - keeper.team_id, ball.global_position):
 		return false
 	if ball.velocity.length() < KEEPER_SAVE_MIN_SPEED:
 		return false
@@ -3875,7 +3925,9 @@ func _keeper_try_save(keeper: Footballer) -> bool:
 	keeper.begin_keeper_hold(hold_duration)
 	ball.record_keeper_shot_stop(keeper)
 	ball.attach_to(keeper)
-	if keeper.team_id == 0:
+	# XI keeps the goalkeeper autonomous after a save. The human still
+	# controls an outfielder and may explicitly switch if desired.
+	if keeper.team_id == 0 and match_team_size != 11:
 		_select_player(keeper)
 	return true
 
@@ -5406,7 +5458,11 @@ func _try_claim_loose_ball() -> void:
 	if best != null:
 		ball.attach_to(best, match_team_size == 11)
 		if best.team_id == 0:
-			if not _maybe_complete_one_two(best):
+			if match_team_size == 11 and best.role == "keeper":
+				# A sweeper claim is a foot reception; keep human control on
+				# the outfield so goalkeeper distribution AI can run next tick.
+				_clear_one_two()
+			elif not _maybe_complete_one_two(best):
 				_select_player(best)
 		else:
 			_clear_one_two()

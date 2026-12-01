@@ -1,0 +1,99 @@
+extends SceneTree
+
+# XI sweeper-keeper decisions use the real match ball, claims and distribution.
+func _initialize() -> void:
+	var packed := load("res://main.tscn") as PackedScene
+	assert(packed != null)
+	var game = packed.instantiate()
+	game.match_team_size = 11
+	root.add_child(game)
+	for _step in range(4):
+		await process_frame
+	game.set_process(false)
+	game.set_physics_process(false)
+	assert(game.debug_team_counts() == [11, 11])
+	game.kickoff_active = false
+	game.goal_restart_active = false
+	game.set_piece_active = false
+	var ball: FootballBall = game.ball
+	ball.set_process(false)
+	ball.set_physics_process(false)
+	var score_before: Array = game.score.duplicate()
+	var time_before: float = game.match_seconds
+	var controlled_before: Footballer = game.controlled
+	for team_id in range(2):
+		var goal := ChessFootballMath.goal_center(1 - team_id, game.match_pitch)
+		var forward := 1.0 if team_id == 0 else -1.0
+		var keeper: Footballer = game.teams[team_id][0]
+		keeper.scouting_vision = 75
+		keeper.action_lock_seconds = 0.0
+		keeper.keeper_save_seconds = 0.0
+		keeper.keeper_hold_seconds = 0.0
+		keeper.global_position = goal + Vector2(forward * game.KEEPER_LINE_OFFSET, 0.0)
+		keeper.velocity = Vector2.ZERO
+		for club in range(2):
+			for athlete: Footballer in game.teams[club]:
+				if athlete.role != "keeper":
+					athlete.global_position = game.match_pitch.get_center() + Vector2(
+						float(athlete.squad_index) * 55.0, float(club) * 280.0
+					)
+		ball.release(Vector2.RIGHT, 0.0)
+		ball.global_position = goal + Vector2(forward * (
+			ChessFootballMath.penalty_area_depth(game.match_pitch) + 80.0
+		), 0.0)
+		ball.velocity = Vector2.ZERO
+		ball.flight_height = 0.0
+		var target: Variant = game._keeper_sweep_target(keeper)
+		assert(target is Vector2 and target.distance_to(ball.global_position) < 1.0)
+		assert(not game._in_penalty_area(1 - team_id, target))
+		game._update_keeper_ai(keeper, 1.0 / 60.0)
+		assert(keeper.velocity.x * forward > 0.0)
+		var rival: Footballer = game.teams[1 - team_id][1]
+		var rival_old := rival.global_position
+		rival.global_position = ball.global_position + Vector2(10.0, 0.0)
+		assert(game._keeper_sweep_target(keeper) == null)
+		rival.global_position = rival_old
+		var teammate: Footballer = game.teams[team_id][1]
+		var teammate_old := teammate.global_position
+		teammate.global_position = ball.global_position + Vector2(10.0, 0.0)
+		assert(game._keeper_sweep_target(keeper) == null)
+		teammate.global_position = teammate_old
+		ball.velocity = Vector2(-forward * 850.0, 0.0)
+		assert(game._keeper_sweep_target(keeper) == null)
+
+		# Outside the area the keeper may win the ball with their feet, but
+		# must never be granted the hands-only shot-stop path.
+		keeper.global_position = ball.global_position
+		assert(not game.debug_try_keeper_save(keeper))
+		ball.velocity = Vector2.ZERO
+		game._try_claim_loose_ball()
+		assert(ball.carrier == keeper)
+		if team_id == 0:
+			assert(game.controlled == controlled_before)
+		teammate.global_position = keeper.global_position + Vector2(forward * 205.0, 0.0)
+		var short_plan: Dictionary = game._keeper_distribution_plan(keeper, 0.0)
+		assert(short_plan.get("kind") == "short" and short_plan.get("target") == teammate)
+		teammate.global_position = teammate_old
+		assert(game._keeper_distribution_plan(keeper, 0.0).get("kind") == "clear")
+		game._update_keeper_ai(keeper, 1.0 / 60.0)
+		assert(ball.carrier == null and ball.velocity.x * forward > 0.0)
+		assert(keeper.visual.animation == &"shoot")
+
+		# An actual in-area save also leaves the human on an outfielder, so
+		# the goalkeeper can complete its autonomous distribution.
+		keeper.global_position = goal + Vector2(forward * game.KEEPER_LINE_OFFSET, 0.0)
+		keeper.keeper_save_seconds = 0.0
+		ball.release(Vector2.RIGHT, 0.0)
+		ball.global_position = keeper.global_position + Vector2(0.0, 45.0)
+		ball.velocity = Vector2(-forward * 650.0, 0.0)
+		assert(game.debug_try_keeper_save(keeper))
+		assert(ball.carrier == keeper)
+		if team_id == 0:
+			assert(game.controlled == controlled_before)
+		ball.release(Vector2.RIGHT, 0.0)
+		keeper.keeper_save_seconds = 0.0
+		keeper.keeper_hold_seconds = 0.0
+		keeper.action_lock_seconds = 0.0
+	assert(game.score == score_before and game.match_seconds == time_before)
+	print("FOOTBALL_XI_KEEPER_SWEEPER_OK clubs=2 claim=feet save=area pass=short clear=outside human=outfield")
+	quit(0)
