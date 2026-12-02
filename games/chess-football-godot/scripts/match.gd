@@ -602,6 +602,13 @@ var performance_frame_previous_usec: int = -1
 var performance_frame_max_ms: float = 0.0
 var performance_frame_slow_count: int = 0
 var performance_frame_samples: int = 0
+# Context from both endpoints of the sampled process interval, not a
+# claim about the cause of the hitch or all intervening physics ticks.
+var performance_frame_previous_phase: String = ""
+var performance_frame_peak_phase: String = ""
+var performance_frame_open_max_ms: float = 0.0
+var performance_frame_restart_max_ms: float = 0.0
+var performance_frame_transition_max_ms: float = 0.0
 # Same process-callback interval as the frame sampler, not a second clock.
 var performance_frame_previous_physics: int = -1
 var performance_frame_peak_physics: int = -1
@@ -704,13 +711,30 @@ func _notification(what: int) -> void:
 		performance_frame_previous_physics = -1
 
 
+func _performance_frame_phase() -> String:
+	if match_finished:
+		return "final"
+	if halftime_active:
+		return "descanso"
+	if goal_restart_active:
+		return "tras gol"
+	if kickoff_active:
+		return "saque inicial"
+	if set_piece_active:
+		return set_piece_kind.to_lower()
+	return "juego abierto"
+
+
 func _sample_performance_frame(now_usec: int, physics_frame: int = -1) -> void:
 	if performance_label == null or not performance_label.visible:
 		return
 	var previous := performance_frame_previous_usec
 	var previous_physics := performance_frame_previous_physics
+	var previous_phase := performance_frame_previous_phase
+	var phase := _performance_frame_phase()
 	performance_frame_previous_usec = now_usec
 	performance_frame_previous_physics = physics_frame
+	performance_frame_previous_phase = phase
 	if previous < 0 or now_usec <= previous:
 		return
 	var elapsed := now_usec - previous
@@ -723,9 +747,16 @@ func _sample_performance_frame(now_usec: int, physics_frame: int = -1) -> void:
 			performance_frame_multi_physics += 1
 	performance_frame_samples += 1
 	var elapsed_ms := float(elapsed) / 1000.0
+	if previous_phase != phase:
+		performance_frame_transition_max_ms = maxf(performance_frame_transition_max_ms, elapsed_ms)
+	elif phase == "juego abierto":
+		performance_frame_open_max_ms = maxf(performance_frame_open_max_ms, elapsed_ms)
+	elif phase not in ["final", "descanso"]:
+		performance_frame_restart_max_ms = maxf(performance_frame_restart_max_ms, elapsed_ms)
 	if elapsed_ms > performance_frame_max_ms:
 		performance_frame_max_ms = elapsed_ms
 		performance_frame_peak_physics = ticks
+		performance_frame_peak_phase = phase if previous_phase == phase else "%s → %s" % [previous_phase, phase]
 	if elapsed > PERFORMANCE_SLOW_FRAME_USEC:
 		performance_frame_slow_count += 1
 
@@ -871,6 +902,11 @@ func _toggle_performance_overlay() -> void:
 	performance_frame_max_ms = 0.0
 	performance_frame_slow_count = 0
 	performance_frame_samples = 0
+	performance_frame_previous_phase = ""
+	performance_frame_peak_phase = ""
+	performance_frame_open_max_ms = 0.0
+	performance_frame_restart_max_ms = 0.0
+	performance_frame_transition_max_ms = 0.0
 	performance_frame_previous_physics = -1
 	performance_frame_peak_physics = -1
 	performance_frame_max_physics = 0
@@ -981,6 +1017,11 @@ func _update_performance_overlay(delta: float) -> void:
 	performance_label.text += "\nTicks físicos/intervalo: pico %s · máx %d · múltiples %d/%d" % [
 		str(performance_frame_peak_physics) if performance_frame_peak_physics >= 0 else "—",
 		performance_frame_max_physics, performance_frame_multi_physics, performance_frame_physics_samples
+	]
+	performance_label.text += "\nContexto pico: %s · Juego %.1f · Saques %.1f · Transición %.1f ms" % [
+		performance_frame_peak_phase if not performance_frame_peak_phase.is_empty() else "—",
+		performance_frame_open_max_ms, performance_frame_restart_max_ms,
+		performance_frame_transition_max_ms
 	]
 	performance_label.text += "\nPico tick %.1f ms (%s) · IA/entrada %.1f · balón %.1f · 3D/HUD %.1f" % [
 		float(performance_tick_peak_usec) / 1000.0,
@@ -1511,11 +1552,50 @@ func _exit_to_host() -> void:
 		return
 	get_tree().quit()
 
+func _restart_help_text(touch: bool = false) -> String:
+	var help_text := ""
+	if match_finished:
+		help_text = "FINAL · reinicia o sal del partido"
+	elif halftime_active:
+		help_text = "DESCANSO · continúa para empezar la segunda parte"
+	elif human_set_piece_available():
+		help_text = ("%s · TOCA un compañero para sacar" % set_piece_kind) if touch else ("%s · WASD/Flechas orienta · ESPACIO saca · en móvil toca compañero" % set_piece_kind)
+	elif set_piece_active and match_team_size == 11 and set_piece_kind == "SAQUE DE BANDA" and not xi_throw_phase.is_empty():
+		# The authoritative throw sequence owns input availability.
+		# Never advertise dribbling, shooting or another throw mid-action.
+		var throw_label := "SAQUE DE BANDA" if set_piece_team_id == 0 else "SAQUE DE BANDA RIVAL"
+		match xi_throw_phase:
+			"collect":
+				help_text = throw_label + " · buscando el balón"
+			"pickup":
+				help_text = throw_label + " · recogiendo el balón"
+			"carry":
+				help_text = throw_label + " · volviendo a la línea"
+			"windup":
+				help_text = throw_label + " · lanzando"
+			_:
+				help_text = throw_label + " · espera la reanudación"
+	elif set_piece_active and set_piece_kind == "PENALTI":
+		if set_piece_team_id == 0:
+			help_text = "PENALTI · toca y arrastra en portería para tirar" if touch else "PENALTI · W/S apunta · mantén Enter para cargar y suelta para tirar"
+		else:
+			help_text = "PENALTI RIVAL · mueve al portero con joystick" if touch else "PENALTI RIVAL · W/S mueve al portero antes del disparo"
+	elif set_piece_active and match_team_size == 11:
+		# Dead-ball countdowns have no open-play input. Preserve the
+		# explicit human-ready and penalty controls above.
+		var restart_label := set_piece_kind if set_piece_team_id == 0 else set_piece_kind + " RIVAL"
+		help_text = restart_label + " · espera la reanudación"
+	return help_text
+
+
 # State-aware instructions: never announce an attack action while the rival
 # holds the ball. The 5v5 historical test fixture retains its old strip.
 func contextual_help_text(touch: bool = false) -> String:
 	if match_team_size != 11:
 		return "WASD/Flechas · Shift sprint · Space pase · Enter tiro · E regate/entrada · Shift+E segada · Q/Tab jugador cercano · V vista · ESC menú"
+	var restart_help := _restart_help_text(touch)
+	if not restart_help.is_empty():
+		return restart_help
 	if kickoff_active or goal_restart_active:
 		return "REANUDACIÓN · espera al saque" if touch else "REANUDACIÓN · espera al saque · V vista · ESC menú"
 	if ball == null or ball.carrier == null:
@@ -1651,39 +1731,8 @@ func _refresh_hud() -> void:
 	var clock_text := format_match_clock(football_clock_seconds())
 	if match_clock_label.text != clock_text:
 		match_clock_label.text = clock_text
-	var help_text: String
-	if match_finished:
-		help_text = "FINAL · reinicia o sal del partido"
-	elif halftime_active:
-		help_text = "DESCANSO · continúa para empezar la segunda parte"
-	elif human_set_piece_available():
-		help_text = "%s · WASD/Flechas orienta · ESPACIO saca · en móvil toca compañero" % set_piece_kind
-	elif set_piece_active and match_team_size == 11 and set_piece_kind == "SAQUE DE BANDA" and not xi_throw_phase.is_empty():
-		# The authoritative throw sequence owns input availability.
-		# Never advertise dribbling, shooting or another throw mid-action.
-		var throw_label := "SAQUE DE BANDA" if set_piece_team_id == 0 else "SAQUE DE BANDA RIVAL"
-		match xi_throw_phase:
-			"collect":
-				help_text = throw_label + " · buscando el balón"
-			"pickup":
-				help_text = throw_label + " · recogiendo el balón"
-			"carry":
-				help_text = throw_label + " · volviendo a la línea"
-			"windup":
-				help_text = throw_label + " · lanzando"
-			_:
-				help_text = throw_label + " · espera la reanudación"
-	elif set_piece_active and set_piece_kind == "PENALTI":
-		if set_piece_team_id == 0:
-			help_text = "PENALTI · W/S apunta · mantén Enter para cargar y suelta para tirar"
-		else:
-			help_text = "PENALTI RIVAL · W/S mueve al portero antes del disparo"
-	elif set_piece_active and match_team_size == 11:
-		# Dead-ball countdowns have no open-play input. Preserve the
-		# explicit human-ready and penalty controls above.
-		var restart_label := set_piece_kind if set_piece_team_id == 0 else set_piece_kind + " RIVAL"
-		help_text = restart_label + " · espera la reanudación"
-	else:
+	var help_text := contextual_help_text() if match_team_size == 11 else _restart_help_text()
+	if help_text.is_empty():
 		help_text = contextual_help_text()
 	if help_label.text != help_text:
 		help_label.text = help_text
