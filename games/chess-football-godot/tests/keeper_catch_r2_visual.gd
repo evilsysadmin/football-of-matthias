@@ -145,6 +145,29 @@ func _initialize() -> void:
 		xi_presenter.sync_presentation(0.0, "broadcast")
 		assert(keeper_sprite.frame == 7)
 		await _save_keeper(xi_match, defending_team, "save-catch-held")
+		# The original regression was visible at match scale. Verify the
+		# actual R2 raster and the held sphere in the other lens too,
+		# without releasing, moving or reattaching the authoritative ball.
+		var held_position: Vector2 = xi_match.ball.global_position
+		var held_height: float = xi_match.ball.flight_height
+		xi_presenter.sync_presentation(8.0, "tactical")
+		xi_presenter.sync_presentation(0.0, "tactical")
+		assert(keeper_sprite.animation == &"keeper_catch" and keeper_sprite.frame == 7)
+		assert(xi_presenter.ball_node.visible and not xi_presenter.ball_shadow.visible)
+		assert(xi_match.ball.carrier == keeper)
+		var quad: MeshInstance3D = xi_presenter.xi_raster_meshes[keeper.get_instance_id()]
+		var panel := quad.mesh as QuadMesh
+		var camera: Camera3D = xi_match.get_viewport().get_camera_3d()
+		var grip: Vector3 = quad.global_position + camera.global_transform.basis.y.normalized() * (
+			(0.5 - xi_presenter.XI_KEEPER_GRIP_UV.y) * panel.size.y * quad.scale.y
+		)
+		assert(camera.unproject_position(grip).distance_to(
+			camera.unproject_position(xi_presenter.ball_node.global_position)
+		) < 0.5)
+		await _save_keeper(xi_match, defending_team, "save-catch-held-tactical")
+		assert(xi_match.ball.carrier == keeper and xi_match.ball.global_position == held_position)
+		assert(xi_match.ball.flight_height == held_height)
+		xi_presenter.sync_presentation(8.0, "broadcast")
 		xi_match.ball.release(Vector2.RIGHT, 0.0)
 		xi_presenter.sync_presentation(0.0, "broadcast")
 	assert(xi_match.score == xi_score, "Save presentation must not change the score")
@@ -158,6 +181,7 @@ func _team_key(team_id: int) -> String:
 
 func _save_keeper(match_node: Node, team_id: int, phase: String) -> void:
 	await process_frame
+	await RenderingServer.frame_post_draw
 	var viewport := match_node.get_viewport()
 	var image := viewport.get_texture().get_image()
 	assert(image != null and not image.is_empty())
@@ -186,6 +210,7 @@ func _save_keeper(match_node: Node, team_id: int, phase: String) -> void:
 
 func _save_full(match_node: Node, team_id: int) -> void:
 	await process_frame
+	await RenderingServer.frame_post_draw
 	var image := match_node.get_viewport().get_texture().get_image()
 	assert(image != null and not image.is_empty())
 	var path := "user://football-keeper-r2-%s-broadcast.png" % _team_key(team_id)
