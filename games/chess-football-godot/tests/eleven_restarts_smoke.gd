@@ -30,6 +30,45 @@ func _verify_spread(game: Node) -> void:
 					"Two XI teammates overlap during a restart")
 			positions.append(player.global_position)
 
+func _verify_downed_restart_targets(game: Node) -> void:
+	var original_spot: Vector2 = game.set_piece_spot
+	var original_size: int = game.match_team_size
+	var saved_positions: Dictionary = {}
+	var saved_down: Dictionary = {}
+	var anchor: Vector2 = XI.get_center()
+	for player: Footballer in game.teams[0]:
+		saved_positions[player] = player.global_position
+		saved_down[player] = player.xi_collision_down_seconds
+		player.global_position = anchor + Vector2(-900.0, 700.0 + float(player.squad_index) * 5.0)
+		player.xi_collision_down_seconds = 0.0
+	var restarter: Footballer = game.teams[0][1]
+	var fallen: Footballer = game.teams[0][2]
+	var standing: Footballer = game.teams[0][3]
+	restarter.global_position = anchor + Vector2(-100.0, 0.0)
+	fallen.global_position = anchor + Vector2(20.0, 0.0)
+	standing.global_position = anchor + Vector2(200.0, 0.0)
+	game.set_piece_spot = anchor
+	fallen.xi_collision_down_seconds = 0.5
+	assert(game._restart_receiver(0, restarter, "SAQUE DE BANDA") == standing)
+	assert(game._best_directional_pass_target(restarter, Vector2.RIGHT) == standing)
+	assert(game._best_pass_target(restarter, Vector2.RIGHT) == standing)
+	game.match_team_size = 5
+	assert(game._restart_receiver(0, restarter, "SAQUE DE BANDA") == fallen)
+	assert(game._best_directional_pass_target(restarter, Vector2.RIGHT) == fallen)
+	assert(game._best_pass_target(restarter, Vector2.RIGHT) == fallen)
+	game.match_team_size = 11
+	fallen.xi_collision_down_seconds = 0.0
+	assert(game._restart_receiver(0, restarter, "SAQUE DE BANDA") == fallen)
+	assert(game._best_directional_pass_target(restarter, Vector2.RIGHT) == fallen)
+	assert(game._best_pass_target(restarter, Vector2.RIGHT) == fallen)
+	game.set_piece_spot = original_spot
+	game.match_team_size = original_size
+	for player: Footballer in game.teams[0]:
+		player.global_position = saved_positions[player]
+		player.xi_collision_down_seconds = float(saved_down[player])
+	print("FOOTBALL_XI_RESTART_RECEIVER_READY_OK fallen_skipped=true recovered=true legacy=true")
+
+
 func _initialize() -> void:
 	var packed := load("res://main.tscn") as PackedScene
 	assert(packed != null)
@@ -43,6 +82,7 @@ func _initialize() -> void:
 	assert(game.match_pitch == XI)
 	assert(game.debug_team_counts() == [11, 11])
 	assert(XI.get_center() == FIVE.get_center())
+	_verify_downed_restart_targets(game)
 	# Crossing an OLD five-a-side line is still inside the expanded pitch.
 	_deliver(game, 1, Vector2(XI.get_center().x, FIVE.position.y - 30.0))
 	assert(not game.set_piece_active)
