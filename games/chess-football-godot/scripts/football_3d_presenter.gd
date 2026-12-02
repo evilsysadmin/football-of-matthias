@@ -213,7 +213,7 @@ var keeper_catch_rigs: Dictionary = {}
 # A keeper switches only after all eight verified CDN frames arrive.
 var _keeper_catch_r2_loaded: Dictionary = {}
 var _throw_in_r2_loaded: Dictionary = {}
-var _throw_windup_key: int = 0
+var _throw_seen_release_serial: int = 0
 var _throw_follow_key: int = 0
 var _throw_follow_remaining: float = 0.0
 var _keeper_dive_r2_requested: Dictionary = {}
@@ -3175,6 +3175,9 @@ func sync_presentation(delta: float, mode: String) -> void:
 	var throw_ball_baked := false
 	var active_throw_key := 0
 	var active_throw_frame := -1
+	var release_serial: int = match_node.xi_throw_release_serial
+	var released_now := release_serial != _throw_seen_release_serial
+	_throw_seen_release_serial = release_serial
 	if match_node.match_team_size == 11 and match_node.set_piece_active:
 		_throw_follow_key = 0
 		_throw_follow_remaining = 0.0
@@ -3190,16 +3193,27 @@ func sync_presentation(delta: float, mode: String) -> void:
 			)
 			if active_throw_frame >= 0:
 				active_throw_key = int(taker.get_instance_id())
-		_throw_windup_key = active_throw_key if match_node.xi_throw_phase == "windup" else 0
-	elif _throw_windup_key != 0:
-		if match_node.ball.carrier == null and not match_node.kickoff_active and not match_node.goal_restart_active:
-			_throw_follow_key = _throw_windup_key
+	elif released_now:
+		# A release can occur between rendered frames. Consume the actual
+		# match receipt rather than guessing from the disappearance of windup.
+		_throw_follow_key = 0
+		_throw_follow_remaining = 0.0
+		var released_player: Footballer = match_node.xi_throw_released_player
+		if (
+			match_node.match_team_size == 11 and is_instance_valid(released_player)
+			and not released_player.sent_off and match_node.xi_throw_released_inward.y > 0.0
+			and _throw_in_r2_loaded.has(int(released_player.team_id))
+			and match_node.ball.carrier == null and not match_node.kickoff_active
+			and not match_node.goal_restart_active and not match_node.halftime_active
+			and not match_node.match_finished
+		):
+			_throw_follow_key = int(released_player.get_instance_id())
 			_throw_follow_remaining = 0.18
-		_throw_windup_key = 0
 	else:
 		_throw_follow_remaining = maxf(0.0, _throw_follow_remaining - maxf(delta, 0.0))
-		if _throw_follow_remaining <= 0.0 or match_node.ball.carrier != null or match_node.kickoff_active or match_node.goal_restart_active:
+		if _throw_follow_remaining <= 0.0 or match_node.ball.carrier != null or match_node.kickoff_active or match_node.goal_restart_active or match_node.halftime_active or match_node.match_finished:
 			_throw_follow_key = 0
+			_throw_follow_remaining = 0.0
 	for team in match_node.teams:
 		for player in team:
 			var key: int = int(player.get_instance_id())

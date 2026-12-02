@@ -116,7 +116,9 @@ func _initialize() -> void:
 	assert(game.ball.carrier == thrower and game.ball.flight_height == game.XI_THROW_HOLD_HEIGHT)
 	assert(thrower.global_position.y < XI.position.y)
 	_verify_spread(game)
+	var release_before: int = game.xi_throw_release_serial
 	assert(game._release_outfield_set_piece(null, Vector2.DOWN))
+	assert(game.xi_throw_release_serial == release_before)
 	assert(game.xi_throw_phase == "windup" and game.ball.carrier == thrower)
 	assert(not game.human_set_piece_available() and not game._release_outfield_set_piece())
 	presenter.sync_presentation(0.0, "broadcast")
@@ -128,8 +130,17 @@ func _initialize() -> void:
 	assert(game.ball.global_position.y == XI.position.y)
 	assert(game.ball.flight_height == game.XI_THROW_RELEASE_HEIGHT and game.ball.velocity.y > 0.0)
 	assert(thrower.visual.animation != &"pass")
+	assert(game.xi_throw_release_serial == release_before + 1)
+	assert(game.xi_throw_released_player == thrower)
 	presenter.sync_presentation(0.0, "broadcast")
 	assert(presenter.ball_node.visible and presenter.ball_shadow.visible)
+	assert(throw_sprite.animation == ChessFootballThrowInR2.ANIMATION and throw_sprite.frame == 6)
+	presenter.sync_presentation(0.10, "broadcast")
+	assert(throw_sprite.animation == ChessFootballThrowInR2.ANIMATION and throw_sprite.frame == 7)
+	assert(presenter.ball_node.visible and presenter.ball_shadow.visible)
+	presenter.sync_presentation(0.10, "broadcast")
+	assert(throw_sprite.animation != ChessFootballThrowInR2.ANIMATION)
+	assert(game.xi_throw_release_serial == release_before + 1)
 	print("FOOTBALL_XI_THROW_R2_HAND_POSES_OK")
 	_deliver(game, 0, Vector2(XI.get_center().x + 300.0, XI.end.y + 32.0))
 	assert(game.set_piece_kind == "SAQUE DE BANDA" and game.set_piece_team_id == 1)
@@ -151,6 +162,13 @@ func _initialize() -> void:
 			_deliver(game, 1, line - inward * 32.0)
 			game.debug_force_set_piece_ready()
 			assert(game.human_set_piece_available())
+			var current_thrower: Footballer = game.set_piece_player
+			var current_sprite: AnimatedSprite3D = presenter.player_sprites[current_thrower.get_instance_id()]
+			presenter.sync_presentation(0.0, "broadcast")
+			if side > 0.0:
+				assert(current_sprite.animation != ChessFootballThrowInR2.ANIMATION)
+				assert(presenter.ball_node.visible)
+			var receipt_before: int = game.xi_throw_release_serial
 			var recipient: Footballer = null
 			for teammate in game.teams[0]:
 				if teammate != game.set_piece_player and teammate.role != "keeper" and not teammate.sent_off:
@@ -166,6 +184,14 @@ func _initialize() -> void:
 			assert(not game.set_piece_active and game.ball.carrier == null)
 			assert(game.ball.global_position == line)
 			assert(game.ball.velocity.normalized().is_equal_approx((target - line).normalized()))
+			assert(game.xi_throw_release_serial == receipt_before + 1)
+			# No render occurred during windup: the release receipt is sufficient.
+			presenter.sync_presentation(0.0, "broadcast")
+			assert(presenter.ball_node.visible)
+			if side < 0.0:
+				assert(current_sprite.animation == ChessFootballThrowInR2.ANIMATION and current_sprite.frame == 6)
+			else:
+				assert(current_sprite.animation != ChessFootballThrowInR2.ANIMATION)
 			for flight_tick in range(90):
 				game.ball.tick_ball(1.0 / 60.0)
 				if game.ball.flight_height <= 0.0:

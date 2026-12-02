@@ -562,6 +562,10 @@ var xi_throw_elapsed: float = 0.0
 var xi_throw_direction := Vector2.ZERO
 var xi_throw_power: float = RESTART_THROW_POWER
 var xi_throw_receiver: Footballer = null
+# Monotonic presentation receipt emitted only by a real completed throw.
+var xi_throw_release_serial: int = 0
+var xi_throw_released_player: Footballer = null
+var xi_throw_released_inward := Vector2.ZERO
 var penalty_human_ready: bool = false
 var penalty_aim_y: float = 0.0
 var penalty_ai_committed_aim_y: float = 0.0
@@ -6674,6 +6678,9 @@ func _finish_xi_throw() -> void:
 	ball.global_position = xi_throw_line
 	ball.release(xi_throw_direction, xi_throw_power, XI_THROW_LIFT)
 	ball.flight_height = XI_THROW_RELEASE_HEIGHT
+	xi_throw_released_player = set_piece_player
+	xi_throw_released_inward = xi_throw_inward
+	xi_throw_release_serial += 1
 	set_piece_active = false
 	last_goal_text = ""
 	if set_piece_team_id == 0 and is_instance_valid(receiver) and not receiver.sent_off:
