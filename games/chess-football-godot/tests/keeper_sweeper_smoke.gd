@@ -192,6 +192,18 @@ func _initialize() -> void:
 			Input.action_release("move_right")
 			assert(game.controlled == keeper and ball.carrier == keeper)
 			assert(keeper.global_position.x > save_start.x + 1.0)
+			# Isolate a reachable outlet on the actual launch ray. No
+			# synthetic receiver assignment or ball teleport after release.
+			for club in range(2):
+				for athlete: Footballer in game.teams[club]:
+					if athlete != keeper:
+						athlete.global_position = game.match_pitch.get_center() + Vector2(
+							float(athlete.squad_index) * 55.0, float(club) * 280.0 + 500.0
+						)
+			keeper.velocity = Vector2.ZERO
+			ball.tick_ball(1.0 / 60.0)
+			teammate.global_position = ball.global_position + Vector2(150.0, 0.0)
+			teammate.velocity = Vector2.ZERO
 			# No automatic distribution: the real Space input decides when
 			# the ball leaves the keeper. The regular pass handoff follows.
 			Input.action_press("pass_ball")
@@ -200,10 +212,30 @@ func _initialize() -> void:
 			Input.action_release("pass_ball")
 			game._handle_human(1.0 / 60.0)
 			assert(ball.carrier == null)
-			# If no intended receiver remains, restore an available outfielder.
-			game.pending_human_pass_receiver = null
+			assert(game.pending_human_pass_receiver == teammate,
+				"Keeper must use the real targeted pass handoff")
+			assert(game.xi_one_two_passer == null,
+				"Keeper distribution must not prime a wall return")
+			game._restore_outfield_control_after_keeper_release()
+			assert(game.controlled == keeper,
+				"Do not preempt the intended receiver with an unrelated outfielder")
+			var handed_off := false
+			for tick in range(120):
+				ball.tick_ball(1.0 / 60.0)
+				game._try_claim_loose_ball()
+				game._maybe_select_pass_receiver()
+				if game.controlled == teammate:
+					handed_off = true
+					break
+			assert(handed_off, "A physical keeper pass must hand control to its receiver")
+			# Independently verify fallback and manual selection semantics.
+			game._select_player(keeper)
+			ball.release(Vector2.RIGHT, 0.0)
 			game._restore_outfield_control_after_keeper_release()
 			assert(game.controlled != keeper and game.controlled.role != "keeper")
+			assert(game.mobile_activate_teammate(keeper))
+			game._restore_outfield_control_after_keeper_release()
+			assert(game.controlled == keeper, "Explicit touch selection stays manual without possession")
 			game._select_player(controlled_before)
 		else:
 			assert(game.controlled == controlled_before)
