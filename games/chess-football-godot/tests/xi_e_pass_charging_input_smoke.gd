@@ -183,9 +183,8 @@ func _initialize() -> void:
 	game.match_team_size = 5
 	game._refresh_hud()
 	assert(game.shot_meter_label.text == game._pass_profile_name(game._pass_charge_ratio()))
-	# A touch-selected XI receiver may fall while Space is held. The live
-	# cue, release and selected runner must all agree that this player is
-	# unavailable; the deliberate aim still kicks into free space.
+	# A touch-selected XI receiver may move and fall while Space is held.
+	# Releasing must keep the original free aim and leave control on the passer.
 	game._cancel_pass_charge()
 	game.match_team_size = 11
 	game.ball.attach_to(passer)
@@ -196,12 +195,14 @@ func _initialize() -> void:
 	assert(not game._begin_pass_charge(receiver))
 	receiver.xi_collision_down_seconds = 0.0
 	assert(game._begin_pass_charge(receiver))
+	receiver.global_position = start + Vector2(250.0, -90.0)
 	receiver.xi_collision_down_seconds = 0.5
-	assert(game._xi_pass_charge_receiver() == null)
+	assert(game.pass_target == receiver and not game.pass_directional_charge)
 	assert(game._release_charged_pass())
 	assert(game.pending_human_pass_receiver == null)
 	assert(game.ball.carrier == null)
 	assert(game.ball.velocity.normalized().is_equal_approx(Vector2.RIGHT))
+	assert(game.controlled == passer)
 	game.match_team_size = 5
 	game.ball.attach_to(passer)
 	assert(game._begin_pass_charge(receiver))
