@@ -602,6 +602,13 @@ var performance_frame_previous_usec: int = -1
 var performance_frame_max_ms: float = 0.0
 var performance_frame_slow_count: int = 0
 var performance_frame_samples: int = 0
+# Context from both endpoints of the sampled process interval, not a
+# claim about the cause of the hitch or all intervening physics ticks.
+var performance_frame_previous_phase: String = ""
+var performance_frame_peak_phase: String = ""
+var performance_frame_open_max_ms: float = 0.0
+var performance_frame_restart_max_ms: float = 0.0
+var performance_frame_transition_max_ms: float = 0.0
 # Same process-callback interval as the frame sampler, not a second clock.
 var performance_frame_previous_physics: int = -1
 var performance_frame_peak_physics: int = -1
@@ -704,13 +711,30 @@ func _notification(what: int) -> void:
 		performance_frame_previous_physics = -1
 
 
+func _performance_frame_phase() -> String:
+	if match_finished:
+		return "final"
+	if halftime_active:
+		return "descanso"
+	if goal_restart_active:
+		return "tras gol"
+	if kickoff_active:
+		return "saque inicial"
+	if set_piece_active:
+		return set_piece_kind.to_lower()
+	return "juego abierto"
+
+
 func _sample_performance_frame(now_usec: int, physics_frame: int = -1) -> void:
 	if performance_label == null or not performance_label.visible:
 		return
 	var previous := performance_frame_previous_usec
 	var previous_physics := performance_frame_previous_physics
+	var previous_phase := performance_frame_previous_phase
+	var phase := _performance_frame_phase()
 	performance_frame_previous_usec = now_usec
 	performance_frame_previous_physics = physics_frame
+	performance_frame_previous_phase = phase
 	if previous < 0 or now_usec <= previous:
 		return
 	var elapsed := now_usec - previous
@@ -723,9 +747,16 @@ func _sample_performance_frame(now_usec: int, physics_frame: int = -1) -> void:
 			performance_frame_multi_physics += 1
 	performance_frame_samples += 1
 	var elapsed_ms := float(elapsed) / 1000.0
+	if previous_phase != phase:
+		performance_frame_transition_max_ms = maxf(performance_frame_transition_max_ms, elapsed_ms)
+	elif phase == "juego abierto":
+		performance_frame_open_max_ms = maxf(performance_frame_open_max_ms, elapsed_ms)
+	elif phase not in ["final", "descanso"]:
+		performance_frame_restart_max_ms = maxf(performance_frame_restart_max_ms, elapsed_ms)
 	if elapsed_ms > performance_frame_max_ms:
 		performance_frame_max_ms = elapsed_ms
 		performance_frame_peak_physics = ticks
+		performance_frame_peak_phase = phase if previous_phase == phase else "%s → %s" % [previous_phase, phase]
 	if elapsed > PERFORMANCE_SLOW_FRAME_USEC:
 		performance_frame_slow_count += 1
 
@@ -871,6 +902,11 @@ func _toggle_performance_overlay() -> void:
 	performance_frame_max_ms = 0.0
 	performance_frame_slow_count = 0
 	performance_frame_samples = 0
+	performance_frame_previous_phase = ""
+	performance_frame_peak_phase = ""
+	performance_frame_open_max_ms = 0.0
+	performance_frame_restart_max_ms = 0.0
+	performance_frame_transition_max_ms = 0.0
 	performance_frame_previous_physics = -1
 	performance_frame_peak_physics = -1
 	performance_frame_max_physics = 0
@@ -981,6 +1017,11 @@ func _update_performance_overlay(delta: float) -> void:
 	performance_label.text += "\nTicks físicos/intervalo: pico %s · máx %d · múltiples %d/%d" % [
 		str(performance_frame_peak_physics) if performance_frame_peak_physics >= 0 else "—",
 		performance_frame_max_physics, performance_frame_multi_physics, performance_frame_physics_samples
+	]
+	performance_label.text += "\nContexto pico: %s · Juego %.1f · Saques %.1f · Transición %.1f ms" % [
+		performance_frame_peak_phase if not performance_frame_peak_phase.is_empty() else "—",
+		performance_frame_open_max_ms, performance_frame_restart_max_ms,
+		performance_frame_transition_max_ms
 	]
 	performance_label.text += "\nPico tick %.1f ms (%s) · IA/entrada %.1f · balón %.1f · 3D/HUD %.1f" % [
 		float(performance_tick_peak_usec) / 1000.0,
