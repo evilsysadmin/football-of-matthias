@@ -39,6 +39,15 @@ func _initialize() -> void:
 			assert(ChessFootballThrowInR2.frames_from_image(damaged, team_id).is_empty())
 		var frames := ChessFootballThrowInR2.frames_from_image(decoded, team_id)
 		assert(frames.size() == 8, "Real published throw WebP geometry rejected")
+		# The real source ball and contacting hands must survive kit remapping
+		# byte-for-byte, including neutral dark panels and white highlights.
+		for frame in range(ChessFootballThrowInR2.BALL_REGIONS.size()):
+			var region: Rect2i = ChessFootballThrowInR2.BALL_REGIONS[frame]
+			var source_region := decoded.get_region(Rect2i(region.position + Vector2i(frame * 128, 0), region.size))
+			var adapted_region := frames[frame].get_image().get_region(region)
+			source_region.convert(Image.FORMAT_RGBA8)
+			adapted_region.convert(Image.FORMAT_RGBA8)
+			assert(source_region.get_data() == adapted_region.get_data(), "Kit remapping changed baked ball pixels")
 		stage._apply_verified_throw_in_frames(frames, team_id)
 		assert(stage._throw_in_r2_loaded.has(team_id))
 
