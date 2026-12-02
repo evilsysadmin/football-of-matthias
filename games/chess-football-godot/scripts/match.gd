@@ -7156,6 +7156,11 @@ func mobile_activate_opponent(player: Footballer, aggressive: bool = false) -> b
 		return false
 	if set_piece_active or player == null or player.sent_off or player.team_id != 1:
 		return false
+	# An opponent tap cannot be a defensive action while our selected
+	# keeper owns the ball. Do not cancel distribution or transfer
+	# control to a defender and let the keeper AI release it instead.
+	if match_team_size == 11 and controlled != null and controlled.role == "keeper" and ball.carrier == controlled:
+		return false
 	_cancel_shot_charge()
 	var nearest := _nearest_player_to_ball(0)
 	if nearest != null and (
