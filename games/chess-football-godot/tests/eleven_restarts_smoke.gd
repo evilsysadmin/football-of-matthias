@@ -176,6 +176,13 @@ func _initialize() -> void:
 					break
 			assert(recipient != null)
 			recipient.global_position = line + Vector2(0.6, -side * 0.8) * distance
+			# An explicit touch cannot commit a throw to a receiver who fell
+			# during the dead ball. Keep the same ready throw and physical ball.
+			recipient.xi_collision_down_seconds = 0.5
+			assert(not game._release_outfield_set_piece(recipient))
+			assert(game.set_piece_active and game.xi_throw_phase == "ready")
+			assert(game.ball.carrier == current_thrower)
+			recipient.xi_collision_down_seconds = 0.0
 			var target: Vector2 = recipient.global_position
 			assert(game._release_outfield_set_piece(recipient))
 			assert(game.xi_throw_direction.is_equal_approx((target - line).normalized()))
