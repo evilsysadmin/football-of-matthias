@@ -1674,6 +1674,11 @@ func _refresh_hud() -> void:
 			help_text = "PENALTI · W/S apunta · mantén Enter para cargar y suelta para tirar"
 		else:
 			help_text = "PENALTI RIVAL · W/S mueve al portero antes del disparo"
+	elif set_piece_active and match_team_size == 11:
+		# Dead-ball countdowns have no open-play input. Preserve the
+		# explicit human-ready and penalty controls above.
+		var restart_label := set_piece_kind if set_piece_team_id == 0 else set_piece_kind + " RIVAL"
+		help_text = restart_label + " · espera la reanudación"
 	else:
 		help_text = contextual_help_text()
 	if help_label.text != help_text:
