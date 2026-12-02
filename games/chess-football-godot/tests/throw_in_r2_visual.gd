@@ -53,7 +53,29 @@ func _initialize() -> void:
 			adapted_region.convert(Image.FORMAT_RGBA8)
 			assert(source_region.get_data() == adapted_region.get_data(), "Kit remapping changed baked ball pixels")
 		if team_id == 0:
+			# First delivery arrives after physics release but BEFORE the
+			# presenter sees its receipt. No retroactive authored gesture.
+			game.kickoff_active = false
+			game.goal_restart_active = false
+			game._prepare_set_piece("SAQUE DE BANDA", team_id, spot, exit_point)
+			var receipt_thrower: Footballer = game.set_piece_player
+			game.debug_force_set_piece_ready()
+			assert(game.xi_throw_phase == "ready")
+			game.set_piece_seconds_remaining = 0.0
+			assert(game._release_outfield_set_piece())
+			game._update_set_piece(game.XI_THROW_WINDUP_SECONDS + 0.01)
+			assert(not game.set_piece_active and game.ball.carrier == null)
+			assert(game.xi_throw_release_serial != stage._throw_seen_release_serial)
+			assert(stage._throw_in_r2_pending.is_empty())
 			stage._on_throw_in_atlas_ready(decoded, team_id)
+			assert(stage._throw_in_r2_pending.has(team_id))
+			assert(not stage._throw_in_r2_loaded.has(team_id))
+			stage.sync_presentation(0.0, "broadcast")
+			var receipt_sprite: AnimatedSprite3D = stage.player_sprites[receipt_thrower.get_instance_id()]
+			assert(receipt_sprite.animation != ChessFootballThrowInR2.ANIMATION)
+			assert(stage._throw_follow_key == 0 and stage._throw_in_r2_pending.is_empty())
+			assert(stage.ball_node.visible)
+			print("FOOTBALL_XI_THROW_RELEASE_CALLBACK_RACE_OK")
 		else:
 			# Model a real R2 response arriving during the rival's first pickup.
 			game.kickoff_active = false
