@@ -1494,7 +1494,7 @@ func _request_throw_in_atlases_from_r2() -> void:
 
 
 func _on_throw_in_atlas_ready(image: Image, team_id: int) -> void:
-	_apply_verified_throw_in_frames(ChessFootballThrowInR2.frames_from_image(image), team_id)
+	_apply_verified_throw_in_frames(ChessFootballThrowInR2.frames_from_image(image, team_id), team_id)
 
 
 func _apply_verified_throw_in_frames(textures: Array[Texture2D], team_id: int) -> void:
