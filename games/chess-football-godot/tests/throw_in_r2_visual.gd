@@ -117,6 +117,34 @@ func _initialize() -> void:
 		await _capture(game, stage, thrower, "released", 6, 0.0)
 		await _capture(game, stage, thrower, "follow-through", 7, 0.10)
 		await _capture(game, stage, thrower, "settled", -1, 0.10)
+		# A second real restart tests interruption, independently of the
+		# uninterrupted eight-frame visual sequence captured above.
+		game._prepare_set_piece("SAQUE DE BANDA", team_id, spot, exit_point)
+		for _tick in range(600):
+			if game.xi_throw_phase == "ready":
+				break
+			game._update_set_piece(1.0 / 60.0)
+		assert(game.xi_throw_phase == "ready")
+		var moving_thrower: Footballer = game.set_piece_player
+		game.set_piece_seconds_remaining = 0.0
+		assert(game._release_outfield_set_piece())
+		game._update_set_piece(game.XI_THROW_WINDUP_SECONDS + 0.01)
+		assert(not game.set_piece_active and game.ball.carrier == null)
+		var moving_sprite: AnimatedSprite3D = stage.player_sprites[moving_thrower.get_instance_id()]
+		stage.sync_presentation(0.0, "broadcast")
+		assert(moving_sprite.animation == ChessFootballThrowInR2.ANIMATION and moving_sprite.frame == 6)
+		var ball_before: Vector2 = game.ball.global_position
+		var height_before: float = game.ball.flight_height
+		moving_thrower.velocity = Vector2(30.0, 0.0)
+		stage.sync_presentation(0.01, "broadcast")
+		assert(stage._throw_follow_key == 0 and is_zero_approx(stage._throw_follow_remaining))
+		assert(moving_sprite.animation != ChessFootballThrowInR2.ANIMATION)
+		moving_thrower.velocity = Vector2.ZERO
+		stage.sync_presentation(0.01, "broadcast")
+		assert(moving_sprite.animation != ChessFootballThrowInR2.ANIMATION)
+		assert(stage.ball_node.visible and game.ball.carrier == null)
+		assert(game.ball.global_position == ball_before and game.ball.flight_height == height_before)
+	print("FOOTBALL_XI_THROW_INTERRUPTION_OK clubs=2")
 	assert(game.score == score_before)
 	print("FOOTBALL_XI_THROW_R2_REAL_VISUAL_OK clubs=2 phases=8")
 	quit(0)
