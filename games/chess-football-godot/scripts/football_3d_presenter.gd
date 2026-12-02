@@ -136,6 +136,10 @@ const KEEPER_CATCH_START_REACH := 0.32
 const KEEPER_CATCH_OPEN_HAND_SPAN := 0.29
 const KEEPER_CATCH_CLOSED_HAND_SPAN := 0.188
 const KEEPER_CATCH_BLEND_SECONDS := 0.18
+# Provisional normalized catch-sheet grip landmark, pending pixel review of
+# the exact R2 art. Unlike the legacy world offset it follows the visible quad.
+const XI_KEEPER_GRIP_UV := Vector2(0.5, 0.40)
+const XI_KEEPER_GRIP_CLEARANCE := 0.025
 # R2 goalkeepers should finish the real save/dive before their catch sheet
 # starts. This is only the visual offset of the already-captured ball.
 const XI_KEEPER_SAVE_BALL_REACH := 0.20
@@ -2825,6 +2829,32 @@ func _build_player_proxies() -> void:
 # only appears while the keeper actually possesses the ball. Its narrow shirt
 # sleeves lead into dark glove backs and smaller painted palms: no floating
 # yellow spheres or thick tubular forearms at broadcast distance.
+func _xi_authored_keeper_grip_target(keeper: Footballer, fallback: Vector3, mode: String) -> Vector3:
+	var key := int(keeper.get_instance_id())
+	var sprite: AnimatedSprite3D = player_sprites.get(key)
+	var quad: MeshInstance3D = xi_raster_meshes.get(key)
+	if camera == null or sprite == null or quad == null or sprite.animation != &"keeper_catch":
+		return fallback
+	var panel := quad.mesh as QuadMesh
+	if panel == null:
+		return fallback
+	var tactical := mode == "tactical"
+	var right := camera.global_transform.basis.x.normalized()
+	var up := camera.global_transform.basis.y.normalized() if tactical else Vector3.UP
+	if not tactical:
+		right.y = 0.0
+		right = right.normalized()
+	var grip := quad.global_position + up * (
+		(0.5 - XI_KEEPER_GRIP_UV.y) * panel.size.y * quad.scale.y
+	)
+	# Move along the viewing ray, not world +Z: the grip projects to the
+	# same pixel while the entire ball stays in front of the sprite plane.
+	var ray := camera.project_ray_normal(camera.unproject_position(grip))
+	var plane_normal := right.cross(up).normalized()
+	var incidence := maxf(absf(plane_normal.dot(ray)), 0.01)
+	return grip - ray * ((XI_BALL_VISUAL_RADIUS + XI_KEEPER_GRIP_CLEARANCE) / incidence)
+
+
 func _build_keeper_catch_rig(parent: Node3D, team_id: int) -> Node3D:
 	var rig := Node3D.new()
 	rig.name = "KeeperCatchHands"
@@ -3372,6 +3402,17 @@ func sync_presentation(delta: float, mode: String) -> void:
 			if xi_quad != null:
 				var panel: QuadMesh = xi_quad.mesh
 				var canvas: StandardMaterial3D = xi_quad.material_override
+				# The XI body normally draws above turf to keep distant boots legible.
+				# During an authored catch it must depth-test against the single
+				# held ball; otherwise its opaque torso paints over the sphere.
+				var catching_ball: bool = (
+					player.role == "keeper" and player == holding_keeper
+					and sprite.animation == &"keeper_catch"
+					and _keeper_catch_r2_loaded.has(int(player.team_id))
+				)
+				var skip_depth: bool = not catching_ball
+				if canvas.no_depth_test != skip_depth:
+					canvas.no_depth_test = skip_depth
 				var source_frame: Texture2D = _xi_frame_texture(player, sprite)
 				var current_frame: Texture2D = _xi_numbered_rear_frame(
 					player, source_frame, sprite.animation
@@ -3552,6 +3593,8 @@ func sync_presentation(delta: float, mode: String) -> void:
 				world_to_stage(holding_keeper.global_position, KEEPER_CATCH_HEIGHT)
 				+ Vector3(catch_offset, 0.0, KEEPER_CATCH_FRONT)
 			)
+			if match_node.match_team_size == 11 and _keeper_catch_r2_loaded.has(int(holding_keeper.team_id)):
+				target = _xi_authored_keeper_grip_target(holding_keeper, target, mode)
 			if keeper_catch_carrier_id != current_keeper_id:
 				keeper_catch_carrier_id = current_keeper_id
 				keeper_catch_elapsed = 0.0
