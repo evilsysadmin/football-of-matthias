@@ -6821,6 +6821,7 @@ func _release_outfield_set_piece(
 		or explicit_target.sent_off
 		or explicit_target.team_id != set_piece_team_id
 		or explicit_target == restarter
+		or (match_team_size == 11 and explicit_target.xi_collision_down_seconds > 0.0)
 	):
 		return false
 	var xi_throw := match_team_size == 11 and set_piece_kind == "SAQUE DE BANDA"
