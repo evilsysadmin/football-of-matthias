@@ -679,11 +679,46 @@ func _initialize() -> void:
 					"XI near-corner frame still wastes the right side on black space")
 			var restart_path: String = "user://chess-football-xi-restart-" + case_name.to_lower() + ".png"
 			assert(restart_image.save_png(restart_path) == OK)
-			# The synthetic mid-pitch spot above is a camera geometry
-			# fixture, not a real throw. Never publish it as mid-release.
-			if case_name == "NEAR_CORNER":
-				print("FOOTBALL_XI_RESTART_CAPTURE_%s=%s" %
-					[case_name, ProjectSettings.globalize_path(restart_path)])
+			# Synthetic spots above are geometry references only. The
+			# required restart artifacts below use authoritative state.
+	# Capture the actual right near-side corner awarded after a defender
+	# touches the ball out. Disable the synthetic and kickoff states first.
+	game.kickoff_active = false
+	game.goal_restart_active = false
+	game.set_piece_active = false
+	game.ball.attach_to(game.teams[1][1])
+	game.ball.release(Vector2.RIGHT, 540.0)
+	game.ball.global_position = Vector2(game.match_pitch.end.x + 32.0, game.match_pitch.end.y - 55.0)
+	game.ball.flight_height = 0.0
+	game._check_ball_out()
+	assert(game.set_piece_active and game.set_piece_kind == "CÓRNER")
+	assert(game.set_piece_team_id == 0 and not game.human_set_piece_available())
+	var corner_taker: Footballer = game.set_piece_player
+	assert(corner_taker != null and game.ball.carrier == corner_taker)
+	assert(game.match_pitch.has_point(corner_taker.global_position))
+	assert(game.ball.global_position == game.set_piece_spot)
+	game.debug_refresh_hud()
+	assert(game.help_label.text == "CÓRNER · espera la reanudación")
+	game.debug_force_set_piece_ready()
+	assert(game.human_set_piece_available())
+	game.debug_refresh_hud()
+	assert(game.help_label.text.begins_with("CÓRNER · WASD/Flechas orienta"))
+	assert(game.goal_label.text == "CÓRNER · FC Matthias")
+	stage.sync_presentation(8.0, "broadcast")
+	var corner_screen: Vector2 = stage.screen_position_for_world(game.set_piece_spot, 0.02)
+	assert(corner_screen.x > 18.0 and corner_screen.x < bounds.x - 18.0)
+	assert(corner_screen.y > 142.0 and corner_screen.y < bounds.y - 14.0)
+	if DisplayServer.get_name() != "headless":
+		for _render_step in range(3):
+			stage.sync_presentation(0.0, "broadcast")
+			await process_frame
+			await RenderingServer.frame_post_draw
+		assert(game.human_set_piece_available() and game.ball.carrier == corner_taker)
+		assert(not game.kickoff_active and game.set_piece_kind == "CÓRNER")
+		var real_corner_image: Image = viewport.get_texture().get_image()
+		var real_corner_path := "user://chess-football-xi-restart-near_corner.png"
+		assert(real_corner_image.save_png(real_corner_path) == OK)
+		print("FOOTBALL_XI_RESTART_CAPTURE_NEAR_CORNER=" + ProjectSettings.globalize_path(real_corner_path))
 	# Capture the actual XI hand-release lifecycle, with all competing
 	# restart states disabled. The match process is already frozen; advance
 	# only the authoritative restart sequence so the frame cannot drift.
