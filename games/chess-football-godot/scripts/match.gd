@@ -2283,7 +2283,7 @@ func _release_charged_pass() -> bool:
 	)
 	if (
 		match_team_size == 11 and directional and valid_target
-		and passer.team_id == 0 and target.role != "keeper"
+		and passer.team_id == 0 and passer.role != "keeper" and target.role != "keeper"
 	):
 		xi_one_two_passer = passer
 		xi_one_two_receiver = target
