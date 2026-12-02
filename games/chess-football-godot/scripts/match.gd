@@ -4075,7 +4075,7 @@ func _update_keeper_ai(player: Footballer, delta: float) -> void:
 			if outlet != null:
 				ball.release(
 					outlet.global_position - player.global_position,
-					KEEPER_SHORT_PASS_POWER,
+					KEEPER_SHORT_PASS_POWER * player.pass_power_multiplier(),
 				)
 		else:
 			ball.release(
