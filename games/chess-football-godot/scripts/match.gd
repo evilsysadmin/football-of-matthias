@@ -4870,8 +4870,9 @@ func _best_directional_pass_target(
 	charge_ratio: float = -1.0, current_target: Footballer = null
 ) -> Footballer:
 	# Never curve a manually aimed pass toward a teammate outside the cone.
-	# The legacy path is exact for 5v5, restarts and callers without a human
-	# XI charge; only a deliberate XI Space charge gets distance intent.
+	# The legacy 5v5 path keeps its scoring. XI restarts and uncharged callers
+	# keep their aim while skipping teammates who cannot receive; only a
+	# deliberate XI Space charge gets distance intent.
 	var wanted := input_direction.normalized()
 	if wanted.length_squared() < 0.001:
 		wanted = Vector2.RIGHT if player.team_id == 0 else Vector2.LEFT
@@ -4890,7 +4891,7 @@ func _best_directional_pass_target(
 			continue
 		# A fallen athlete cannot currently receive a ball. Do not let
 		# recipient hysteresis keep an unavailable directional outlet.
-		if xi_charged and teammate.xi_collision_down_seconds > 0.0:
+		if match_team_size == 11 and teammate.xi_collision_down_seconds > 0.0:
 			continue
 		var offset: Vector2 = teammate.global_position - origin
 		var distance := offset.length()
@@ -4927,6 +4928,8 @@ func _best_pass_target(player: Footballer, input_direction: Vector2) -> Football
 	var best_score := -99999.0
 	for teammate in teams[player.team_id]:
 		if teammate.sent_off or teammate == player:
+			continue
+		if match_team_size == 11 and teammate.xi_collision_down_seconds > 0.0:
 			continue
 		var offset: Vector2 = teammate.global_position - player.global_position
 		var distance: float = maxf(offset.length(), 1.0)
@@ -6278,6 +6281,8 @@ func _restart_receiver(team_id: int, restarter: Footballer, kind: String) -> Foo
 	var target_goal := ChessFootballMath.goal_center(team_id, match_pitch)
 	for teammate in teams[team_id]:
 		if teammate.sent_off or teammate == restarter:
+			continue
+		if match_team_size == 11 and teammate.xi_collision_down_seconds > 0.0:
 			continue
 		var score_value: float = teammate.global_position.distance_squared_to(set_piece_spot)
 		if kind == "CÓRNER":
