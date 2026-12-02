@@ -351,10 +351,54 @@ func _initialize() -> void:
 	var magnet_probe: Vector2 = xi_carrier_screen + Vector2(85.0, 0.0)
 	assert(xi.mobile_touch_target(magnet_probe, 76.0).get("player") == xi_carrier)
 	assert(xi.mobile_touch_target(xi_carrier_screen + Vector2(105.0, 0.0), 76.0).is_empty())
+	# The mobile overlay must not overwrite dead-ball HUD text with
+	# open-play instructions. Exercise the real XI throw state machine.
+	xi.set_process(false)
+	xi.kickoff_active = false
+	xi.goal_restart_active = false
+	var throw_spot := Vector2(xi.match_pitch.get_center().x, xi.match_pitch.position.y + xi.RESTART_TOUCHLINE_INSET)
+	var throw_exit := Vector2(throw_spot.x, xi.match_pitch.position.y - 32.0)
+	xi._prepare_set_piece("SAQUE DE BANDA", 0, throw_spot, throw_exit)
+	assert(xi.xi_throw_phase == "collect")
+	_assert_restart_help(xi, xi_touch, "SAQUE DE BANDA · buscando el balón")
+	for pickup_tick in range(600):
+		if xi.xi_throw_phase != "collect":
+			break
+		xi._update_set_piece(1.0 / 60.0)
+	assert(xi.xi_throw_phase == "pickup")
+	_assert_restart_help(xi, xi_touch, "SAQUE DE BANDA · recogiendo el balón")
+	xi._update_set_piece(xi.XI_THROW_PICKUP_SECONDS)
+	assert(xi.xi_throw_phase == "carry")
+	_assert_restart_help(xi, xi_touch, "SAQUE DE BANDA · volviendo a la línea")
+	xi.debug_force_set_piece_ready()
+	assert(xi.human_set_piece_available())
+	xi_touch._process(0.0)
+	assert(xi.help_label.text == "SAQUE DE BANDA · TOCA un compañero para sacar")
+	assert(xi.contextual_help_text().begins_with("SAQUE DE BANDA · WASD/Flechas orienta"))
+	assert(xi._release_outfield_set_piece(null, Vector2.DOWN))
+	_assert_restart_help(xi, xi_touch, "SAQUE DE BANDA · lanzando")
+	xi._update_set_piece(xi.XI_THROW_WINDUP_SECONDS + 0.01)
+	assert(not xi.set_piece_active)
+	xi._prepare_set_piece("SAQUE DE BANDA", 1, throw_spot, throw_exit)
+	_assert_restart_help(xi, xi_touch, "SAQUE DE BANDA RIVAL · buscando el balón")
+	xi._prepare_set_piece("CÓRNER", 1, Vector2(xi.match_pitch.position.x + xi.RESTART_GOAL_LINE_INSET, xi.match_pitch.position.y + xi.RESTART_GOAL_LINE_INSET))
+	_assert_restart_help(xi, xi_touch, "CÓRNER RIVAL · espera la reanudación")
 	xi_touch.debug_force_controls_visible(false)
+	print("FOOTBALL_XI_TOUCH_DEADBALL_OK actual_throw_phases=true rival_corner=true")
 	print("FOOTBALL_XI_TOUCH_OK players=22 joystick=1 teammate=1 pass=1 carrier_magnet=1")
 	print("chess-football mobile touch smoke: OK")
 	quit(0)
+
+
+func _assert_restart_help(game: Node, controls: Node, expected: String) -> void:
+	var position: Vector2 = game.ball.global_position
+	var carrier: Footballer = game.ball.carrier
+	assert(game.contextual_help_text() == expected)
+	assert(game.contextual_help_text(true) == expected)
+	game.debug_refresh_hud()
+	controls._process(0.0)
+	assert(game.help_label.text == expected)
+	assert(game.ball.global_position == position and game.ball.carrier == carrier)
 
 
 func _cancel_finger(controls, index: int, position: Vector2) -> void:

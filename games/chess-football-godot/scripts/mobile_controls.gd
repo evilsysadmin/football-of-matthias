@@ -48,7 +48,11 @@ func _process(_delta: float) -> void:
 		if match_node != null and match_node.help_label != null:
 			# The generic touch help must not hide instructions for penalties
 			# or user-controlled corners/throw-ins during a dead ball.
-			if match_node.human_set_piece_available():
+			if match_node.match_team_size == 11:
+				var help_text: String = match_node.contextual_help_text(true)
+				if match_node.help_label.text != help_text:
+					match_node.help_label.text = help_text
+			elif match_node.human_set_piece_available():
 				match_node.help_label.text = "%s · TOCA un compañero para sacar" % match_node.set_piece_kind
 			elif match_node.set_piece_active and match_node.set_piece_kind == "PENALTI":
 				match_node.help_label.text = (
@@ -57,11 +61,8 @@ func _process(_delta: float) -> void:
 					else "PENALTI RIVAL · mueve al portero con joystick"
 				)
 			else:
-				# XI touch feedback reflects real possession; historical 5v5 stays untouched.
-				match_node.help_label.text = (
-					match_node.contextual_help_text(true)
-					if match_node.match_team_size == 11 else MOBILE_HELP
-				)
+				# Historical 5v5 guide remains untouched.
+				match_node.help_label.text = MOBILE_HELP
 
 func _exit_tree() -> void:
 	_release_all_inputs()
