@@ -192,7 +192,12 @@ func _initialize() -> void:
 				teammate.xi_collision_down_seconds = 0.5
 			for kind in ["SAQUE DE BANDA", "CÓRNER", "SAQUE DE PUERTA", "FALTA"]:
 				assert(game._restart_receiver(0, current_thrower, kind) == null)
+			# Directional restarts use the uncharged target scorer. Check
+			# availability independently of the charged-pass distance intent.
+			var manual_direction := (recipient.global_position - current_thrower.global_position).normalized()
+			assert(game._best_directional_pass_target(current_thrower, manual_direction) == null)
 			recipient.xi_collision_down_seconds = 0.0
+			assert(game._best_directional_pass_target(current_thrower, manual_direction) == recipient)
 			for kind in ["SAQUE DE BANDA", "CÓRNER", "SAQUE DE PUERTA", "FALTA"]:
 				assert(game._restart_receiver(0, current_thrower, kind) == recipient)
 			for teammate: Footballer in previous_down.keys():
@@ -223,6 +228,36 @@ func _initialize() -> void:
 	assert(game.xi_throw_power_for_distance(0.0) == game.XI_THROW_MIN_POWER)
 	assert(game.xi_throw_power_for_distance(10000.0) == game.XI_THROW_MAX_POWER)
 	print("FOOTBALL_XI_THROW_RANGE_OK physical_landing=true mirrored=true short_long=true bounded=true")
+	# Exercise the actual directional throw with no eligible receiver.
+	# An unavailable target must not alter manual aim, speed or ownership.
+	for side in [-1.0, 1.0]:
+		var inward := Vector2(0.0, -side)
+		var line := XI.get_center() + Vector2(0.0, side * XI.size.y * 0.5)
+		_deliver(game, 1, line - inward * 32.0)
+		game.debug_force_set_piece_ready()
+		assert(game.human_set_piece_available())
+		var directional_thrower: Footballer = game.set_piece_player
+		var previous_down: Dictionary = {}
+		for teammate: Footballer in game.teams[0]:
+			if teammate == directional_thrower or teammate.sent_off:
+				continue
+			previous_down[teammate] = teammate.xi_collision_down_seconds
+			teammate.xi_collision_down_seconds = 0.5
+		var controlled_before: Footballer = game.controlled
+		var aim := Vector2(0.6, -side * 0.8)
+		assert(game._release_outfield_set_piece(null, aim))
+		assert(game.xi_throw_receiver == null)
+		assert(game.xi_throw_direction.is_equal_approx(aim.normalized()))
+		assert(is_equal_approx(game.xi_throw_power, game.RESTART_THROW_POWER))
+		game._update_set_piece(game.XI_THROW_WINDUP_SECONDS + 0.01)
+		assert(not game.set_piece_active and game.ball.carrier == null)
+		assert(game.ball.velocity.normalized().is_equal_approx(aim.normalized()))
+		assert(is_equal_approx(game.ball.velocity.length(), game.RESTART_THROW_POWER))
+		assert(game.controlled == controlled_before)
+		for teammate: Footballer in previous_down.keys():
+			teammate.xi_collision_down_seconds = float(previous_down[teammate])
+	print("FOOTBALL_XI_THROW_DIRECTIONAL_FALLBACK_OK mirrored=true manual_aim=true no_receiver=true")
+
 	# Reproduce the previously intermittent out-of-bounds corner taker
 	# with BOTH inherited facings at all four corners. Force only facing,
 	# not the placement or ball anchor that the real restart computes.

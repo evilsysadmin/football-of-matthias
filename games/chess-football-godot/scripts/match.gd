@@ -4870,8 +4870,8 @@ func _best_directional_pass_target(
 	charge_ratio: float = -1.0, current_target: Footballer = null
 ) -> Footballer:
 	# Never curve a manually aimed pass toward a teammate outside the cone.
-	# The legacy path is exact for 5v5, restarts and callers without a human
-	# XI charge; only a deliberate XI Space charge gets distance intent.
+	# Preserve the legacy directional scoring for 5v5 and restarts.
+	# Only a deliberate XI Space charge gets distance intent.
 	var wanted := input_direction.normalized()
 	if wanted.length_squared() < 0.001:
 		wanted = Vector2.RIGHT if player.team_id == 0 else Vector2.LEFT
@@ -4888,9 +4888,9 @@ func _best_directional_pass_target(
 	for teammate in teams[player.team_id]:
 		if teammate.sent_off or teammate == player:
 			continue
-		# A fallen athlete cannot currently receive a ball. Do not let
-		# recipient hysteresis keep an unavailable directional outlet.
-		if xi_charged and teammate.xi_collision_down_seconds > 0.0:
+		# Receiver availability is independent of charged-distance scoring.
+		# XI directional restarts must also ignore fallen teammates.
+		if match_team_size == 11 and teammate.xi_collision_down_seconds > 0.0:
 			continue
 		var offset: Vector2 = teammate.global_position - origin
 		var distance := offset.length()
