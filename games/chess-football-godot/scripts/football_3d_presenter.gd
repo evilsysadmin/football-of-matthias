@@ -213,6 +213,7 @@ var keeper_catch_rigs: Dictionary = {}
 # A keeper switches only after all eight verified CDN frames arrive.
 var _keeper_catch_r2_loaded: Dictionary = {}
 var _throw_in_r2_loaded: Dictionary = {}
+var _throw_in_r2_pending: Dictionary = {}
 var _throw_seen_release_serial: int = 0
 var _throw_follow_key: int = 0
 var _throw_follow_remaining: float = 0.0
@@ -1494,7 +1495,27 @@ func _request_throw_in_atlases_from_r2() -> void:
 
 
 func _on_throw_in_atlas_ready(image: Image, team_id: int) -> void:
+	if image == null or team_id not in [0, 1] or _throw_in_r2_loaded.has(team_id):
+		return
+	# Do not swap an in-progress fallback hand sequence for baked-ball art.
+	# Also defer texture creation/recoloring until the current restart ends.
+	if (
+		match_node.set_piece_active and match_node.set_piece_kind == "SAQUE DE BANDA"
+		and match_node.set_piece_team_id == team_id
+		and match_node.xi_throw_phase in ["pickup", "carry", "ready", "windup"]
+	):
+		_throw_in_r2_pending[team_id] = image
+		return
 	_apply_verified_throw_in_frames(ChessFootballThrowInR2.frames_from_image(image, team_id), team_id)
+
+
+func _flush_pending_throw_in_atlases() -> void:
+	if _throw_in_r2_pending.is_empty() or match_node.set_piece_active or _throw_follow_key != 0:
+		return
+	for team_id in _throw_in_r2_pending.keys():
+		var image: Image = _throw_in_r2_pending[team_id]
+		_apply_verified_throw_in_frames(ChessFootballThrowInR2.frames_from_image(image, int(team_id)), int(team_id))
+	_throw_in_r2_pending.clear()
 
 
 func _apply_verified_throw_in_frames(textures: Array[Texture2D], team_id: int) -> void:
@@ -3214,6 +3235,10 @@ func sync_presentation(delta: float, mode: String) -> void:
 		if _throw_follow_remaining <= 0.0 or match_node.ball.carrier != null or match_node.kickoff_active or match_node.goal_restart_active or match_node.halftime_active or match_node.match_finished:
 			_throw_follow_key = 0
 			_throw_follow_remaining = 0.0
+	# Consume the release receipt before installing deferred art: a fallback
+	# throw must not acquire an authored follow-through retroactively.
+	if not _throw_in_r2_pending.is_empty():
+		_flush_pending_throw_in_atlases()
 	for team in match_node.teams:
 		for player in team:
 			var key: int = int(player.get_instance_id())

@@ -21,6 +21,10 @@ func _initialize() -> void:
 	game.set_physics_process(false)
 	var stage: ChessFootball3DPresenter = game.presentation_3d
 	assert(game.debug_team_counts() == [11, 11])
+	var spot := Vector2(game.match_pitch.get_center().x,
+		game.match_pitch.position.y + game.RESTART_TOUCHLINE_INSET)
+	var exit_point := Vector2(spot.x, game.match_pitch.position.y - 32.0)
+	var score_before: Array = game.score.duplicate()
 	for team_id in range(2):
 		var meta := ChessFootballThrowInR2.metadata(team_id)
 		var filename: String = ChessFootballThrowInR2.FILES[team_id]
@@ -48,13 +52,37 @@ func _initialize() -> void:
 			source_region.convert(Image.FORMAT_RGBA8)
 			adapted_region.convert(Image.FORMAT_RGBA8)
 			assert(source_region.get_data() == adapted_region.get_data(), "Kit remapping changed baked ball pixels")
-		stage._apply_verified_throw_in_frames(frames, team_id)
+		if team_id == 0:
+			stage._on_throw_in_atlas_ready(decoded, team_id)
+		else:
+			# Model a real R2 response arriving during the rival's first pickup.
+			game.kickoff_active = false
+			game.goal_restart_active = false
+			game._prepare_set_piece("SAQUE DE BANDA", team_id, spot, exit_point)
+			var delayed_thrower: Footballer = game.set_piece_player
+			for _tick in range(600):
+				if game.xi_throw_phase != "collect":
+					break
+				game._update_set_piece(1.0 / 60.0)
+			assert(game.xi_throw_phase == "pickup")
+			stage._on_throw_in_atlas_ready(decoded, team_id)
+			assert(stage._throw_in_r2_pending.has(team_id))
+			assert(not stage._throw_in_r2_loaded.has(team_id))
+			stage.sync_presentation(0.0, "broadcast")
+			var delayed_sprite: AnimatedSprite3D = stage.player_sprites[delayed_thrower.get_instance_id()]
+			assert(delayed_sprite.animation != ChessFootballThrowInR2.ANIMATION)
+			assert(stage.ball_node.visible and game.ball.carrier == delayed_thrower)
+			game.debug_force_set_piece_ready()
+			assert(not game.set_piece_active and game.ball.carrier == null)
+			stage.sync_presentation(0.0, "broadcast")
+			assert(stage._throw_in_r2_pending.is_empty())
+			assert(delayed_sprite.animation != ChessFootballThrowInR2.ANIMATION)
+			assert(stage.ball_node.visible)
+			stage.sync_presentation(0.0, "broadcast")
+			assert(delayed_sprite.animation != ChessFootballThrowInR2.ANIMATION)
+			print("FOOTBALL_XI_THROW_LATE_R2_OK")
 		assert(stage._throw_in_r2_loaded.has(team_id))
 
-	var spot := Vector2(game.match_pitch.get_center().x,
-		game.match_pitch.position.y + game.RESTART_TOUCHLINE_INSET)
-	var exit_point := Vector2(spot.x, game.match_pitch.position.y - 32.0)
-	var score_before: Array = game.score.duplicate()
 	for team_id in range(2):
 		game.kickoff_active = false
 		game.goal_restart_active = false
