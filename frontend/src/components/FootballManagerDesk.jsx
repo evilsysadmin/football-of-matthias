@@ -2,7 +2,7 @@ import './FootballManagerDesk.css';
 import { getFootballManagerTeamStats } from '../footballManagerTeamStats.js';
 
 // Pure presentation: the journal remains the sole authority for the season.
-export default function FootballManagerDesk({ club, season, standings, onNavigate }) {
+export default function FootballManagerDesk({ club, season, seasonNumber, standings, onNavigate }) {
   if (!club || !season) return null;
   const stats = getFootballManagerTeamStats(club, season);
   const position = standings.findIndex((row) => row.id === club.id);
@@ -22,7 +22,7 @@ export default function FootballManagerDesk({ club, season, standings, onNavigat
         <div>
           <small>Despacho del míster · Liga</small>
           <strong>{club.name}</strong>
-          <span>Jornada {season.currentRound} de {season.rounds.length} · {finished ? 'Temporada completada' : 'Temporada en curso'}</span>
+          <span>Temporada {seasonNumber} · Jornada {season.currentRound} de {season.rounds.length} · {finished ? 'Completada' : 'En curso'}</span>
         </div>
       </header>
       <div className="football-manager-desk__overview">
