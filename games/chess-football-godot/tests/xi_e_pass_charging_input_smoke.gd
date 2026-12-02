@@ -183,6 +183,33 @@ func _initialize() -> void:
 	game.match_team_size = 5
 	game._refresh_hud()
 	assert(game.shot_meter_label.text == game._pass_profile_name(game._pass_charge_ratio()))
+	# A touch-selected XI receiver may move and fall while Space is held.
+	# Releasing must keep the original free aim and leave control on the passer.
+	game._cancel_pass_charge()
+	game.match_team_size = 11
+	game.ball.attach_to(passer)
+	passer.action_lock_seconds = 0.0
+	passer.dribble_burst_seconds = 0.0
+	receiver.global_position = start + Vector2(250.0, 0.0)
+	receiver.xi_collision_down_seconds = 0.5
+	assert(not game._begin_pass_charge(receiver))
+	receiver.xi_collision_down_seconds = 0.0
+	assert(game._begin_pass_charge(receiver))
+	receiver.global_position = start + Vector2(250.0, -90.0)
+	receiver.xi_collision_down_seconds = 0.5
+	assert(game.pass_target == receiver and not game.pass_directional_charge)
+	assert(game._release_charged_pass())
+	assert(game.pending_human_pass_receiver == null)
+	assert(game.ball.carrier == null)
+	assert(game.ball.velocity.normalized().is_equal_approx(Vector2.RIGHT))
+	assert(game.controlled == passer)
+	game.match_team_size = 5
+	game.ball.attach_to(passer)
+	assert(game._begin_pass_charge(receiver))
+	game._cancel_pass_charge()
+	receiver.xi_collision_down_seconds = 0.0
+	print("FOOTBALL_XI_TARGETED_PASS_DOWN_OK begin=true release=true legacy=true")
+
 	_release_all()
 	print("FOOTBALL_XI_E_PASS_CHARGE_INPUT_OK rejected_e_keeps_space=true real_release=true accepted_e_cancels=true live_target=true free_lane=true legacy_5v5=true")
 	quit(0)

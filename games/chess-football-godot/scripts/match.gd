@@ -2004,6 +2004,7 @@ func _begin_pass_charge(target: Footballer) -> bool:
 	if (
 		target == null
 		or target.sent_off
+		or (match_team_size == 11 and target.xi_collision_down_seconds > 0.0)
 		or target.team_id != 0
 		or target == controlled
 		or controlled == null
@@ -2221,6 +2222,7 @@ func _release_charged_pass() -> bool:
 		target != null
 		and is_instance_valid(target)
 		and not target.sent_off
+		and (match_team_size != 11 or target.xi_collision_down_seconds <= 0.0)
 		and target.team_id == passer.team_id
 		and target != passer
 	)
