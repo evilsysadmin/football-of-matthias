@@ -236,10 +236,10 @@ func _initialize() -> void:
 		_deliver(game, 1, line - inward * 32.0)
 		game.debug_force_set_piece_ready()
 		assert(game.human_set_piece_available())
-		var thrower: Footballer = game.set_piece_player
+		var directional_thrower: Footballer = game.set_piece_player
 		var previous_down: Dictionary = {}
 		for teammate: Footballer in game.teams[0]:
-			if teammate == thrower or teammate.sent_off:
+			if teammate == directional_thrower or teammate.sent_off:
 				continue
 			previous_down[teammate] = teammate.xi_collision_down_seconds
 			teammate.xi_collision_down_seconds = 0.5
