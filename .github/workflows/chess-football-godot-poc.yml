@@ -1275,6 +1275,45 @@ jobs:
             exit 1
           fi
           grep -q 'FOOTBALL_ACTION_POSES_R2_SMOKE_OK clubs=2 actions=4 slide_shadow_clean=1 grounded_boot=1 frames=8 fallback=1 visual_only=1' "$log"
+      - name: Verify published front throw-in atlas bytes and real XI poses
+        shell: bash
+        run: |
+          set -euo pipefail
+          export FOOTBALL_THROW_REVIEW_DIR="$RUNNER_TEMP/football-throw-in-r2"
+          export FOOTBALL_THROW_CAPTURE_DIR="$RUNNER_TEMP/chess-football-review"
+          mkdir -p "$FOOTBALL_THROW_REVIEW_DIR" "$FOOTBALL_THROW_CAPTURE_DIR"
+          python - <<'PY'
+          import hashlib, os, urllib.request
+          from pathlib import Path
+          root = 'https://pub-cda6a24cd2f94f7eaaf4d112351bf526.r2.dev/atlases/v1/'
+          entries = {
+              'fc_matthias_throw_in_front_v1.webp': 'b067265916371607f5228ceffccbbe302b87cd233e3fc3b32da52f796883d932',
+              'real_enroque_throw_in_front_v1.webp': '5b3cddaef4667b35ba50b0a15455fd1740956b757c61cdb82ce3f3dd2126b61b',
+          }
+          for filename, digest in entries.items():
+              req = urllib.request.Request(root + filename, headers={'Origin': 'https://staging.football.shadowops.dpdns.org', 'User-Agent': 'Football-throw-in-CI/1.0'})
+              with urllib.request.urlopen(req, timeout=20) as response:
+                  assert response.headers.get('Access-Control-Allow-Origin') in ('*', 'https://staging.football.shadowops.dpdns.org')
+                  payload = response.read(4194305)
+                  assert len(payload) <= 4194304
+                  assert hashlib.sha256(payload).hexdigest() == digest
+                  assert payload[:4] == b'RIFF' and payload[8:12] == b'WEBP'
+              (Path(os.environ['FOOTBALL_THROW_REVIEW_DIR']) / filename).write_bytes(payload)
+              print('Verified', filename, digest)
+          PY
+          if [[ "${GITHUB_EVENT_NAME}" == pull_request ]]; then
+            godot="$GITHUB_WORKSPACE/.godot-ci/$GODOT_VERSION/godot"
+            log="$RUNNER_TEMP/football-throw-in-real-visual.log"
+            timeout 45s xvfb-run -a "$godot" --windowed --resolution 1280x720 --path games/chess-football-godot --script res://tests/throw_in_r2_visual.gd 2>&1 | tee "$log"
+            ! grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|Failed to load script' "$log"
+            grep -q 'FOOTBALL_XI_THROW_R2_REAL_VISUAL_OK clubs=2 phases=6' "$log"
+            for club in fc enroque; do
+              for phase in pickup carry ready windup-low windup-high released; do
+                test -s "$FOOTBALL_THROW_CAPTURE_DIR/throw-r2-$club-$phase.png"
+                test -s "$FOOTBALL_THROW_CAPTURE_DIR/throw-r2-$club-$phase-detail.png"
+              done
+            done
+          fi
       - name: Optional keeper catch R2 eight-frame and fallback contract
         shell: bash
         run: |

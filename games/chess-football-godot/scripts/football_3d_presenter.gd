@@ -212,6 +212,10 @@ var ball_shadow: MeshInstance3D
 var keeper_catch_rigs: Dictionary = {}
 # A keeper switches only after all eight verified CDN frames arrive.
 var _keeper_catch_r2_loaded: Dictionary = {}
+var _throw_in_r2_loaded: Dictionary = {}
+var _throw_windup_key: int = 0
+var _throw_follow_key: int = 0
+var _throw_follow_remaining: float = 0.0
 var _keeper_dive_r2_requested: Dictionary = {}
 # A successful R2 idle replacement is atomic for its entire actor family.
 # Legacy one-frame front responses must not overwrite animated frame zero.
@@ -1478,6 +1482,47 @@ func _install_verified_keeper_dive_row(team_id: int, action: String, frames: Arr
 
 # Reception-only sheets never touch canonical run/tackle or keeper physics.
 # Bad bytes, wrong poses or failed HTTP leave the old glove rig available.
+func _request_throw_in_atlases_from_r2() -> void:
+	if match_node.match_team_size != 11:
+		return
+	for team_id in range(2):
+		var loader := ChessFootballR2AtlasLoader.new()
+		loader.name = "OptionalThrowIn_%d" % team_id
+		add_child(loader)
+		loader.atlas_ready.connect(_on_throw_in_atlas_ready.bind(team_id))
+		loader.start(ChessFootballThrowInR2.metadata(team_id), ChessFootballThrowInR2.ROOT)
+
+
+func _on_throw_in_atlas_ready(image: Image, team_id: int) -> void:
+	_apply_verified_throw_in_frames(ChessFootballThrowInR2.frames_from_image(image, team_id), team_id)
+
+
+func _apply_verified_throw_in_frames(textures: Array[Texture2D], team_id: int) -> void:
+	if team_id not in [0, 1] or textures.size() != 8 or _throw_in_r2_loaded.has(team_id):
+		return
+	var banks: Array[SpriteFrames] = []
+	for player in match_node.teams[team_id]:
+		if player.role == "keeper":
+			continue
+		var sprite: AnimatedSprite3D = player_sprites.get(player.get_instance_id())
+		if sprite == null or sprite.sprite_frames == null:
+			return
+		if not banks.has(sprite.sprite_frames):
+			banks.append(sprite.sprite_frames)
+	if banks.is_empty():
+		return
+	for bank in banks:
+		if bank.has_animation(ChessFootballThrowInR2.ANIMATION):
+			return
+	for bank in banks:
+		bank.add_animation(ChessFootballThrowInR2.ANIMATION)
+		bank.set_animation_loop(ChessFootballThrowInR2.ANIMATION, false)
+		bank.set_animation_speed(ChessFootballThrowInR2.ANIMATION, 12.0)
+		for texture in textures:
+			bank.add_frame(ChessFootballThrowInR2.ANIMATION, texture)
+	_throw_in_r2_loaded[team_id] = true
+
+
 func _request_keeper_catch_atlases_from_r2() -> void:
 	if not OS.has_feature("web"):
 		return
@@ -1632,6 +1677,7 @@ func setup(p_match: Node) -> void:
 		if _install_bundled_dense_outfield():
 			sync_presentation(0.0, "broadcast")
 			_request_keeper_catch_atlases_from_r2()
+			_request_throw_in_atlases_from_r2()
 			_request_keeper_dive_atlases_from_r2()
 			print("FOOTBALL_XI_DENSE_LIVE_INSTALLED clubs=2 outfield=20 directions=5 kicks=4 falls=2 source=pck temporary_idle_actions=true")
 			return
@@ -1646,6 +1692,7 @@ func setup(p_match: Node) -> void:
 	_request_tackle_atlases_from_r2()
 	_request_action_poses_from_r2()
 	_request_keeper_catch_atlases_from_r2()
+	_request_throw_in_atlases_from_r2()
 	_request_keeper_dive_atlases_from_r2()
 	_request_motion_v4_from_r2()
 	if match_node.match_team_size == 11:
@@ -3125,6 +3172,34 @@ func sync_presentation(delta: float, mode: String) -> void:
 	var holding_keeper: Footballer = match_node.ball.carrier
 	if holding_keeper != null and holding_keeper.role != "keeper":
 		holding_keeper = null
+	var throw_ball_baked := false
+	var active_throw_key := 0
+	var active_throw_frame := -1
+	if match_node.match_team_size == 11 and match_node.set_piece_active:
+		_throw_follow_key = 0
+		_throw_follow_remaining = 0.0
+		var taker: Footballer = match_node.set_piece_player
+		if taker != null and match_node.set_piece_kind == "SAQUE DE BANDA" and _throw_in_r2_loaded.has(int(taker.team_id)):
+			var throw_progress := 0.0
+			if match_node.xi_throw_phase == "pickup":
+				throw_progress = match_node.xi_throw_elapsed / match_node.XI_THROW_PICKUP_SECONDS
+			elif match_node.xi_throw_phase == "windup":
+				throw_progress = match_node.xi_throw_elapsed / match_node.XI_THROW_WINDUP_SECONDS
+			active_throw_frame = ChessFootballThrowInR2.phase_frame(
+				match_node.xi_throw_phase, throw_progress, match_node.xi_throw_inward
+			)
+			if active_throw_frame >= 0:
+				active_throw_key = int(taker.get_instance_id())
+		_throw_windup_key = active_throw_key if match_node.xi_throw_phase == "windup" else 0
+	elif _throw_windup_key != 0:
+		if match_node.ball.carrier == null and not match_node.kickoff_active and not match_node.goal_restart_active:
+			_throw_follow_key = _throw_windup_key
+			_throw_follow_remaining = 0.18
+		_throw_windup_key = 0
+	else:
+		_throw_follow_remaining = maxf(0.0, _throw_follow_remaining - maxf(delta, 0.0))
+		if _throw_follow_remaining <= 0.0 or match_node.ball.carrier != null or match_node.kickoff_active or match_node.goal_restart_active:
+			_throw_follow_key = 0
 	for team in match_node.teams:
 		for player in team:
 			var key: int = int(player.get_instance_id())
@@ -3285,7 +3360,17 @@ func sync_presentation(delta: float, mode: String) -> void:
 					and _keeper_catch_r2_loaded.has(int(player.team_id))
 					and not save_before_catch
 				)
-				if authored_catch:
+				var throw_frame := active_throw_frame if key == active_throw_key else -1
+				if key == _throw_follow_key and _throw_follow_remaining > 0.0 and player.velocity.length_squared() < 1.0 and player.action_lock_seconds <= 0.0:
+					throw_frame = 6 if _throw_follow_remaining > 0.09 else 7
+				var authored_throw := throw_frame >= 0 and sprite.sprite_frames.has_animation(ChessFootballThrowInR2.ANIMATION)
+				if authored_throw:
+					if sprite.animation != ChessFootballThrowInR2.ANIMATION:
+						sprite.play(ChessFootballThrowInR2.ANIMATION)
+						sprite.pause()
+					sprite.frame = throw_frame
+					throw_ball_baked = throw_ball_baked or ChessFootballThrowInR2.baked_ball(throw_frame)
+				elif authored_catch:
 					if sprite.animation != &"keeper_catch":
 						sprite.play(&"keeper_catch")
 						sprite.pause()
@@ -3356,6 +3441,8 @@ func sync_presentation(delta: float, mode: String) -> void:
 					if wanted_animation == &"fall_recover":
 						# Source row falls towards screen right; mirror the impact.
 						sprite.flip_h = player.contact_sway_sign < 0.0
+				if authored_throw:
+					sprite.flip_h = false
 			sprite.pixel_size = (
 				TACTICAL_PLAYER_PIXEL_SIZE if mode == "tactical" else PLAYER_PIXEL_SIZE
 			) * outfield_display_scale(match_node.match_team_size, player.role)
@@ -3706,12 +3793,13 @@ func sync_presentation(delta: float, mode: String) -> void:
 					0.68 if feint_carrier.dribble_mode == "burst" else 0.35
 				)
 				dribble_ball_offset = visible_ball - ball_at
+		ball_node.visible = not throw_ball_baked
 		ball_node.position = ball_at + dribble_ball_offset
 		_sync_ball_visual_roll(delta)
 		_sync_keeper_catch_hands(holding_keeper, ball_at, grip_progress)
 	if ball_shadow != null:
 		# The carried ball is not simultaneously painted at the keeper's boots.
-		ball_shadow.visible = holding_keeper == null
+		ball_shadow.visible = holding_keeper == null and not throw_ball_baked
 		if ball_shadow.visible:
 			ball_shadow.position = world_to_stage(match_node.ball.global_position, 0.010) + dribble_ball_offset
 			var shadow_scale: float = lerpf(1.0, 0.62, clampf(float(match_node.ball.flight_height) / 90.0, 0.0, 1.0))
@@ -4879,6 +4967,13 @@ func _sync_player_secondary_motion(
 		lateral_sway += pivot_sign * step.x
 		tilt_degrees += pivot_sign * step.y
 		stretch_x *= step.z
+
+	if sprite.animation == ChessFootballThrowInR2.ANIMATION:
+		bob = 0.0
+		lateral_sway = 0.0
+		stretch_x = 1.0
+		stretch_y = 1.0
+		tilt_degrees = 0.0
 
 	# One body-height reference for both teams, all views and all roles.
 	var canonical_scale := _canonical_body_scale(sprite, player.role, player.team_id)

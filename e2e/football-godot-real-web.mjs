@@ -19,6 +19,44 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 // to the local-only browser through a narrowly scoped Playwright route.
 // The normal CI R2 gate separately makes the same live-origin checks.
 // Do not weaken Cloudflare's CORS policy or intercept other CDN requests.
+// Only these immutable throw-in assets are bridged in local CI.
+// Fetch with the real staging Origin and check CORS before supplying the
+// identical pinned bytes to Chromium; no public CORS change or global bypass.
+async function bridgeVerifiedStagingThrowInR2(page) {
+  if (process.env.CI !== 'true') throw new Error('Throw-in R2 bridge is CI-only');
+  const base = 'https://pub-cda6a24cd2f94f7eaaf4d112351bf526.r2.dev/atlases/v1/';
+  const origin = 'https://staging.football.shadowops.dpdns.org';
+  const entries = [
+    ['fc_matthias_throw_in_front_v1.webp', 'b067265916371607f5228ceffccbbe302b87cd233e3fc3b32da52f796883d932'],
+    ['real_enroque_throw_in_front_v1.webp', '5b3cddaef4667b35ba50b0a15455fd1740956b757c61cdb82ce3f3dd2126b61b']
+  ];
+  for (const [filename, digest] of entries) {
+    const url = base + filename;
+    const response = await fetch(url, {
+      headers: { Origin: origin, 'User-Agent': 'Football-CI-real-Web/1.0' },
+      redirect: 'error',
+      signal: AbortSignal.timeout(15000)
+    });
+    const cors = response.headers.get('access-control-allow-origin');
+    if (response.status !== 200 || !response.headers.get('content-type')?.toLowerCase().startsWith('image/webp') ||
+        (cors !== '*' && cors !== origin)) {
+      throw new Error('Throw-in atlas failed staging HTTP/WebP/CORS: ' + filename);
+    }
+    const raw = Buffer.from(await response.arrayBuffer());
+    if (raw.length < 12 || raw.length > 4194304 ||
+        raw.toString('ascii', 0, 4) !== 'RIFF' || raw.toString('ascii', 8, 12) !== 'WEBP' ||
+        createHash('sha256').update(raw).digest('hex') !== digest) {
+      throw new Error('Throw-in atlas integrity mismatch: ' + filename);
+    }
+    await page.route(url, route => route.fulfill({
+      status: 200, contentType: 'image/webp',
+      headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' },
+      body: raw
+    }));
+    console.log('FOOTBALL_WEB_CI_THROW_IN_R2_VERIFIED', filename, raw.length, digest);
+  }
+}
+
 async function bridgeVerifiedStagingKeeperR2(page) {
   if (process.env.CI !== 'true') {
     throw new Error('The R2 localhost bridge is only permitted in GitHub CI');
@@ -533,6 +571,7 @@ try {
   page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
   if (process.env.FOOTBALL_CI_KEEPER_R2_BRIDGE === '1') {
     await bridgeVerifiedStagingKeeperR2(page);
+    await bridgeVerifiedStagingThrowInR2(page);
     await bridgeVerifiedStagingAnimatedIdleR2(page);
     await bridgeVerifiedRunV2R2(page);
     await bridgeVerifiedRunV3R2(page);
