@@ -3235,6 +3235,19 @@ func sync_presentation(delta: float, mode: String) -> void:
 		if _throw_follow_remaining <= 0.0 or match_node.ball.carrier != null or match_node.kickoff_active or match_node.goal_restart_active or match_node.halftime_active or match_node.match_finished:
 			_throw_follow_key = 0
 			_throw_follow_remaining = 0.0
+	# Movement, a new action or a knockdown permanently interrupts the
+	# short release gesture. Do not resume a stale pose if the player stops
+	# again before the original 180 ms timer expires.
+	if _throw_follow_key != 0:
+		var following: Footballer = match_node.xi_throw_released_player
+		if (
+			not is_instance_valid(following)
+			or int(following.get_instance_id()) != _throw_follow_key
+			or following.sent_off or following.xi_collision_down_seconds > 0.0
+			or following.velocity.length_squared() >= 1.0 or following.action_lock_seconds > 0.0
+		):
+			_throw_follow_key = 0
+			_throw_follow_remaining = 0.0
 	# Consume the release receipt before installing deferred art: a fallback
 	# throw must not acquire an authored follow-through retroactively.
 	if not _throw_in_r2_pending.is_empty():
