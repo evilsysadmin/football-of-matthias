@@ -7308,7 +7308,13 @@ func _prepare_kickoff(team_id: int, is_initial: bool) -> void:
 	var center: Vector2 = match_pitch.get_center()
 	var starter_index := 10 if match_team_size == 11 else 2
 	var starter: Footballer = teams[kickoff_team_id][starter_index]
-	if starter.sent_off:
+	if match_team_size == 11 and (starter.sent_off or starter.xi_collision_down_seconds > 0.0):
+		var standing := _nearest_outfield_player_to_point(kickoff_team_id, center, true)
+		if standing != null:
+			starter = standing
+		elif starter.sent_off:
+			starter = _nearest_outfield_player_to_point(kickoff_team_id, center)
+	elif starter.sent_off:
 		starter = _nearest_outfield_player_to_point(kickoff_team_id, center)
 	starter.global_position = center - starter.ball_anchor()
 	starter.velocity = Vector2.ZERO
@@ -7339,11 +7345,29 @@ func _update_kickoff(delta: float) -> void:
 	var receiver_index := 6 if match_team_size == 11 else KICKOFF_RECEIVER_INDEX
 	var starter: Footballer = teams[kickoff_team_id][starter_index]
 	var receiver: Footballer = teams[kickoff_team_id][receiver_index]
+	if match_team_size == 11:
+		# Preparation may choose a replacement taker. The attached ball is
+		# authoritative, not the original centre-forward roster index.
+		if ball.carrier != null and ball.carrier.team_id == kickoff_team_id:
+			starter = ball.carrier
+		if receiver == starter or receiver.sent_off or receiver.xi_collision_down_seconds > 0.0:
+			receiver = null
+			var best_distance := INF
+			for teammate: Footballer in teams[kickoff_team_id]:
+				if teammate == starter or teammate.sent_off or teammate.role == "keeper" or teammate.xi_collision_down_seconds > 0.0:
+					continue
+				var distance: float = teammate.global_position.distance_squared_to(ball.global_position)
+				if distance < best_distance:
+					best_distance = distance
+					receiver = teammate
+	var direction: Vector2 = Vector2.RIGHT if kickoff_team_id == 0 else Vector2.LEFT
+	if receiver != null:
+		direction = receiver.global_position - starter.global_position
 	starter.play_action("pass", 0.60)
 	if audio_fx != null:
 		audio_fx.play_pass()
-	ball.release(receiver.global_position - starter.global_position, KICKOFF_AI_PASS_POWER)
-	if kickoff_team_id == 0:
+	ball.release(direction, KICKOFF_AI_PASS_POWER)
+	if kickoff_team_id == 0 and receiver != null:
 		_select_player(receiver)
 
 func _toggle_camera_mode() -> void:

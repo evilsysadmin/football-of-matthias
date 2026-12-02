@@ -481,6 +481,40 @@ func _initialize() -> void:
 		game._update_kickoff(0.02)
 		assert(not game.kickoff_active and game.ball.carrier == null)
 		assert(taker.visual.animation == &"pass")
+	# Dismissed preferred taker and fallen preferred receiver must never
+	# steal the real kickoff pass from its eligible replacement.
+	for club in range(2):
+		var absent_starter: Footballer = game.teams[club][10]
+		var fallen_receiver: Footballer = game.teams[club][6]
+		var saved_red: bool = absent_starter.sent_off
+		var saved_fall: float = fallen_receiver.xi_collision_down_seconds
+		absent_starter.sent_off = true
+		fallen_receiver.xi_collision_down_seconds = 0.5
+		game._prepare_kickoff(club, false)
+		var actual_taker: Footballer = game.ball.carrier
+		assert(actual_taker != null and actual_taker != absent_starter and actual_taker != fallen_receiver)
+		assert(not actual_taker.sent_off and actual_taker.xi_collision_down_seconds <= 0.0)
+		var expected_receiver: Footballer = null
+		var expected_distance := INF
+		for option: Footballer in game.teams[club]:
+			if option == actual_taker or option.sent_off or option.role == "keeper" or option.xi_collision_down_seconds > 0.0:
+				continue
+			var distance: float = option.global_position.distance_squared_to(game.ball.global_position)
+			if distance < expected_distance:
+				expected_distance = distance
+				expected_receiver = option
+		assert(expected_receiver != null)
+		var expected_ray: Vector2 = (expected_receiver.global_position - actual_taker.global_position).normalized()
+		game._update_kickoff(game.KICKOFF_FREEZE_SECONDS + 0.01)
+		assert(not game.kickoff_active and game.ball.carrier == null)
+		assert(actual_taker.visual.animation == &"pass")
+		assert(absent_starter.visual.animation != &"pass")
+		assert(game.ball.velocity.normalized().is_equal_approx(expected_ray))
+		if club == 0:
+			assert(game.controlled == expected_receiver)
+		absent_starter.sent_off = saved_red
+		fallen_receiver.xi_collision_down_seconds = saved_fall
+	print("FOOTBALL_XI_KICKOFF_ACTUAL_TAKER_OK clubs=2")
 	# The standard five-a-side match never inherits XI sizes.
 	assert(ChessFootballMath.clamp_to_pitch(Vector2(0.0, 0.0)) == Vector2(100.0, 0.0))
 	print("FOOTBALL_XI_RESTARTS_OK touchlines=2 corners=2 goal_kicks=2 no_phantom_5v5=1 unique_xi_lanes=1")
