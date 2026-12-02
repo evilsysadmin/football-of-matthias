@@ -79,6 +79,9 @@ const XI_BROADCAST_VERTICAL_FOLLOW_MAX := 6.3
 const XI_BROADCAST_NEAR_GUARD_START := 0.72
 const XI_BROADCAST_NEAR_GUARD_FULL := 0.87
 const XI_BROADCAST_NEAR_LINE_MARGIN_PX := 48.0
+# Keep XI actors legible while the near-corner wide camera includes the taker
+# and goalmouth. The ordinary neutral view is about 28% larger on screen.
+const XI_NEAR_CORNER_BODY_REFERENCE_RATIO := 0.88
 const TACTICAL_HEIGHT := 27.0
 const PLAYER_PIXEL_SIZE := 0.0124
 const TACTICAL_PLAYER_PIXEL_SIZE := 0.0162
@@ -3200,6 +3203,31 @@ func sync_presentation(delta: float, mode: String) -> void:
 			xi_reference_pixels = lerpf(xi_reference_pixels, stable_pixels, _dense_broadcast_size_mix)
 	else:
 		_dense_broadcast_size_mix = 0.0
+	if match_node.match_team_size == 11 and mode == "broadcast" and xi_reference_pixels > 0.0:
+		# The near-corner camera retreats to show the whole cross. Its centre
+		# projection shrinks every actor, including the selected thrower-side
+		# runner. Hold a modest neutral-size floor through the camera's release
+		# easing so the sprites do not pulse smaller for a few frames.
+		var near_corner_wide: bool = (
+			match_node.set_piece_active and match_node.set_piece_team_id == 0
+			and match_node.set_piece_kind == "CÓRNER"
+			and match_node.set_piece_spot.y >= match_node.match_pitch.get_center().y
+				+ match_node.match_pitch.size.y * 0.35
+		)
+		var corner_release: bool = (
+			not match_node.set_piece_active and not xi_returning_from_tactical
+			and penalty_camera_mix < 0.05
+			and camera.position.z > BROADCAST_DEPTH * XI_BROADCAST_DEPTH_SCALE
+				+ CAMERA_CORNER_RELEASE_DEPTH_EPSILON
+		)
+		if near_corner_wide or corner_release:
+			var neutral_pixels := xi_dense_broadcast_reference_pixels(
+				get_viewport().get_visible_rect().size
+			)
+			xi_reference_pixels = maxf(
+				xi_reference_pixels,
+				neutral_pixels * XI_NEAR_CORNER_BODY_REFERENCE_RATIO
+			)
 	var human_restart_ready: bool = match_node.human_set_piece_available() and not match_node.pause_menu_open
 	var holding_keeper: Footballer = match_node.ball.carrier
 	if holding_keeper != null and holding_keeper.role != "keeper":
