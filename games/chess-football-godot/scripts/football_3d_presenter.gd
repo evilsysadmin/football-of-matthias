@@ -1500,7 +1500,7 @@ func _on_throw_in_atlas_ready(image: Image, team_id: int) -> void:
 	# Do not swap an in-progress fallback hand sequence for baked-ball art.
 	# Also defer texture creation/recoloring until the current restart ends.
 	var released_player: Footballer = match_node.xi_throw_released_player
-	var unconsumed_release := (
+	var unconsumed_release: bool = (
 		match_node.xi_throw_release_serial != _throw_seen_release_serial
 		and is_instance_valid(released_player)
 		and int(released_player.team_id) == team_id
