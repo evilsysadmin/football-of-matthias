@@ -96,6 +96,26 @@ func _initialize() -> void:
 		assert(is_equal_approx(ball.velocity.length(), game.KEEPER_CLEAR_POWER))
 		assert(keeper.visual.animation == &"shoot")
 
+		# A clear passing lane is not sufficient while its receiver is
+		# physically knocked down. The real distribution plan should pick
+		# a standing outlet, recover the original option when eligible,
+		# and clear if nobody can receive outside the area.
+		var alternate: Footballer = game.teams[team_id][2]
+		var alternate_old := alternate.global_position
+		var old_down: float = teammate.xi_collision_down_seconds
+		teammate.global_position = keeper.global_position + Vector2(forward * 205.0, 0.0)
+		teammate.xi_collision_down_seconds = 0.5
+		assert(game._keeper_safe_outlet(keeper) == null)
+		assert(game._keeper_distribution_plan(keeper, 0.0).get("kind") == "clear")
+		alternate.global_position = keeper.global_position + Vector2(forward * 180.0, -110.0)
+		assert(game._keeper_safe_outlet(keeper) == alternate)
+		var alternate_plan: Dictionary = game._keeper_distribution_plan(keeper, 0.0)
+		assert(alternate_plan.get("kind") == "short" and alternate_plan.get("target") == alternate)
+		alternate.global_position = alternate_old
+		teammate.xi_collision_down_seconds = 0.0
+		assert(game._keeper_safe_outlet(keeper) == teammate)
+		teammate.xi_collision_down_seconds = old_down
+		teammate.global_position = teammate_old
 		# An actual in-area save also leaves the human on an outfielder, so
 		# the goalkeeper can complete its autonomous distribution.
 		keeper.global_position = goal + Vector2(forward * game.KEEPER_LINE_OFFSET, 0.0)
@@ -112,5 +132,6 @@ func _initialize() -> void:
 		keeper.keeper_hold_seconds = 0.0
 		keeper.action_lock_seconds = 0.0
 	assert(game.score == score_before and game.match_seconds == time_before)
+	print("FOOTBALL_XI_KEEPER_OUTLET_READY_OK clubs=2 fallen_excluded=true alternate=true recovered=true")
 	print("FOOTBALL_XI_KEEPER_SWEEPER_OK clubs=2 claim=feet save=area pass=short clear=outside human=outfield")
 	quit(0)
