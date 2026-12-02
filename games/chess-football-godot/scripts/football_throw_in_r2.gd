@@ -7,6 +7,13 @@ const ROOT := "https://pub-cda6a24cd2f94f7eaaf4d112351bf526.r2.dev/atlases/v1/"
 const CELL := Vector2i(128, 144)
 const FOOTLINE := 132
 const ANIMATION := &"xi_throw_in_front"
+# Conservative per-cell ball bounds measured on both SHA-pinned V1 sources.
+# Include anti-aliased edges and the hands in contact with the ball.
+const BALL_REGIONS := [
+	Rect2i(54, 118, 22, 26), Rect2i(54, 117, 23, 25),
+	Rect2i(54, 105, 23, 21), Rect2i(54, 58, 23, 22),
+	Rect2i(56, 3, 22, 23), Rect2i(56, 10, 22, 19),
+]
 const FILES := ["real_enroque_throw_in_front_v1.webp", "fc_matthias_throw_in_front_v1.webp"]
 const HASHES := [
 	"5b3cddaef4667b35ba50b0a15455fd1740956b757c61cdb82ce3f3dd2126b61b",
@@ -40,7 +47,7 @@ static func frames_from_image(image: Image, team_id: int = 0) -> Array[Texture2D
 			return []
 		if i >= 2 and bounds.end.y > FOOTLINE + 3:
 			return []
-		_adapt_current_kit(crop, team_id)
+		_adapt_current_kit(crop, team_id, i)
 		crops.append(crop)
 	for crop in crops:
 		var texture := ImageTexture.create_from_image(crop)
@@ -53,12 +60,15 @@ static func frames_from_image(image: Image, team_id: int = 0) -> Array[Texture2D
 # The published V1 poses use the old dark/blue club palette. Current XI art is
 # blue/white FC and red/white Enroque. Keep both source poses and their hashes;
 # remap only the opaque uniform pixels after SHA verification.
-static func _adapt_current_kit(crop: Image, team_id: int) -> void:
+static func _adapt_current_kit(crop: Image, team_id: int, frame: int) -> void:
 	if team_id not in [0, 1]:
 		return
 	crop.convert(Image.FORMAT_RGBA8)
+	var protected_ball: Rect2i = BALL_REGIONS[frame] if baked_ball(frame) else Rect2i()
 	for y in range(32, 123):
 		for x in range(crop.get_width()):
+			if protected_ball.has_point(Vector2i(x, y)):
+				continue
 			var color := crop.get_pixel(x, y)
 			if color.a < 0.65:
 				continue
