@@ -7117,6 +7117,7 @@ func mobile_begin_context_pass(player: Footballer) -> bool:
 		if (
 			player == null or player.sent_off or player.team_id != 0
 			or player == set_piece_player
+			or (match_team_size == 11 and player.xi_collision_down_seconds > 0.0)
 		):
 			return false
 		set_piece_touch_target = player
