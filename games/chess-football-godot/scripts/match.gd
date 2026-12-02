@@ -1598,12 +1598,14 @@ func contextual_help_text(touch: bool = false) -> String:
 		return restart_help
 	if kickoff_active or goal_restart_active:
 		return "REANUDACIÓN · espera al saque" if touch else "REANUDACIÓN · espera al saque · V vista · ESC menú"
+	if controlled != null and controlled.role == "keeper":
+		return "PORTERO · joystick mueve · toca compañero para cambiar" if touch else "PORTERO · WASD mueve · Space pase · Enter despeja · Q/Tab vuelve al campo"
 	if ball == null or ball.carrier == null:
 		if not touch and xi_one_two_armed:
 			return "PARED PEDIDA · corre al hueco · la devolución puede ser interceptada"
 		if not touch and _one_two_can_request():
 			return "PASE EN VUELO · pulsa Space otra vez para pedir pared"
-		return "BALÓN SUELTO · joystick persigue · toca compañero para cambiar" if touch else "BALÓN SUELTO · WASD persigue · Shift sprint · Q/Tab cambia jugador"
+		return "BALÓN SUELTO · joystick persigue · toca compañero para cambiar" if touch else "BALÓN SUELTO · WASD persigue · Shift sprint · Q/Tab cambia · K portero"
 	if ball.carrier == controlled:
 		# Show the next deliberate input while the actual E gesture remains
 		# relevant. No promise that the lane is safe or the defender fooled.
@@ -1620,11 +1622,11 @@ func contextual_help_text(touch: bool = false) -> String:
 			"ATACAS · Space pase · Enter tiro (Shift potente / Ctrl raso / C vaselina / X colocado) · E quieto: amago · E en marcha: recorte · F toque largo"
 		)
 	if ball.carrier.team_id == 0:
-		return "ATACAMOS · toca un compañero para controlarlo" if touch else "ATACAMOS · Q/Tab cambia jugador · WASD mueve · Shift sprint"
+		return "ATACAMOS · toca un compañero para controlarlo" if touch else "ATACAMOS · Q/Tab cambia · K portero · WASD mueve · Shift sprint"
 	return (
 		"DEFIENDES · rival: entrada · mantén para segada · compañero: cambia"
 		if touch else
-		"DEFIENDES · E entrada · Shift+E segada · Q/Tab cambia · Shift sprint"
+		"DEFIENDES · E entrada · Shift+E segada · Q/Tab cambia · K portero"
 	)
 
 func _show_action_feedback(cue: String) -> void:
@@ -1825,10 +1827,22 @@ func _xi_pass_handoff_direction(input_direction: Vector2) -> Vector2:
 func _handle_human(delta: float) -> void:
 	if Input.is_action_just_pressed("toggle_view"):
 		_toggle_camera_mode()
-	# The keeper is selected temporarily after a human-team save so the
-	# player can distribute. Once the ball leaves his hands, return control
-	# to an outfielder: otherwise _update_ai skips the goalkeeper forever.
+	# XI keeps an explicitly selected keeper under human control until Q/Tab
+	# or a teammate tap changes selection. The legacy 5v5 save handoff still
+	# restores an outfielder after the ball leaves his hands.
 	_restore_outfield_control_after_keeper_release()
+	if match_team_size == 11 and Input.is_action_just_pressed("select_keeper"):
+		for teammate: Footballer in teams[0]:
+			if teammate.role != "keeper" or teammate.sent_off:
+				continue
+			_cancel_shot_charge()
+			_cancel_pass_charge()
+			_clear_one_two()
+			_clear_xi_human_tackle_buffer()
+			_select_player(teammate)
+			if controlled == teammate:
+				_show_action_feedback("CONTROL DEL PORTERO")
+			break
 	var direction := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var chase_direction: Vector2 = _xi_human_handoff_chase_direction(direction)
 	chase_direction = _xi_pass_handoff_direction(chase_direction)
@@ -6061,7 +6075,7 @@ func _maybe_select_pass_receiver() -> void:
 
 
 func _restore_outfield_control_after_keeper_release() -> void:
-	if controlled == null or controlled.role != "keeper" or ball.carrier == controlled:
+	if match_team_size == 11 or controlled == null or controlled.role != "keeper" or ball.carrier == controlled:
 		return
 	var best: Footballer = null
 	var best_distance := INF
@@ -6081,6 +6095,7 @@ func _best_switch_candidate() -> Footballer:
 		ball.carrier != null
 		and ball.carrier.team_id == 0
 		and not ball.carrier.sent_off
+		and ball.carrier.role != "keeper"
 	):
 		return ball.carrier
 	# Q must offer a DIFFERENT defender even if the current outfielder is
