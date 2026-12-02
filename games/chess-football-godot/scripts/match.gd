@@ -6096,6 +6096,7 @@ func _best_switch_candidate() -> Footballer:
 		and ball.carrier.team_id == 0
 		and not ball.carrier.sent_off
 		and ball.carrier.role != "keeper"
+		and (match_team_size != 11 or ball.carrier.xi_collision_down_seconds <= 0.0)
 	):
 		return ball.carrier
 	# Q must offer a DIFFERENT defender even if the current outfielder is
@@ -6113,9 +6114,9 @@ func _best_switch_candidate() -> Footballer:
 			next_best = player
 	if next_best != null:
 		return next_best
-	# All other outfielders may be sent off. Do not switch to an
-	# empty-handed keeper, and keep the only eligible outfielder selected.
-	return _nearest_outfield_player_to_point(0, ball.global_position)
+	# All other outfielders may be sent off or down. Keep the only
+	# eligible outfielder selected, or return null if none can take over.
+	return _nearest_outfield_player_to_point(0, ball.global_position, match_team_size == 11)
 
 func _nearest_player_to_ball(team_id: int) -> Footballer:
 	var best: Footballer = null

@@ -1030,6 +1030,33 @@ func _initialize() -> void:
 	# With actual human possession the switch favors the real ball carrier.
 	game.ball.attach_to(game.teams[0][6])
 	assert(game._best_switch_candidate() == game.teams[0][6])
+	# During a collision/ownership transition the nominal carrier may
+	# still be down. Q must offer an actually selectable XI outfielder.
+	var switch_saved_down: Dictionary = {}
+	for switch_player: Footballer in game.teams[0]:
+		if switch_player.role == "keeper":
+			continue
+		switch_saved_down[switch_player] = switch_player.xi_collision_down_seconds
+		switch_player.xi_collision_down_seconds = 0.5
+	nearest_human.xi_collision_down_seconds = 0.0
+	game._select_player(human_keeper)
+	assert(game._best_switch_candidate() == nearest_human)
+	await process_frame
+	Input.action_press("change_player")
+	game._handle_human(1.0 / 60.0)
+	Input.action_release("change_player")
+	assert(game.controlled == nearest_human,
+		"Q handback must skip an unavailable XI ball carrier")
+	assert(game._best_switch_candidate() == nearest_human,
+		"Only standing outfielder must remain selectable")
+	nearest_human.xi_collision_down_seconds = 0.5
+	assert(game._best_switch_candidate() == null)
+	for switch_player: Footballer in switch_saved_down.keys():
+		switch_player.xi_collision_down_seconds = float(switch_saved_down[switch_player])
+	await process_frame
+	game._select_player(nearest_human)
+	game.ball.attach_to(game.teams[0][6])
+	print("FOOTBALL_XI_KEEPER_AVAILABLE_HANDBACK_OK")
 	# Legacy default math still points at the original nets.
 	assert(ChessFootballMath.goal_center(0).x == FIVE.end.x)
 	assert(ChessFootballMath.goal_center(1).x == FIVE.position.x)
