@@ -3896,6 +3896,10 @@ func _sync_ball_visual_roll(delta: float) -> void:
 		# historical five-a-side rendering exactly as before.
 		if owner.match_pitch != FootballMatchFormation.ELEVEN_PITCH_RECT or owner.role == "keeper":
 			return
+		# A throw-in ball is carried in the hands, not rolling under the
+		# boots. This includes the visible fallback on the near touchline.
+		if match_node.set_piece_active and match_node.set_piece_kind == "SAQUE DE BANDA" and owner == match_node.set_piece_player:
+			return
 		velocity = owner.velocity
 	var axis := ball_roll_axis(velocity)
 	if axis == Vector3.ZERO:
