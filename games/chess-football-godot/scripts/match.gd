@@ -6260,11 +6260,15 @@ func _penalty_spot(attacking_team_id: int) -> Vector2:
 	)
 	return Vector2(x, pitch.get_center().y)
 
-func _nearest_outfield_player_to_point(team_id: int, point: Vector2) -> Footballer:
+func _nearest_outfield_player_to_point(
+	team_id: int, point: Vector2, standing_only: bool = false
+) -> Footballer:
 	var best: Footballer = null
 	var best_distance := INF
 	for player in teams[team_id]:
 		if player.sent_off or player.role == "keeper":
+			continue
+		if standing_only and player.xi_collision_down_seconds > 0.0:
 			continue
 		var distance: float = player.global_position.distance_squared_to(point)
 		if distance < best_distance:
@@ -6610,7 +6614,13 @@ func _prepare_set_piece(kind: String, team_id: int, spot: Vector2, out_position:
 	if kind == "SAQUE DE PUERTA":
 		set_piece_player = teams[set_piece_team_id][0]
 	else:
-		set_piece_player = _nearest_outfield_player_to_point(set_piece_team_id, set_piece_spot)
+		# Prefer a standing XI taker, but retain the existing fallback if
+		# every eligible outfielder is down. Never stall a dead ball.
+		set_piece_player = _nearest_outfield_player_to_point(
+			set_piece_team_id, set_piece_spot, match_team_size == 11
+		)
+		if set_piece_player == null:
+			set_piece_player = _nearest_outfield_player_to_point(set_piece_team_id, set_piece_spot)
 	_arrange_set_piece_formation(kind)
 	if match_team_size == 11 and kind == "SAQUE DE BANDA":
 		_begin_xi_throw_collection(out_position)
