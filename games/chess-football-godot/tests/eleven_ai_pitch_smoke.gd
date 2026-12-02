@@ -1021,6 +1021,7 @@ func _initialize() -> void:
 	assert(game.controlled != human_keeper,
 		"Q must return to an outfielder even while the keeper holds the ball")
 	game.ball.release(Vector2.RIGHT, 90.0)
+	await process_frame # Clear the prior Q edge before the independent touch selection.
 	assert(game.mobile_activate_teammate(human_keeper))
 	game._handle_human(1.0 / 60.0)
 	assert(game.controlled == human_keeper,
