@@ -447,6 +447,7 @@ const AI_SHOT_MAX_POWER := 1100.0
 var teams: Array[Array] = [[], []]
 var ball: FootballBall
 var controlled: Footballer
+var xi_manual_keeper_selection: bool = false
 var score := [0, 0]
 var match_seconds: float = 0.0
 # Internal AI/cooldown time stays monotonic across menu restarts.
@@ -1827,9 +1828,8 @@ func _xi_pass_handoff_direction(input_direction: Vector2) -> Vector2:
 func _handle_human(delta: float) -> void:
 	if Input.is_action_just_pressed("toggle_view"):
 		_toggle_camera_mode()
-	# XI keeps an explicitly selected keeper under human control until Q/Tab
-	# or a teammate tap changes selection. The legacy 5v5 save handoff still
-	# restores an outfielder after the ball leaves his hands.
+	# Keep deliberate K/touch selection persistent. A keeper selected by
+	# possession hands control back after distribution, as in legacy 5v5.
 	_restore_outfield_control_after_keeper_release()
 	if match_team_size == 11 and Input.is_action_just_pressed("select_keeper"):
 		for teammate: Footballer in teams[0]:
@@ -1839,7 +1839,7 @@ func _handle_human(delta: float) -> void:
 			_cancel_pass_charge()
 			_clear_one_two()
 			_clear_xi_human_tackle_buffer()
-			_select_player(teammate)
+			_select_player(teammate, true)
 			if controlled == teammate:
 				_show_action_feedback("CONTROL DEL PORTERO")
 			break
@@ -4382,9 +4382,9 @@ func _keeper_try_save(keeper: Footballer) -> bool:
 	keeper.begin_keeper_hold(hold_duration)
 	ball.record_keeper_shot_stop(keeper)
 	ball.attach_to(keeper)
-	# XI keeps the goalkeeper autonomous after a save. The human still
-	# controls an outfielder and may explicitly switch if desired.
-	if keeper.team_id == 0 and match_team_size != 11:
+	# A human team's real save transfers input ownership before the next
+	# AI tick. An already manually selected keeper retains that selection.
+	if keeper.team_id == 0 and controlled != keeper:
 		_select_player(keeper)
 	return true
 
@@ -5953,9 +5953,11 @@ func _try_claim_loose_ball() -> void:
 		ball.attach_to(best, match_team_size == 11)
 		if best.team_id == 0:
 			if match_team_size == 11 and best.role == "keeper":
-				# A sweeper claim is a foot reception; keep human control on
-				# the outfield so goalkeeper distribution AI can run next tick.
+				# Foot reception is possession too. Do not let AI distribute
+				# a human-owned ball without a deliberate control handback.
 				_clear_one_two()
+				if controlled != best:
+					_select_player(best)
 			elif not _maybe_complete_one_two(best):
 				_select_player(best)
 		else:
@@ -6075,7 +6077,12 @@ func _maybe_select_pass_receiver() -> void:
 
 
 func _restore_outfield_control_after_keeper_release() -> void:
-	if match_team_size == 11 or controlled == null or controlled.role != "keeper" or ball.carrier == controlled:
+	if controlled == null or controlled.role != "keeper" or ball.carrier == controlled:
+		return
+	if match_team_size == 11:
+		if xi_manual_keeper_selection or pending_human_pass_receiver != null:
+			return
+		_select_player(_nearest_outfield_player_to_point(0, ball.global_position, true))
 		return
 	var best: Footballer = null
 	var best_distance := INF
@@ -6130,9 +6137,12 @@ func _nearest_player_to_ball(team_id: int) -> Footballer:
 			best = player
 	return best
 
-func _select_player(player: Footballer) -> void:
+func _select_player(player: Footballer, manual_keeper: bool = false) -> void:
 	if player == null or player.sent_off or player.xi_collision_down_seconds > 0.0:
 		return
+	xi_manual_keeper_selection = match_team_size == 11 and manual_keeper and player.role == "keeper"
+	if player.role == "keeper":
+		keeper_distribution_started_at.erase(int(player.get_instance_id()))
 	xi_pass_handoff_actor = null
 	# Explicit/manual or possession-driven selection overrides a queued pass.
 	if pending_human_pass_receiver != null and player != pending_human_pass_receiver:
@@ -7136,7 +7146,7 @@ func mobile_activate_teammate(player: Footballer) -> bool:
 	_cancel_shot_charge()
 	_cancel_pass_charge()
 	var previous_controlled: Footballer = controlled
-	_select_player(player)
+	_select_player(player, true)
 	if controlled != previous_controlled:
 		_show_action_feedback("CAMBIO DE JUGADOR")
 	return controlled == player
