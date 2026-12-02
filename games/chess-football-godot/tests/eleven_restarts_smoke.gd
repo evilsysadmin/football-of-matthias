@@ -359,8 +359,28 @@ func _initialize() -> void:
 	assert(game.help_label.text == "SAQUE DE PUERTA · espera la reanudación")
 	assert(is_equal_approx(game.set_piece_spot.x, XI.position.x + ChessFootballMath.goal_area_depth(XI)))
 	_verify_spread(game)
+	var goal_kick_keeper: Footballer = game.teams[0][0]
+	assert(game.controlled == goal_kick_keeper)
 	game.debug_force_set_piece_ready()
-	assert(not game.set_piece_active)
+	assert(game.human_set_piece_available() and game.ball.carrier == goal_kick_keeper,
+		"Human XI goal kick must wait for the user's distribution")
+	game.debug_refresh_hud()
+	assert("ESPACIO saca" in game.help_label.text or "TOCA un compañero" in game.help_label.text)
+	var goal_kick_receiver: Footballer = game._restart_receiver(0, goal_kick_keeper, "SAQUE DE PUERTA")
+	assert(goal_kick_receiver != null)
+	var goal_kick_ray: Vector2 = (goal_kick_receiver.global_position - goal_kick_keeper.global_position).normalized()
+	assert(game.mobile_begin_context_pass(goal_kick_receiver))
+	assert(game.mobile_release_context_pass())
+	assert(not game.set_piece_active and game.ball.carrier == null)
+	assert(game.controlled == goal_kick_receiver)
+	assert(game.ball.velocity.normalized().is_equal_approx(goal_kick_ray))
+	# A second real goal kick has the same bounded idle timeout as corners.
+	_deliver(game, 1, Vector2(XI.position.x - 32.0, XI.get_center().y - 260.0))
+	game.debug_force_set_piece_ready()
+	assert(game.human_set_piece_available())
+	game._update_set_piece(game.RESTART_HUMAN_DECISION_SECONDS + 0.01)
+	assert(not game.set_piece_active and game.ball.carrier == null)
+	print("FOOTBALL_XI_HUMAN_GOAL_KICK_OK manual=true timeout=true rival_auto=true")
 	# Five deterministic roll samples exercise the XI taker's genuinely
 	# precommitted left/centre/right distribution without probabilistic tests.
 	assert(is_equal_approx(game.ai_penalty_aim_from_roll(0.0), -0.90))
