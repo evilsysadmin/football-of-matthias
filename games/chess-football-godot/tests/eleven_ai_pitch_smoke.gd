@@ -993,6 +993,39 @@ func _initialize() -> void:
 	Input.action_release("change_player")
 	assert(game.controlled == nearest_human)
 	assert(game.pending_human_pass_receiver == null)
+	# K deliberately selects the XI keeper. A loose ball must not silently
+	# return control to an outfielder on the next live frame.
+	var k_event := InputEventKey.new()
+	k_event.physical_keycode = KEY_K
+	assert(InputMap.event_is_action(k_event, "select_keeper"))
+	await process_frame
+	var human_keeper: Footballer = game.teams[0][0]
+	human_keeper.global_position = centre + Vector2(-450.0, 0.0)
+	var keeper_start: Vector2 = human_keeper.global_position
+	Input.action_press("select_keeper")
+	game._handle_human(1.0 / 60.0)
+	Input.action_release("select_keeper")
+	assert(game.controlled == human_keeper)
+	Input.action_press("move_right")
+	for step in range(8):
+		game._handle_human(1.0 / 60.0)
+	Input.action_release("move_right")
+	assert(game.controlled == human_keeper)
+	assert(human_keeper.global_position.x > keeper_start.x + 1.0,
+		"Explicitly selected XI keeper must respond to WASD")
+	game.ball.attach_to(human_keeper)
+	await process_frame
+	Input.action_press("change_player")
+	game._handle_human(1.0 / 60.0)
+	Input.action_release("change_player")
+	assert(game.controlled != human_keeper,
+		"Q must return to an outfielder even while the keeper holds the ball")
+	game.ball.release(Vector2.RIGHT, 90.0)
+	assert(game.mobile_activate_teammate(human_keeper))
+	game._handle_human(1.0 / 60.0)
+	assert(game.controlled == human_keeper,
+		"Touch-selected XI keeper must retain control without possession")
+	game._select_player(nearest_human)
 	# With actual human possession the switch favors the real ball carrier.
 	game.ball.attach_to(game.teams[0][6])
 	assert(game._best_switch_candidate() == game.teams[0][6])
