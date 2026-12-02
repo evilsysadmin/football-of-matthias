@@ -1230,7 +1230,7 @@ func _create_hud() -> void:
 	performance_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	performance_label.offset_left = -660.0
 	performance_label.offset_right = -16.0
-	performance_label.offset_top = -146.0
+	performance_label.offset_top = -186.0
 	performance_label.offset_bottom = -12.0
 	_create_pause_menu(hud)
 
