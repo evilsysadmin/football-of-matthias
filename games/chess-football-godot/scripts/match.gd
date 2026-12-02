@@ -1511,11 +1511,50 @@ func _exit_to_host() -> void:
 		return
 	get_tree().quit()
 
+func _restart_help_text(touch: bool = false) -> String:
+	var help_text := ""
+	if match_finished:
+		help_text = "FINAL · reinicia o sal del partido"
+	elif halftime_active:
+		help_text = "DESCANSO · continúa para empezar la segunda parte"
+	elif human_set_piece_available():
+		help_text = ("%s · TOCA un compañero para sacar" % set_piece_kind) if touch else ("%s · WASD/Flechas orienta · ESPACIO saca · en móvil toca compañero" % set_piece_kind)
+	elif set_piece_active and match_team_size == 11 and set_piece_kind == "SAQUE DE BANDA" and not xi_throw_phase.is_empty():
+		# The authoritative throw sequence owns input availability.
+		# Never advertise dribbling, shooting or another throw mid-action.
+		var throw_label := "SAQUE DE BANDA" if set_piece_team_id == 0 else "SAQUE DE BANDA RIVAL"
+		match xi_throw_phase:
+			"collect":
+				help_text = throw_label + " · buscando el balón"
+			"pickup":
+				help_text = throw_label + " · recogiendo el balón"
+			"carry":
+				help_text = throw_label + " · volviendo a la línea"
+			"windup":
+				help_text = throw_label + " · lanzando"
+			_:
+				help_text = throw_label + " · espera la reanudación"
+	elif set_piece_active and set_piece_kind == "PENALTI":
+		if set_piece_team_id == 0:
+			help_text = "PENALTI · toca y arrastra en portería para tirar" if touch else "PENALTI · W/S apunta · mantén Enter para cargar y suelta para tirar"
+		else:
+			help_text = "PENALTI RIVAL · mueve al portero con joystick" if touch else "PENALTI RIVAL · W/S mueve al portero antes del disparo"
+	elif set_piece_active and match_team_size == 11:
+		# Dead-ball countdowns have no open-play input. Preserve the
+		# explicit human-ready and penalty controls above.
+		var restart_label := set_piece_kind if set_piece_team_id == 0 else set_piece_kind + " RIVAL"
+		help_text = restart_label + " · espera la reanudación"
+	return help_text
+
+
 # State-aware instructions: never announce an attack action while the rival
 # holds the ball. The 5v5 historical test fixture retains its old strip.
 func contextual_help_text(touch: bool = false) -> String:
 	if match_team_size != 11:
 		return "WASD/Flechas · Shift sprint · Space pase · Enter tiro · E regate/entrada · Shift+E segada · Q/Tab jugador cercano · V vista · ESC menú"
+	var restart_help := _restart_help_text(touch)
+	if not restart_help.is_empty():
+		return restart_help
 	if kickoff_active or goal_restart_active:
 		return "REANUDACIÓN · espera al saque" if touch else "REANUDACIÓN · espera al saque · V vista · ESC menú"
 	if ball == null or ball.carrier == null:
@@ -1651,39 +1690,8 @@ func _refresh_hud() -> void:
 	var clock_text := format_match_clock(football_clock_seconds())
 	if match_clock_label.text != clock_text:
 		match_clock_label.text = clock_text
-	var help_text: String
-	if match_finished:
-		help_text = "FINAL · reinicia o sal del partido"
-	elif halftime_active:
-		help_text = "DESCANSO · continúa para empezar la segunda parte"
-	elif human_set_piece_available():
-		help_text = "%s · WASD/Flechas orienta · ESPACIO saca · en móvil toca compañero" % set_piece_kind
-	elif set_piece_active and match_team_size == 11 and set_piece_kind == "SAQUE DE BANDA" and not xi_throw_phase.is_empty():
-		# The authoritative throw sequence owns input availability.
-		# Never advertise dribbling, shooting or another throw mid-action.
-		var throw_label := "SAQUE DE BANDA" if set_piece_team_id == 0 else "SAQUE DE BANDA RIVAL"
-		match xi_throw_phase:
-			"collect":
-				help_text = throw_label + " · buscando el balón"
-			"pickup":
-				help_text = throw_label + " · recogiendo el balón"
-			"carry":
-				help_text = throw_label + " · volviendo a la línea"
-			"windup":
-				help_text = throw_label + " · lanzando"
-			_:
-				help_text = throw_label + " · espera la reanudación"
-	elif set_piece_active and set_piece_kind == "PENALTI":
-		if set_piece_team_id == 0:
-			help_text = "PENALTI · W/S apunta · mantén Enter para cargar y suelta para tirar"
-		else:
-			help_text = "PENALTI RIVAL · W/S mueve al portero antes del disparo"
-	elif set_piece_active and match_team_size == 11:
-		# Dead-ball countdowns have no open-play input. Preserve the
-		# explicit human-ready and penalty controls above.
-		var restart_label := set_piece_kind if set_piece_team_id == 0 else set_piece_kind + " RIVAL"
-		help_text = restart_label + " · espera la reanudación"
-	else:
+	var help_text := contextual_help_text() if match_team_size == 11 else _restart_help_text()
+	if help_text.is_empty():
 		help_text = contextual_help_text()
 	if help_label.text != help_text:
 		help_label.text = help_text
