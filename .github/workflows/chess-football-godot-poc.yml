@@ -1306,9 +1306,9 @@ jobs:
             log="$RUNNER_TEMP/football-throw-in-real-visual.log"
             timeout 45s xvfb-run -a "$godot" --windowed --resolution 1280x720 --path games/chess-football-godot --script res://tests/throw_in_r2_visual.gd 2>&1 | tee "$log"
             ! grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|Failed to load script' "$log"
-            grep -q 'FOOTBALL_XI_THROW_R2_REAL_VISUAL_OK clubs=2 phases=6' "$log"
+            grep -q 'FOOTBALL_XI_THROW_R2_REAL_VISUAL_OK clubs=2 phases=8' "$log"
             for club in fc enroque; do
-              for phase in pickup carry ready windup-low windup-high released; do
+              for phase in pickup carry ready windup-low windup-high released follow-through settled; do
                 test -s "$FOOTBALL_THROW_CAPTURE_DIR/throw-r2-$club-$phase.png"
                 test -s "$FOOTBALL_THROW_CAPTURE_DIR/throw-r2-$club-$phase-detail.png"
               done

@@ -77,25 +77,30 @@ func _initialize() -> void:
 		await _capture(game, stage, thrower, "windup-high", 5)
 		game._update_set_piece(game.XI_THROW_WINDUP_SECONDS)
 		assert(not game.set_piece_active and game.ball.carrier == null)
-		await _capture(game, stage, thrower, "released", -1)
+		await _capture(game, stage, thrower, "released", 6, 0.0)
+		await _capture(game, stage, thrower, "follow-through", 7, 0.10)
+		await _capture(game, stage, thrower, "settled", -1, 0.10)
 	assert(game.score == score_before)
-	print("FOOTBALL_XI_THROW_R2_REAL_VISUAL_OK clubs=2 phases=6")
+	print("FOOTBALL_XI_THROW_R2_REAL_VISUAL_OK clubs=2 phases=8")
 	quit(0)
 
 
 func _capture(game: Node, stage: ChessFootball3DPresenter, thrower: Footballer,
-		phase: String, expected_frame: int) -> void:
+		phase: String, expected_frame: int, presentation_delta: float = 8.0) -> void:
 	# Presentation may move the camera, never the physical ball or carrier.
 	var ball_pos: Vector2 = game.ball.global_position
 	var ball_height: float = game.ball.flight_height
 	var carrier: Footballer = game.ball.carrier
 	var authoritative_phase: String = game.xi_throw_phase
 	game.debug_refresh_hud()
-	stage.sync_presentation(0.0 if expected_frame < 0 else 8.0, "broadcast")
+	stage.sync_presentation(presentation_delta, "broadcast")
 	var sprite: AnimatedSprite3D = stage.player_sprites[thrower.get_instance_id()]
 	if expected_frame >= 0:
 		assert(sprite.animation == ChessFootballThrowInR2.ANIMATION)
 		assert(sprite.frame == expected_frame)
+	else:
+		assert(sprite.animation != ChessFootballThrowInR2.ANIMATION)
+	if ChessFootballThrowInR2.baked_ball(expected_frame):
 		assert(not stage.ball_node.visible and not stage.ball_shadow.visible)
 		assert(carrier == thrower)
 	else:
