@@ -73,10 +73,27 @@ func _initialize() -> void:
 		teammate.global_position = keeper.global_position + Vector2(forward * 205.0, 0.0)
 		var short_plan: Dictionary = game._keeper_distribution_plan(keeper, 0.0)
 		assert(short_plan.get("kind") == "short" and short_plan.get("target") == teammate)
+		var slow_pass_speed := 0.0
+		for passing in [50, 100]:
+			keeper.scouting_passing = passing
+			keeper.action_lock_seconds = 0.0
+			ball.attach_to(keeper)
+			game._update_keeper_ai(keeper, 1.0 / 60.0)
+			assert(ball.carrier == null and keeper.visual.animation == &"pass")
+			var pass_speed: float = ball.velocity.length()
+			assert(is_equal_approx(pass_speed, game.KEEPER_SHORT_PASS_POWER * keeper.pass_power_multiplier()))
+			if passing == 50:
+				slow_pass_speed = pass_speed
+			else:
+				assert(pass_speed > slow_pass_speed)
+		keeper.scouting_passing = 75
 		teammate.global_position = teammate_old
 		assert(game._keeper_distribution_plan(keeper, 0.0).get("kind") == "clear")
+		ball.attach_to(keeper)
+		keeper.action_lock_seconds = 0.0
 		game._update_keeper_ai(keeper, 1.0 / 60.0)
 		assert(ball.carrier == null and ball.velocity.x * forward > 0.0)
+		assert(is_equal_approx(ball.velocity.length(), game.KEEPER_CLEAR_POWER))
 		assert(keeper.visual.animation == &"shoot")
 
 		# An actual in-area save also leaves the human on an outfielder, so
