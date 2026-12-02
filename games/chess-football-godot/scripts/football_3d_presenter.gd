@@ -3405,12 +3405,12 @@ func sync_presentation(delta: float, mode: String) -> void:
 				# The XI body normally draws above turf to keep distant boots legible.
 				# During an authored catch it must depth-test against the single
 				# held ball; otherwise its opaque torso paints over the sphere.
-				var catching_ball := (
+				var catching_ball: bool = (
 					player.role == "keeper" and player == holding_keeper
 					and sprite.animation == &"keeper_catch"
 					and _keeper_catch_r2_loaded.has(int(player.team_id))
 				)
-				var skip_depth := not catching_ball
+				var skip_depth: bool = not catching_ball
 				if canvas.no_depth_test != skip_depth:
 					canvas.no_depth_test = skip_depth
 				var source_frame: Texture2D = _xi_frame_texture(player, sprite)
