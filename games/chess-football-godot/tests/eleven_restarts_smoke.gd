@@ -30,6 +30,42 @@ func _verify_spread(game: Node) -> void:
 					"Two XI teammates overlap during a restart")
 			positions.append(player.global_position)
 
+func _verify_available_throw_taker(game: Node) -> void:
+	for club in range(2):
+		var spot := Vector2(XI.get_center().x, XI.position.y + game.RESTART_TOUCHLINE_INSET)
+		var nearest: Footballer = game.teams[club][1]
+		var available: Footballer = game.teams[club][2]
+		var saved_down: Dictionary = {}
+		for athlete: Footballer in game.teams[club]:
+			if athlete.role == "keeper":
+				continue
+			saved_down[athlete] = athlete.xi_collision_down_seconds
+			athlete.xi_collision_down_seconds = 0.5
+			athlete.global_position = XI.get_center()
+		nearest.global_position = spot
+		available.global_position = spot + Vector2(180.0, 100.0)
+		available.xi_collision_down_seconds = 0.0
+		assert(game._nearest_outfield_player_to_point(club, spot) == nearest)
+		assert(game._nearest_outfield_player_to_point(club, spot, true) == available)
+		_deliver(game, 1 - club, Vector2(spot.x, XI.position.y - 32.0))
+		assert(game.set_piece_kind == "SAQUE DE BANDA" and game.set_piece_team_id == club)
+		assert(game.set_piece_player == available and game.xi_throw_phase == "collect")
+		assert(game.ball.carrier == null)
+		# All-down emergency still selects the nearest outfielder instead
+		# of leaving a null restarter. Do not clear anyone's fall timer.
+		for athlete: Footballer in saved_down.keys():
+			athlete.xi_collision_down_seconds = 0.5
+			athlete.global_position = XI.get_center()
+		nearest.global_position = spot
+		assert(game._nearest_outfield_player_to_point(club, spot, true) == null)
+		_deliver(game, 1 - club, Vector2(spot.x, XI.position.y - 32.0))
+		assert(game.set_piece_player == nearest and game.xi_throw_phase == "collect")
+		assert(is_equal_approx(nearest.xi_collision_down_seconds, 0.5))
+		for athlete: Footballer in saved_down.keys():
+			athlete.xi_collision_down_seconds = float(saved_down[athlete])
+	print("FOOTBALL_XI_THROW_TAKER_READY_OK clubs=2 fallback=true")
+
+
 func _initialize() -> void:
 	var packed := load("res://main.tscn") as PackedScene
 	assert(packed != null)
@@ -257,6 +293,7 @@ func _initialize() -> void:
 		for teammate: Footballer in previous_down.keys():
 			teammate.xi_collision_down_seconds = float(previous_down[teammate])
 	print("FOOTBALL_XI_THROW_DIRECTIONAL_FALLBACK_OK mirrored=true manual_aim=true no_receiver=true")
+	_verify_available_throw_taker(game)
 
 	# Reproduce the previously intermittent out-of-bounds corner taker
 	# with BOTH inherited facings at all four corners. Force only facing,
