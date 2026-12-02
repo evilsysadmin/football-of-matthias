@@ -2267,7 +2267,33 @@ func _all_actor_motion_probe(packed: PackedScene) -> void:
 	game._update_performance_overlay(1.0)
 	assert(game.performance_label.text.contains("Pico tick 8.0 ms (banda inferior)"))
 	assert(game.performance_label.text.contains("Ticks físicos/intervalo: pico 3 · máx 3 · múltiples 2/4"))
+	assert(game.performance_frame_peak_phase == "juego abierto")
+	assert(is_equal_approx(game.performance_frame_open_max_ms, 50.0))
+	# Distinguish an interval crossing a restart from stable endpoints.
+	# Keep the original overall peak and physics pairing, and never
+	# attribute an endpoint transition to either state alone.
+	game.set_piece_active = true
+	game.set_piece_kind = "SAQUE DE BANDA"
+	game._sample_performance_frame(10106000, 406)
+	assert(game.performance_frame_peak_phase == "juego abierto → saque de banda")
+	assert(is_equal_approx(game.performance_frame_transition_max_ms, 90.0))
+	assert(game.performance_frame_peak_physics == 5)
+	game._sample_performance_frame(10166000, 410)
+	assert(is_equal_approx(game.performance_frame_restart_max_ms, 60.0))
+	assert(is_equal_approx(game.performance_frame_open_max_ms, 50.0))
+	game.set_piece_active = false
+	game._sample_performance_frame(10186000, 411)
+	game._sample_performance_frame(10256000, 415)
+	assert(is_equal_approx(game.performance_frame_open_max_ms, 70.0))
+	assert(is_equal_approx(game.performance_frame_max_ms, 90.0))
+	game._update_performance_overlay(1.0)
+	assert(game.performance_label.text.contains("Contexto pico: juego abierto → saque de banda"))
 	game._toggle_performance_overlay()
+	assert(game.performance_frame_previous_phase.is_empty() and game.performance_frame_peak_phase.is_empty())
+	assert(is_zero_approx(game.performance_frame_open_max_ms))
+	assert(is_zero_approx(game.performance_frame_restart_max_ms))
+	assert(is_zero_approx(game.performance_frame_transition_max_ms))
+	print("FOOTBALL_XI_FRAME_PHASE_OK endpoints=true peak_paired=true opt_in=true")
 	assert(not game.performance_label.visible and game.performance_actor_positions.is_empty())
 	assert(game.performance_actor_large_steps == 0)
 	assert(game.performance_frame_samples == 0 and game.performance_frame_slow_count == 0)
