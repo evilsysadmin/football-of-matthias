@@ -4243,6 +4243,10 @@ func _keeper_safe_outlet(player: Footballer) -> Footballer:
 	for teammate in teams[player.team_id]:
 		if teammate == player or teammate.sent_off or teammate.role == "keeper":
 			continue
+		# A fallen XI teammate cannot receive or move to the ball yet.
+		# Do not choose them as a safe outlet solely because the lane is open.
+		if match_team_size == 11 and teammate.xi_collision_down_seconds > 0.0:
+			continue
 		var offset: Vector2 = teammate.global_position - player.global_position
 		var distance: float = offset.length()
 		if distance < 85.0 or distance > KEEPER_SHORT_PASS_MAX_DISTANCE:
