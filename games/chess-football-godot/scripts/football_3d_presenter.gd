@@ -3402,6 +3402,17 @@ func sync_presentation(delta: float, mode: String) -> void:
 			if xi_quad != null:
 				var panel: QuadMesh = xi_quad.mesh
 				var canvas: StandardMaterial3D = xi_quad.material_override
+				# The XI body normally draws above turf to keep distant boots legible.
+				# During an authored catch it must depth-test against the single
+				# held ball; otherwise its opaque torso paints over the sphere.
+				var catching_ball := (
+					player.role == "keeper" and player == holding_keeper
+					and sprite.animation == &"keeper_catch"
+					and _keeper_catch_r2_loaded.has(int(player.team_id))
+				)
+				var skip_depth := not catching_ball
+				if canvas.no_depth_test != skip_depth:
+					canvas.no_depth_test = skip_depth
 				var source_frame: Texture2D = _xi_frame_texture(player, sprite)
 				var current_frame: Texture2D = _xi_numbered_rear_frame(
 					player, source_frame, sprite.animation

@@ -236,6 +236,8 @@ func _initialize() -> void:
 			xi_presenter.sync_presentation(0.0, view)
 			var quad: MeshInstance3D = xi_presenter.xi_raster_meshes[keeper.get_instance_id()]
 			var panel := quad.mesh as QuadMesh
+			assert(not (quad.material_override as StandardMaterial3D).no_depth_test,
+				"Held ball must remain visible in front of the authored catch")
 			var camera: Camera3D = xi_game.get_viewport().get_camera_3d()
 			var up := camera.global_transform.basis.y.normalized() if view == "tactical" else Vector3.UP
 			var plane_grip := quad.global_position + up * (
@@ -257,6 +259,8 @@ func _initialize() -> void:
 		xi_game.ball.release(Vector2.RIGHT, 200.0)
 		xi_presenter.sync_presentation(0.0, "broadcast")
 		assert(sprite.animation != &"keeper_catch")
+		assert((xi_presenter.xi_raster_meshes[keeper.get_instance_id()].material_override as StandardMaterial3D).no_depth_test,
+			"Normal XI keeper depth behavior must resume after release")
 		assert(xi_presenter.ball_shadow.visible)
 	assert(xi_game.score == xi_score)
 	# Existing visual save fixtures were loose-ball releases, not real shots.
