@@ -146,6 +146,14 @@ func _initialize() -> void:
 	game._update_set_piece(1.0 / 60.0)
 	assert(thrower.global_position.distance_to(pickup_position) <= game.XI_THROW_COLLECT_SPEED / 60.0 + 0.01)
 	assert(game.ball.flight_height == game.XI_THROW_HOLD_HEIGHT)
+	assert(thrower.velocity.length_squared() > 0.0 and game.ball.carrier == thrower)
+	var hand_carry_rotation: Quaternion = presenter.ball_node.quaternion
+	var hand_carry_ball_position: Vector2 = game.ball.global_position
+	presenter._sync_ball_visual_roll(0.10)
+	assert(presenter.ball_node.quaternion.is_equal_approx(hand_carry_rotation))
+	assert(game.ball.global_position == hand_carry_ball_position)
+	assert(game.ball.carrier == thrower and game.ball.flight_height == game.XI_THROW_HOLD_HEIGHT)
+	print("FOOTBALL_XI_THROW_HAND_CARRY_SPIN_OK")
 	print("FOOTBALL_XI_STATIONARY_THROW_PICKUP_OK grounded_contact=true distinct_carry=true")
 	game.debug_force_set_piece_ready()
 	assert(game.human_set_piece_available())
