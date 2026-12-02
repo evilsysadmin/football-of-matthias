@@ -1499,11 +1499,19 @@ func _on_throw_in_atlas_ready(image: Image, team_id: int) -> void:
 		return
 	# Do not swap an in-progress fallback hand sequence for baked-ball art.
 	# Also defer texture creation/recoloring until the current restart ends.
-	if (
+	var released_player: Footballer = match_node.xi_throw_released_player
+	var unconsumed_release := (
+		match_node.xi_throw_release_serial != _throw_seen_release_serial
+		and is_instance_valid(released_player)
+		and int(released_player.team_id) == team_id
+	)
+	if unconsumed_release or (
 		match_node.set_piece_active and match_node.set_piece_kind == "SAQUE DE BANDA"
 		and match_node.set_piece_team_id == team_id
 		and match_node.xi_throw_phase in ["pickup", "carry", "ready", "windup"]
 	):
+		# A callback between the physics release and the next presentation
+		# tick must also wait for that tick to consume the fallback receipt.
 		_throw_in_r2_pending[team_id] = image
 		return
 	_apply_verified_throw_in_frames(ChessFootballThrowInR2.frames_from_image(image, team_id), team_id)
