@@ -33,10 +33,10 @@ func _initialize() -> void:
 			assert(is_equal_approx(match_node.elapsed_match_seconds(), duration * fraction))
 		match_node.match_seconds = duration * 0.5
 		match_node.debug_refresh_hud()
-		assert(match_node.match_clock_label.text == "45:00")
+		assert(match_node.match_clock_label.text == "45′")
 		match_node.match_seconds = duration
 		match_node.debug_refresh_hud()
-		assert(match_node.match_clock_label.text == "90:00")
+		assert(match_node.match_clock_label.text == "90′")
 	match_node.match_duration_seconds = 0.0
 	match_node.match_seconds = 65.9
 	assert(is_equal_approx(match_node.football_clock_seconds(), 65.9))
