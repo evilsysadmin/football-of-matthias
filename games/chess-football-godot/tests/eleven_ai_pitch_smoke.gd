@@ -1014,6 +1014,21 @@ func _initialize() -> void:
 	assert(human_keeper.global_position.x > keeper_start.x + 1.0,
 		"Explicitly selected XI keeper must respond to WASD")
 	game.ball.attach_to(human_keeper)
+	# Opponent taps must not cancel a keeper's deliberate distribution.
+	# Place a rival and a closer teammate at the actual ball to reproduce
+	# the otherwise eligible selection transfer in the touch tackle path.
+	var tapped_rival: Footballer = game.teams[1][1]
+	var tap_rival_before := tapped_rival.global_position
+	var tap_runner_before := nearest_human.global_position
+	tapped_rival.global_position = human_keeper.global_position + Vector2(280.0, 0.0)
+	nearest_human.global_position = game.ball.global_position
+	assert(game._begin_directional_pass_charge(Vector2.RIGHT))
+	assert(not game.mobile_activate_opponent(tapped_rival))
+	assert(game.controlled == human_keeper and game.ball.carrier == human_keeper)
+	assert(game.pass_charging, "Invalid opponent tap must not cancel keeper pass")
+	game._cancel_pass_charge()
+	tapped_rival.global_position = tap_rival_before
+	nearest_human.global_position = tap_runner_before
 	await process_frame
 	Input.action_press("change_player")
 	game._handle_human(1.0 / 60.0)
