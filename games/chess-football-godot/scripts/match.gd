@@ -6279,6 +6279,8 @@ func _restart_receiver(team_id: int, restarter: Footballer, kind: String) -> Foo
 	for teammate in teams[team_id]:
 		if teammate.sent_off or teammate == restarter:
 			continue
+		if match_team_size == 11 and teammate.xi_collision_down_seconds > 0.0:
+			continue
 		var score_value: float = teammate.global_position.distance_squared_to(set_piece_spot)
 		if kind == "CÓRNER":
 			score_value = teammate.global_position.distance_squared_to(target_goal)

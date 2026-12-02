@@ -182,6 +182,21 @@ func _initialize() -> void:
 			assert(not game._release_outfield_set_piece(recipient))
 			assert(game.set_piece_active and game.xi_throw_phase == "ready")
 			assert(game.ball.carrier == current_thrower)
+			# The automatic choice must apply the same availability rule for
+			# every outfield restart, with no target when everyone is down.
+			var previous_down: Dictionary = {}
+			for teammate: Footballer in game.teams[0]:
+				if teammate == current_thrower or teammate.sent_off:
+					continue
+				previous_down[teammate] = teammate.xi_collision_down_seconds
+				teammate.xi_collision_down_seconds = 0.5
+			for kind in ["SAQUE DE BANDA", "CÓRNER", "SAQUE DE PUERTA", "FALTA"]:
+				assert(game._restart_receiver(0, current_thrower, kind) == null)
+			recipient.xi_collision_down_seconds = 0.0
+			for kind in ["SAQUE DE BANDA", "CÓRNER", "SAQUE DE PUERTA", "FALTA"]:
+				assert(game._restart_receiver(0, current_thrower, kind) == recipient)
+			for teammate: Footballer in previous_down.keys():
+				teammate.xi_collision_down_seconds = float(previous_down[teammate])
 			recipient.xi_collision_down_seconds = 0.0
 			var target: Vector2 = recipient.global_position
 			assert(game._release_outfield_set_piece(recipient))
