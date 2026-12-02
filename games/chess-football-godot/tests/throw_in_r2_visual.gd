@@ -1,0 +1,117 @@
+extends SceneTree
+
+# The native headless smoke uses synthetic textures. This review uses the
+# exact public R2 payloads already checked for staging CORS and SHA-256,
+# then repeats the production decoder and runs real XI restarts.
+var capture_dir: String
+
+
+func _initialize() -> void:
+	var asset_dir := OS.get_environment("FOOTBALL_THROW_REVIEW_DIR")
+	capture_dir = OS.get_environment("FOOTBALL_THROW_CAPTURE_DIR")
+	assert(not asset_dir.is_empty() and not capture_dir.is_empty())
+	var packed := load("res://main.tscn") as PackedScene
+	assert(packed != null)
+	var game = packed.instantiate()
+	game.match_team_size = 11
+	root.add_child(game)
+	for _frame in range(4):
+		await process_frame
+	game.set_process(false)
+	game.set_physics_process(false)
+	var stage: ChessFootball3DPresenter = game.presentation_3d
+	assert(game.debug_team_counts() == [11, 11])
+	for team_id in range(2):
+		var meta := ChessFootballThrowInR2.metadata(team_id)
+		var filename: String = ChessFootballThrowInR2.FILES[team_id]
+		var file_path := asset_dir.path_join(filename)
+		assert(FileAccess.file_exists(file_path))
+		var decoded := ChessFootballR2AtlasLoader.decode_verified_webp(
+			FileAccess.get_file_as_bytes(file_path), meta, ChessFootballThrowInR2.ROOT
+		)
+		assert(decoded != null, "Real published throw WebP failed runtime verification")
+		var frames := ChessFootballThrowInR2.frames_from_image(decoded)
+		assert(frames.size() == 8, "Real published throw WebP geometry rejected")
+		stage._apply_verified_throw_in_frames(frames, team_id)
+		assert(stage._throw_in_r2_loaded.has(team_id))
+
+	var spot := Vector2(game.match_pitch.get_center().x,
+		game.match_pitch.position.y + game.RESTART_TOUCHLINE_INSET)
+	var exit_point := Vector2(spot.x, game.match_pitch.position.y - 32.0)
+	var score_before: Array = game.score.duplicate()
+	for team_id in range(2):
+		game.kickoff_active = false
+		game.goal_restart_active = false
+		game._prepare_set_piece("SAQUE DE BANDA", team_id, spot, exit_point)
+		assert(game.xi_throw_phase == "collect" and game.xi_throw_inward.y > 0.0)
+		var thrower: Footballer = game.set_piece_player
+		assert(thrower != null and thrower.team_id == team_id)
+		for _tick in range(600):
+			if game.xi_throw_phase != "collect":
+				break
+			game._update_set_piece(1.0 / 60.0)
+		assert(game.xi_throw_phase == "pickup")
+		game._update_set_piece(game.XI_THROW_PICKUP_SECONDS * 0.5)
+		await _capture(game, stage, thrower, "pickup", 2)
+		game._update_set_piece(game.XI_THROW_PICKUP_SECONDS)
+		assert(game.xi_throw_phase == "carry")
+		await _capture(game, stage, thrower, "carry", 3)
+		for _tick in range(600):
+			if game.xi_throw_phase != "carry":
+				break
+			game._update_set_piece(1.0 / 60.0)
+		assert(game.xi_throw_phase == "ready")
+		await _capture(game, stage, thrower, "ready", 3)
+		game.set_piece_seconds_remaining = 0.0
+		assert(game._release_outfield_set_piece())
+		game._update_set_piece(game.XI_THROW_WINDUP_SECONDS * 0.25)
+		await _capture(game, stage, thrower, "windup-low", 4)
+		game._update_set_piece(game.XI_THROW_WINDUP_SECONDS * 0.5)
+		await _capture(game, stage, thrower, "windup-high", 5)
+		game._update_set_piece(game.XI_THROW_WINDUP_SECONDS)
+		assert(not game.set_piece_active and game.ball.carrier == null)
+		await _capture(game, stage, thrower, "released", -1)
+	assert(game.score == score_before)
+	print("FOOTBALL_XI_THROW_R2_REAL_VISUAL_OK clubs=2 phases=6")
+	quit(0)
+
+
+func _capture(game: Node, stage: ChessFootball3DPresenter, thrower: Footballer,
+		phase: String, expected_frame: int) -> void:
+	# Presentation may move the camera, never the physical ball or carrier.
+	var ball_pos: Vector2 = game.ball.global_position
+	var ball_height: float = game.ball.flight_height
+	var carrier: Footballer = game.ball.carrier
+	var authoritative_phase: String = game.xi_throw_phase
+	game.debug_refresh_hud()
+	stage.sync_presentation(0.0 if expected_frame < 0 else 8.0, "broadcast")
+	var sprite: AnimatedSprite3D = stage.player_sprites[thrower.get_instance_id()]
+	if expected_frame >= 0:
+		assert(sprite.animation == ChessFootballThrowInR2.ANIMATION)
+		assert(sprite.frame == expected_frame)
+		assert(not stage.ball_node.visible and not stage.ball_shadow.visible)
+		assert(carrier == thrower)
+	else:
+		assert(stage.ball_node.visible and stage.ball_shadow.visible)
+		assert(carrier == null)
+	for _render in range(3):
+		await process_frame
+		await RenderingServer.frame_post_draw
+	assert(game.ball.global_position == ball_pos and game.ball.flight_height == ball_height)
+	assert(game.ball.carrier == carrier and game.xi_throw_phase == authoritative_phase)
+	var viewport := game.get_viewport()
+	var image: Image = viewport.get_texture().get_image()
+	assert(image != null and not image.is_empty())
+	var club := "fc" if thrower.team_id == 0 else "enroque"
+	var name := "throw-r2-%s-%s" % [club, phase]
+	assert(image.save_png(capture_dir.path_join(name + ".png")) == OK)
+	var camera := viewport.get_camera_3d()
+	var center := camera.unproject_position(sprite.global_position)
+	assert(center.x >= 0.0 and center.x < image.get_width())
+	assert(center.y >= 0.0 and center.y < image.get_height())
+	var size := Vector2i(128, 160)
+	var x := clampi(int(center.x) - size.x / 2, 0, image.get_width() - size.x)
+	var y := clampi(int(center.y) - size.y / 2, 0, image.get_height() - size.y)
+	var detail := image.get_region(Rect2i(Vector2i(x, y), size))
+	detail.resize(size.x * 4, size.y * 4, Image.INTERPOLATE_NEAREST)
+	assert(detail.save_png(capture_dir.path_join(name + "-detail.png")) == OK)
