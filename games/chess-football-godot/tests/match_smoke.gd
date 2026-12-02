@@ -193,16 +193,18 @@ func _initialize() -> void:
 	match_node.match_seconds = 0.0
 	match_node.score = [0, 0]
 	match_node.debug_refresh_hud()
-	assert(match_clock.text == "00:00")
+	assert(match_clock.text == "0′")
+	for sample in [[-1.0, "0′"], [59.99, "0′"], [60.0, "1′"], [119.99, "1′"], [120.0, "2′"], [2699.99, "44′"], [2700.0, "45′"], [5399.99, "89′"], [5400.0, "90′"]]:
+		assert(match_node.format_match_clock(float(sample[0])) == String(sample[1]))
 	assert(match_node.score_label.text == "FC Matthias 0 - 0 Real Enroque")
 	match_node.match_seconds = 65.9
 	match_node.score = [2, 1]
 	match_node.debug_refresh_hud()
-	assert(match_clock.text == "01:05")
+	assert(match_clock.text == "1′")
 	assert(match_node.score_label.text == "FC Matthias 2 - 1 Real Enroque")
 	match_node.match_seconds = 5400.0
 	match_node.debug_refresh_hud()
-	assert(match_clock.text == "90:00")
+	assert(match_clock.text == "90′")
 	match_node.match_seconds = original_seconds
 	match_node.score = original_score
 	match_node.debug_refresh_hud()
@@ -2072,16 +2074,16 @@ func _initialize() -> void:
 	var before_restart: float = match_node.match_seconds
 	match_node._physics_process(1.0)
 	assert(match_node.match_seconds == before_restart, "Pause advanced the internal clock")
-	assert(match_node.match_clock_label.text == "02:05")
+	assert(match_node.match_clock_label.text == "2′")
 	match_node._restart_match()
 	assert(match_node.match_seconds == before_restart, "Restart rewound AI time")
 	assert(match_node.elapsed_match_seconds() == 0.0)
-	assert(match_node.match_clock_label.text == "00:00")
+	assert(match_node.match_clock_label.text == "0′")
 	assert(match_node.score == [0, 0])
 	assert(match_node.kickoff_active and not match_node.debug_pause_menu_open())
 	match_node._physics_process(1.25)
 	assert(is_equal_approx(match_node.elapsed_match_seconds(), 1.25))
-	assert(match_node.match_clock_label.text == "00:01")
+	assert(match_node.match_clock_label.text == "0′")
 	print("chess-football godot smoke: OK")
 	quit(0)
 

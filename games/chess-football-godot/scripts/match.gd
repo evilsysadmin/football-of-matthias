@@ -1610,8 +1610,8 @@ func football_clock_seconds() -> float:
 
 
 static func format_match_clock(seconds: float) -> String:
-	var whole := floori(maxf(0.0, seconds))
-	return "%02d:%02d" % [floori(float(whole) / 60.0), whole % 60]
+	# Presentation only: show completed football minutes, not ticking seconds.
+	return "%d′" % floori(maxf(0.0, seconds) / 60.0)
 
 func _record_open_play_possession(delta: float) -> void:
 	if match_team_size != 11 or delta <= 0.0:
