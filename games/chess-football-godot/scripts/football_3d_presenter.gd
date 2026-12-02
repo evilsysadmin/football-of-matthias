@@ -1541,6 +1541,9 @@ func _apply_verified_throw_in_frames(textures: Array[Texture2D], team_id: int) -
 		bank.set_animation_speed(ChessFootballThrowInR2.ANIMATION, 12.0)
 		for texture in textures:
 			bank.add_frame(ChessFootballThrowInR2.ANIMATION, texture)
+		# Like the optional keeper rows, prepare the existing tonal correction
+		# before the first live pose. Shared Dense textures reuse one entry.
+		_tonal_view_gain_for(bank, ChessFootballThrowInR2.ANIMATION)
 	_throw_in_r2_loaded[team_id] = true
 
 
