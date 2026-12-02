@@ -116,6 +116,42 @@ func _initialize() -> void:
 		assert(game._keeper_safe_outlet(keeper) == teammate)
 		teammate.xi_collision_down_seconds = old_down
 		teammate.global_position = teammate_old
+
+		# Long clearances must not use fallen teammates as directional targets.
+		# First remove every available receiver, then recover a single distant
+		# wide teammate who is beyond the short-pass range.
+		var saved_down: Dictionary = {}
+		for athlete: Footballer in game.teams[team_id]:
+			if athlete.role == "keeper":
+				continue
+			saved_down[athlete] = athlete.xi_collision_down_seconds
+			athlete.xi_collision_down_seconds = 0.5
+		assert(is_zero_approx(game._keeper_clear_y_bias(keeper)))
+		var neutral_plan: Dictionary = game._keeper_distribution_plan(keeper, 0.0)
+		assert(neutral_plan.get("kind") == "clear")
+		assert(is_zero_approx(float(neutral_plan.get("clear_y", 1.0))))
+		ball.attach_to(keeper)
+		keeper.action_lock_seconds = 0.0
+		game._update_keeper_ai(keeper, 1.0 / 60.0)
+		assert(ball.carrier == null and ball.velocity.x * forward > 0.0)
+		assert(is_zero_approx(ball.velocity.y))
+		assert(is_equal_approx(ball.velocity.length(), game.KEEPER_CLEAR_POWER))
+		teammate.global_position = keeper.global_position + Vector2(
+			forward * (game.KEEPER_SHORT_PASS_MAX_DISTANCE + 100.0), -300.0
+		)
+		teammate.xi_collision_down_seconds = 0.0
+		var wide_plan: Dictionary = game._keeper_distribution_plan(keeper, 0.0)
+		assert(wide_plan.get("kind") == "clear")
+		assert(is_equal_approx(float(wide_plan.get("clear_y", 0.0)), -0.48))
+		ball.attach_to(keeper)
+		keeper.action_lock_seconds = 0.0
+		game._update_keeper_ai(keeper, 1.0 / 60.0)
+		assert(ball.carrier == null and ball.velocity.x * forward > 0.0)
+		assert(ball.velocity.y < 0.0)
+		assert(is_equal_approx(ball.velocity.length(), game.KEEPER_CLEAR_POWER))
+		teammate.global_position = teammate_old
+		for athlete: Footballer in saved_down.keys():
+			athlete.xi_collision_down_seconds = float(saved_down[athlete])
 		# An actual in-area save also leaves the human on an outfielder, so
 		# the goalkeeper can complete its autonomous distribution.
 		keeper.global_position = goal + Vector2(forward * game.KEEPER_LINE_OFFSET, 0.0)
@@ -132,6 +168,7 @@ func _initialize() -> void:
 		keeper.keeper_hold_seconds = 0.0
 		keeper.action_lock_seconds = 0.0
 	assert(game.score == score_before and game.match_seconds == time_before)
+	print("FOOTBALL_XI_KEEPER_CLEAR_OUTLET_OK clubs=2 neutral=true recovered_wide=true power_unchanged=true")
 	print("FOOTBALL_XI_KEEPER_OUTLET_READY_OK clubs=2 fallen_excluded=true alternate=true recovered=true")
 	print("FOOTBALL_XI_KEEPER_SWEEPER_OK clubs=2 claim=feet save=area pass=short clear=outside human=outfield")
 	quit(0)

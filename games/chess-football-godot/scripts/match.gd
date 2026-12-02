@@ -4280,6 +4280,10 @@ func _keeper_clear_y_bias(player: Footballer) -> float:
 	for teammate in teams[player.team_id]:
 		if teammate == player or teammate.sent_off or teammate.role == "keeper":
 			continue
+		# As with short distribution, do not aim at an unavailable XI receiver.
+		# If nobody is standing, retain the neutral forward clearance.
+		if match_team_size == 11 and teammate.xi_collision_down_seconds > 0.0:
+			continue
 		var nearest_opponent := _nearest_opponent_to(teammate)
 		var separation := 180.0
 		if nearest_opponent != null:
