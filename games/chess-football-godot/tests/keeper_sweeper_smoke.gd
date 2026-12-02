@@ -69,10 +69,27 @@ func _initialize() -> void:
 		game._try_claim_loose_ball()
 		assert(ball.carrier == keeper)
 		if team_id == 0:
-			assert(game.controlled == controlled_before)
+			assert(game.controlled == keeper, "Human XI foot reception must transfer control")
 		teammate.global_position = keeper.global_position + Vector2(forward * 205.0, 0.0)
 		var short_plan: Dictionary = game._keeper_distribution_plan(keeper, 0.0)
 		assert(short_plan.get("kind") == "short" and short_plan.get("target") == teammate)
+		if team_id == 0:
+			# The full AI loop would immediately distribute to this safe
+			# outlet if input ownership had not transferred.
+			var claim_start := keeper.global_position
+			Input.action_press("move_up")
+			for tick in range(8):
+				game._handle_human(1.0 / 60.0)
+				game._update_ai(1.0 / 60.0)
+				ball.tick_ball(1.0 / 60.0)
+			Input.action_release("move_up")
+			assert(game.controlled == keeper and ball.carrier == keeper)
+			assert(keeper.global_position.y < claim_start.y - 1.0)
+			# Return this fixture to its original AI distribution setup.
+			keeper.global_position = claim_start
+			keeper.velocity = Vector2.ZERO
+			game._select_player(controlled_before)
+			ball.attach_to(keeper)
 		var slow_pass_speed := 0.0
 		for passing in [50, 100]:
 			keeper.scouting_passing = passing
@@ -152,8 +169,8 @@ func _initialize() -> void:
 		teammate.global_position = teammate_old
 		for athlete: Footballer in saved_down.keys():
 			athlete.xi_collision_down_seconds = float(saved_down[athlete])
-		# An actual in-area save also leaves the human on an outfielder, so
-		# the goalkeeper can complete its autonomous distribution.
+		# An actual in-area save gives the human the ball. The rival
+		# keeper remains autonomous.
 		keeper.global_position = goal + Vector2(forward * game.KEEPER_LINE_OFFSET, 0.0)
 		keeper.keeper_save_seconds = 0.0
 		ball.release(Vector2.RIGHT, 0.0)
@@ -162,6 +179,33 @@ func _initialize() -> void:
 		assert(game.debug_try_keeper_save(keeper))
 		assert(ball.carrier == keeper)
 		if team_id == 0:
+			assert(game.controlled == keeper, "Human XI save must transfer control")
+			# Let the genuine save recovery finish before testing movement.
+			keeper._process(2.0)
+			keeper.velocity = Vector2.ZERO
+			var save_start := keeper.global_position
+			Input.action_press("move_right")
+			for tick in range(8):
+				game._handle_human(1.0 / 60.0)
+				game._update_ai(1.0 / 60.0)
+				ball.tick_ball(1.0 / 60.0)
+			Input.action_release("move_right")
+			assert(game.controlled == keeper and ball.carrier == keeper)
+			assert(keeper.global_position.x > save_start.x + 1.0)
+			# No automatic distribution: the real Space input decides when
+			# the ball leaves the keeper. The regular pass handoff follows.
+			Input.action_press("pass_ball")
+			game._handle_human(0.10)
+			assert(game.pass_charging and ball.carrier == keeper)
+			Input.action_release("pass_ball")
+			game._handle_human(1.0 / 60.0)
+			assert(ball.carrier == null)
+			# If no intended receiver remains, restore an available outfielder.
+			game.pending_human_pass_receiver = null
+			game._restore_outfield_control_after_keeper_release()
+			assert(game.controlled != keeper and game.controlled.role != "keeper")
+			game._select_player(controlled_before)
+		else:
 			assert(game.controlled == controlled_before)
 		ball.release(Vector2.RIGHT, 0.0)
 		keeper.keeper_save_seconds = 0.0
@@ -170,5 +214,5 @@ func _initialize() -> void:
 	assert(game.score == score_before and game.match_seconds == time_before)
 	print("FOOTBALL_XI_KEEPER_CLEAR_OUTLET_OK clubs=2 neutral=true recovered_wide=true power_unchanged=true")
 	print("FOOTBALL_XI_KEEPER_OUTLET_READY_OK clubs=2 fallen_excluded=true alternate=true recovered=true")
-	print("FOOTBALL_XI_KEEPER_SWEEPER_OK clubs=2 claim=feet save=area pass=short clear=outside human=outfield")
+	print("FOOTBALL_XI_KEEPER_SWEEPER_OK clubs=2 claim=feet save=area pass=short clear=outside human=possession_control")
 	quit(0)
