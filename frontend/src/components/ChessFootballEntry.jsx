@@ -500,7 +500,7 @@ export default function ChessFootballEntry({ onExit, careerStorage='local' }) {
           <section className="chess-football-entry__manager chess-football-entry__manager--season" aria-labelledby="football-season-title">
             <span className="chess-football-entry__eyebrow">Temporada {seasonNumber} de {FOOTBALL_CAREER_MAX_SEASONS} · Carrera del club</span>
             <h2 id="football-season-title">{selectedClub?.name || 'Mi club'}</h2>
-            <FootballManagerDesk club={selectedClub} season={season} standings={standings} onNavigate={navigateManagerDesk} />
+            <FootballManagerDesk club={selectedClub} season={season} seasonNumber={seasonNumber} standings={standings} onNavigate={navigateManagerDesk} />
             {careerHistory.length ? (
               <details className="chess-football-entry__history" aria-label="Historial del club">
                 <summary>Archivo de temporadas · {careerHistory.length} {careerHistory.length === 1 ? "completada" : "completadas"}</summary>
