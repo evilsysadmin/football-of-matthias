@@ -6844,7 +6844,8 @@ func human_set_piece_available() -> bool:
 	return (
 		set_piece_active
 		and set_piece_team_id == 0
-		and set_piece_kind in ["SAQUE DE BANDA", "CÓRNER"]
+		and (set_piece_kind in ["SAQUE DE BANDA", "CÓRNER"]
+			or (match_team_size == 11 and set_piece_kind == "SAQUE DE PUERTA"))
 		and (xi_throw_phase.is_empty() or xi_throw_phase == "ready")
 		and set_piece_seconds_remaining <= 0.0
 	)
