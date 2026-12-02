@@ -185,13 +185,55 @@ func _initialize() -> void:
 		assert(stage.ball_node.visible and game.ball.carrier == null)
 		assert(game.ball.global_position == ball_before and game.ball.flight_height == height_before)
 	print("FOOTBALL_XI_THROW_INTERRUPTION_OK clubs=2")
+	# Preserve a real near-touchline baseline before introducing rear art.
+	# Front-facing assets must never be substituted for rear poses.
+	await _review_near_touchline(game, stage)
 	assert(game.score == score_before)
 	print("FOOTBALL_XI_THROW_R2_REAL_VISUAL_OK clubs=2 phases=8")
 	quit(0)
 
 
+func _review_near_touchline(game: Node, stage: ChessFootball3DPresenter) -> void:
+	var near_spot := Vector2(game.match_pitch.get_center().x,
+		game.match_pitch.end.y - game.RESTART_TOUCHLINE_INSET)
+	var near_exit := Vector2(near_spot.x, game.match_pitch.end.y + 32.0)
+	for club_id in range(2):
+		game.kickoff_active = false
+		game.goal_restart_active = false
+		game._prepare_set_piece("SAQUE DE BANDA", club_id, near_spot, near_exit)
+		assert(game.xi_throw_phase == "collect" and game.xi_throw_inward.y < 0.0)
+		var rear_taker: Footballer = game.set_piece_player
+		assert(rear_taker != null and rear_taker.team_id == club_id)
+		for _tick in range(600):
+			if game.xi_throw_phase != "collect":
+				break
+			game._update_set_piece(1.0 / 60.0)
+		assert(game.xi_throw_phase == "pickup")
+		game._update_set_piece(game.XI_THROW_PICKUP_SECONDS * 0.5)
+		await _capture(game, stage, rear_taker, "near-pickup", -1, 8.0, true)
+		game._update_set_piece(game.XI_THROW_PICKUP_SECONDS)
+		assert(game.xi_throw_phase == "carry")
+		await _capture(game, stage, rear_taker, "near-carry", -1, 8.0, true)
+		for _tick in range(600):
+			if game.xi_throw_phase != "carry":
+				break
+			game._update_set_piece(1.0 / 60.0)
+		assert(game.xi_throw_phase == "ready")
+		await _capture(game, stage, rear_taker, "near-ready", -1, 8.0, true)
+		game.set_piece_seconds_remaining = 0.0
+		assert(game._release_outfield_set_piece())
+		game._update_set_piece(game.XI_THROW_WINDUP_SECONDS * 0.75)
+		await _capture(game, stage, rear_taker, "near-windup", -1, 8.0, true)
+		game._update_set_piece(game.XI_THROW_WINDUP_SECONDS)
+		assert(not game.set_piece_active and game.ball.carrier == null)
+		await _capture(game, stage, rear_taker, "near-released", -1, 0.0)
+		assert(stage._throw_follow_key == 0)
+	print("FOOTBALL_XI_THROW_NEAR_BASELINE_OK clubs=2 phases=5")
+
+
 func _capture(game: Node, stage: ChessFootball3DPresenter, thrower: Footballer,
-		phase: String, expected_frame: int, presentation_delta: float = 8.0) -> void:
+		phase: String, expected_frame: int, presentation_delta: float = 8.0,
+		fallback_held: bool = false) -> void:
 	# Presentation may move the camera, never the physical ball or carrier.
 	var ball_pos: Vector2 = game.ball.global_position
 	var ball_height: float = game.ball.flight_height
@@ -210,7 +252,7 @@ func _capture(game: Node, stage: ChessFootball3DPresenter, thrower: Footballer,
 		assert(carrier == thrower)
 	else:
 		assert(stage.ball_node.visible and stage.ball_shadow.visible)
-		assert(carrier == null)
+		assert(carrier == thrower if fallback_held else carrier == null)
 	for _render in range(3):
 		await process_frame
 		await RenderingServer.frame_post_draw
