@@ -33,6 +33,13 @@ static func frames_from_image(image: Image, team_id: int = 0) -> Array[Texture2D
 		var bounds := crop.get_used_rect()
 		if bounds.size.x < 35 or bounds.size.y < 65 or bounds.position.x < 4 or bounds.end.x > 124 or bounds.end.y < 125:
 			return []
+		# Preserve the known V1 ground-ball crop in unused frame zero only.
+		# The other poses need transparent head/hand clearance; after the
+		# pickup, boots must also remain close to the authored footline.
+		if bounds.position.y < 2 or (i > 0 and bounds.end.y > 142):
+			return []
+		if i >= 2 and bounds.end.y > FOOTLINE + 3:
+			return []
 		_adapt_current_kit(crop, team_id)
 		crops.append(crop)
 	for crop in crops:

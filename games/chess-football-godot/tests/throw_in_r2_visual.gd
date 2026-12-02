@@ -30,6 +30,13 @@ func _initialize() -> void:
 			FileAccess.get_file_as_bytes(file_path), meta, ChessFootballThrowInR2.ROOT
 		)
 		assert(decoded != null, "Real published throw WebP failed runtime verification")
+		# Reject a clipped visible hand/head, clipped pickup ball or a
+		# post-pickup silhouette extending below the canonical boot line.
+		for point in [Vector2i(4 * 128 + 64, 0), Vector2i(128 + 64, 143), Vector2i(7 * 128 + 64, 138)]:
+			var damaged: Image = decoded.duplicate()
+			damaged.convert(Image.FORMAT_RGBA8)
+			damaged.set_pixel(point.x, point.y, Color.WHITE)
+			assert(ChessFootballThrowInR2.frames_from_image(damaged, team_id).is_empty())
 		var frames := ChessFootballThrowInR2.frames_from_image(decoded, team_id)
 		assert(frames.size() == 8, "Real published throw WebP geometry rejected")
 		stage._apply_verified_throw_in_frames(frames, team_id)
