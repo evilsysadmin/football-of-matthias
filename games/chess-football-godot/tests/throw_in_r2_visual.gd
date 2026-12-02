@@ -30,7 +30,7 @@ func _initialize() -> void:
 			FileAccess.get_file_as_bytes(file_path), meta, ChessFootballThrowInR2.ROOT
 		)
 		assert(decoded != null, "Real published throw WebP failed runtime verification")
-		var frames := ChessFootballThrowInR2.frames_from_image(decoded)
+		var frames := ChessFootballThrowInR2.frames_from_image(decoded, team_id)
 		assert(frames.size() == 8, "Real published throw WebP geometry rejected")
 		stage._apply_verified_throw_in_frames(frames, team_id)
 		assert(stage._throw_in_r2_loaded.has(team_id))
