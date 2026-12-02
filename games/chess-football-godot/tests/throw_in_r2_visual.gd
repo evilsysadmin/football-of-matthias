@@ -82,6 +82,24 @@ func _initialize() -> void:
 			assert(delayed_sprite.animation != ChessFootballThrowInR2.ANIMATION)
 			print("FOOTBALL_XI_THROW_LATE_R2_OK")
 		assert(stage._throw_in_r2_loaded.has(team_id))
+		# Both the immediate and delayed installers must warm the exact
+		# identity used by the live sprite, not a temporary decoded bank.
+		for athlete: Footballer in game.teams[team_id]:
+			if athlete.role == "keeper":
+				continue
+			var live_sprite: AnimatedSprite3D = stage.player_sprites[athlete.get_instance_id()]
+			var bank := live_sprite.sprite_frames
+			var identity: int = (
+				bank.get_frame_texture(ChessFootballThrowInR2.ANIMATION, 0).get_instance_id()
+				if stage._dense_live_outfield_installed and bank.has_animation(&"fall_recover")
+				else bank.get_instance_id()
+			)
+			var tone_key := "%d:%s" % [identity, String(ChessFootballThrowInR2.ANIMATION)]
+			assert(stage.tone_gain_cache.has(tone_key), "Throw-in tone cache is cold after installation")
+			var gain: float = stage.tone_gain_cache[tone_key]
+			assert(gain >= 0.88 and gain <= 1.12)
+			assert(is_equal_approx(gain, stage._tonal_view_gain_for(bank, ChessFootballThrowInR2.ANIMATION)))
+	print("FOOTBALL_XI_THROW_TONE_PREWARM_OK clubs=2")
 
 	for team_id in range(2):
 		game.kickoff_active = false
