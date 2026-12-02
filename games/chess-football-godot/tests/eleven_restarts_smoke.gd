@@ -192,7 +192,12 @@ func _initialize() -> void:
 				teammate.xi_collision_down_seconds = 0.5
 			for kind in ["SAQUE DE BANDA", "CÓRNER", "SAQUE DE PUERTA", "FALTA"]:
 				assert(game._restart_receiver(0, current_thrower, kind) == null)
+			# Directional restarts use the uncharged target scorer. Check
+			# availability independently of the charged-pass distance intent.
+			var manual_direction := (recipient.global_position - current_thrower.global_position).normalized()
+			assert(game._best_directional_pass_target(current_thrower, manual_direction) == null)
 			recipient.xi_collision_down_seconds = 0.0
+			assert(game._best_directional_pass_target(current_thrower, manual_direction) == recipient)
 			for kind in ["SAQUE DE BANDA", "CÓRNER", "SAQUE DE PUERTA", "FALTA"]:
 				assert(game._restart_receiver(0, current_thrower, kind) == recipient)
 			for teammate: Footballer in previous_down.keys():
