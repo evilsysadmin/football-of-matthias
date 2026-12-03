@@ -1600,7 +1600,13 @@ func contextual_help_text(touch: bool = false) -> String:
 	if kickoff_active or goal_restart_active:
 		return "REANUDACIÓN · espera al saque" if touch else "REANUDACIÓN · espera al saque · V vista · ESC menú"
 	if controlled != null and controlled.role == "keeper":
-		return "PORTERO · joystick mueve · toca compañero para cambiar" if touch else "PORTERO · WASD mueve · Space pase · Enter despeja · Q/Tab vuelve al campo"
+		if controlled.keeper_dive_recovery_active():
+			return "PORTERO · recuperándose de la parada"
+		if ball != null and ball.carrier == controlled:
+			if not touch and pass_charging and pass_directional_charge:
+				return "PORTERO · WASD apunta · suelta Space para pasar"
+			return "PORTERO · joystick mueve · compañero: pase · portería: despeje" if touch else "PORTERO · WASD mueve · Space pase · Enter despeja · Q/Tab cambia"
+		return "PORTERO · joystick mueve · toca compañero para cambiar" if touch else "PORTERO · WASD mueve · Q/Tab vuelve al campo"
 	if ball == null or ball.carrier == null:
 		if not touch and xi_one_two_armed:
 			return "PARED PEDIDA · corre al hueco · la devolución puede ser interceptada"

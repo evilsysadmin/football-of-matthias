@@ -184,10 +184,15 @@ func _initialize() -> void:
 		assert(ball.carrier == keeper)
 		if team_id == 0:
 			assert(game.controlled == keeper, "Human XI save must transfer control")
+			if keeper.keeper_dive_recovery_active():
+				assert(game.contextual_help_text() == "PORTERO · recuperándose de la parada")
+				assert(game.contextual_help_text(true) == game.contextual_help_text())
 			# Let the genuine save recovery finish before testing movement.
 			keeper._process(2.0)
 			keeper.velocity = Vector2.ZERO
 			var save_start := keeper.global_position
+			assert("Space pase" in game.contextual_help_text())
+			assert("compañero: pase" in game.contextual_help_text(true))
 			Input.action_press("move_right")
 			for tick in range(8):
 				# CharacterBody2D.move_and_slide uses the engine's frame
@@ -216,6 +221,7 @@ func _initialize() -> void:
 			Input.action_press("pass_ball")
 			game._handle_human(0.10)
 			assert(game.pass_charging and ball.carrier == keeper)
+			assert("suelta Space" in game.contextual_help_text())
 			Input.action_release("pass_ball")
 			game._handle_human(1.0 / 60.0)
 			assert(ball.carrier == null)
@@ -243,6 +249,8 @@ func _initialize() -> void:
 			assert(game.mobile_activate_teammate(keeper))
 			game._restore_outfield_control_after_keeper_release()
 			assert(game.controlled == keeper, "Explicit touch selection stays manual without possession")
+			assert(not "Space pase" in game.contextual_help_text())
+			assert("toca compañero para cambiar" in game.contextual_help_text(true))
 			game._select_player(controlled_before)
 		else:
 			assert(game.controlled == controlled_before)
