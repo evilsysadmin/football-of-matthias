@@ -6381,7 +6381,9 @@ func _arrange_xi_restart_formation(kind: String) -> void:
 	for teammate in teams[set_piece_team_id]:
 		if teammate != set_piece_player:
 			_place_restart_player(teammate, teammate.home_position)
-		if teammate != set_piece_player and teammate.role != "keeper" and not teammate.sent_off:
+		# Do not reserve a nearby outlet for a player who cannot receive.
+		# Fallen players retain their ordinary home placement and timer.
+		if teammate != set_piece_player and teammate.role != "keeper" and not teammate.sent_off and teammate.xi_collision_down_seconds <= 0.0:
 			candidates.append(teammate)
 	var inward_y := 1.0 if set_piece_spot.y < center.y else -1.0
 	var slots: Array[Vector2] = [
