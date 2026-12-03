@@ -223,6 +223,10 @@ func _initialize() -> void:
 			# An explicit touch cannot commit a throw to a receiver who fell
 			# during the dead ball. Keep the same ready throw and physical ball.
 			recipient.xi_collision_down_seconds = 0.5
+			assert(not game.mobile_begin_context_pass(recipient),
+				"Touch must not offer an already fallen XI restart receiver")
+			assert(game.set_piece_touch_target == null)
+			assert(not game.mobile_release_context_pass())
 			assert(not game._release_outfield_set_piece(recipient))
 			assert(game.set_piece_active and game.xi_throw_phase == "ready")
 			assert(game.ball.carrier == current_thrower)
@@ -248,7 +252,16 @@ func _initialize() -> void:
 				teammate.xi_collision_down_seconds = float(previous_down[teammate])
 			recipient.xi_collision_down_seconds = 0.0
 			var target: Vector2 = recipient.global_position
-			assert(game._release_outfield_set_piece(recipient))
+			assert(game.mobile_begin_context_pass(recipient))
+			# Revalidate after the gesture as well: availability can change
+			# between touch-down and release.
+			recipient.xi_collision_down_seconds = 0.5
+			assert(not game.mobile_release_context_pass())
+			assert(game.human_set_piece_available() and game.ball.carrier == current_thrower)
+			assert(game.set_piece_touch_target == null)
+			recipient.xi_collision_down_seconds = 0.0
+			assert(game.mobile_begin_context_pass(recipient))
+			assert(game.mobile_release_context_pass())
 			assert(game.xi_throw_direction.is_equal_approx((target - line).normalized()))
 			assert(is_equal_approx(game.xi_throw_power, game.xi_throw_power_for_distance(distance)))
 			game._update_set_piece(game.XI_THROW_WINDUP_SECONDS + 0.01)

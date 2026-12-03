@@ -76,9 +76,13 @@ func _initialize() -> void:
 		if team_id == 0:
 			# The full AI loop would immediately distribute to this safe
 			# outlet if input ownership had not transferred.
+			keeper.velocity = Vector2.ZERO
 			var claim_start := keeper.global_position
 			Input.action_press("move_up")
 			for tick in range(8):
+				# CharacterBody2D.move_and_slide uses the engine's frame
+				# delta, not the argument passed to our movement helper.
+				await physics_frame
 				game._handle_human(1.0 / 60.0)
 				game._update_ai(1.0 / 60.0)
 				ball.tick_ball(1.0 / 60.0)
@@ -186,6 +190,9 @@ func _initialize() -> void:
 			var save_start := keeper.global_position
 			Input.action_press("move_right")
 			for tick in range(8):
+				# CharacterBody2D.move_and_slide uses the engine's frame
+				# delta, not the argument passed to our movement helper.
+				await physics_frame
 				game._handle_human(1.0 / 60.0)
 				game._update_ai(1.0 / 60.0)
 				ball.tick_ball(1.0 / 60.0)
