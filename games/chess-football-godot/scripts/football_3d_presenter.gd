@@ -5670,6 +5670,18 @@ func _sync_camera(delta: float, mode: String) -> void:
 		):
 			wanted_position.y *= XI_RETRO_HD_HEIGHT_MULTIPLIER
 			wanted_fov += XI_RETRO_HD_EXTRA_FOV
+			# During the real goal celebration, ease toward the scored-on end.
+			# This is a live presentation shot, not a replay: no clock extension,
+			# state rewind, input change, or new simulation event. Release the
+			# composition before the next kickoff and keep the near-line guard.
+			if match_node.goal_restart_active and absf(focus.x) > field_width * 0.40:
+				var remaining: float = float(match_node.goal_restart_seconds_remaining)
+				var duration: float = float(match_node.GOAL_CELEBRATION_SECONDS)
+				var goal_mix: float = smoothstep(0.0, 0.35, remaining) * smoothstep(0.0, 0.30, duration - remaining)
+				var goal_x: float = clampf(focus.x, -camera_x_limit, camera_x_limit)
+				wanted_position.x = lerpf(wanted_position.x, goal_x, goal_mix)
+				wanted_position.y *= lerpf(1.0, 0.94, goal_mix)
+				wanted_fov += 1.5 * goal_mix
 		var restart_look_z := broadcast_restart_look_z(
 			bool(match_node.set_piece_active),
 			int(match_node.set_piece_team_id),
