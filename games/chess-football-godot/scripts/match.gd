@@ -1302,6 +1302,8 @@ func _create_pause_menu(hud: CanvasLayer) -> void:
 	var view_button := _menu_button("CAMBIAR VISTA")
 	view_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	view_button.pressed.connect(_menu_change_view)
+	if match_team_size == 11:
+		view_button.tooltip_text = "Broadcast → Táctica → Retro HD → Broadcast"
 	settings_row.add_child(view_button)
 	pause_sfx_button = _menu_button("SFX: SÍ")
 	pause_sfx_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1321,7 +1323,7 @@ func _create_pause_menu(hud: CanvasLayer) -> void:
 	actions_row.add_child(lineup_button)
 
 	var hint := Label.new()
-	hint.text = "ESC · cerrar menú"
+	hint.text = "Vistas: Broadcast / Táctica / Retro HD · ESC" if match_team_size == 11 else "ESC · cerrar menú"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.62))
 	box.add_child(hint)
@@ -1463,7 +1465,20 @@ func _toggle_match_sfx() -> void:
 	pause_sfx_button.text = "SFX: SÍ" if audio_fx.sfx_enabled else "SFX: NO"
 
 func _menu_change_view() -> void:
-	_toggle_camera_mode()
+	# Touch-friendly cycle using the existing pause-menu control. Preserve
+	# V's two-view toggle and B's opt-in behavior for keyboard players.
+	if match_team_size == 11:
+		if camera_mode == CAMERA_MODE_TACTICAL:
+			retro_hd_camera = true
+			camera_mode = CAMERA_MODE_BROADCAST
+		elif retro_hd_camera:
+			retro_hd_camera = false
+			camera_mode = CAMERA_MODE_BROADCAST
+		else:
+			camera_mode = CAMERA_MODE_TACTICAL
+		camera_hint_seconds = 4.5
+	else:
+		_toggle_camera_mode()
 	if not halftime_active:
 		_toggle_pause_menu()
 
