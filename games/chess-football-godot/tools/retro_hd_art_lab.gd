@@ -116,7 +116,7 @@ func _run() -> void:
 			# camera settings are otherwise identical between screenshots.
 			var feet_delta := float(ChessFootballSpriteBank.frame_bottom(next) - ChessFootballSpriteBank.frame_bottom(current))
 			var shift := feet_delta * driver.pixel_size * driver.scale.y
-			var right := presenter.camera.global_transform.basis.x.normalized() as Vector3
+			var right: Vector3 = presenter.camera.global_transform.basis.x.normalized()
 			right.y = 0.0
 			right = right.normalized()
 			var up := Vector3.UP * cos(driver.rotation.z) - right * sin(driver.rotation.z)
@@ -124,7 +124,8 @@ func _run() -> void:
 	if replacements.size() != 20:
 		_fail("expected exactly 20 outfield players")
 		return
-	if await _capture(output.path_join("01-dense-baseline.png")) != OK:
+	var baseline_error: Error = await _capture(output.path_join("01-dense-baseline.png"))
+	if baseline_error != OK:
 		_fail("baseline capture failed")
 		return
 	for entry in replacements:
@@ -132,7 +133,8 @@ func _run() -> void:
 		var material := quad.material_override as StandardMaterial3D
 		material.albedo_texture = entry["texture"]
 		quad.global_position += entry["shift"]
-	if await _capture(output.path_join("02-retro-hd-v0-concept.png")) != OK:
+	var concept_error: Error = await _capture(output.path_join("02-retro-hd-v0-concept.png"))
+	if concept_error != OK:
 		_fail("concept capture failed")
 		return
 	print("RETRO_HD_LAB_CAPTURE_OK outfield=20 keepers=unchanged")
