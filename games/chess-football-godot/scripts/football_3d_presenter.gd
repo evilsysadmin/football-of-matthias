@@ -1778,6 +1778,7 @@ shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 
 uniform vec4 stripe_color : source_color;
+uniform float retro_hd_turf = 0.0;
 varying vec2 turf_coordinate;
 
 void vertex() {
@@ -1791,6 +1792,17 @@ void fragment() {
 	float fiber = sin(turf_coordinate.x * 8.6 + turf_coordinate.y * 2.8)
 		* sin(turf_coordinate.y * 7.4);
 	float variation = 1.0 + 0.060 * broad + 0.014 * fiber;
+	// World-space, low-contrast grass grain. Fade fine detail at distance
+	// to avoid crawling patterns when the broadcast camera pans or zooms.
+	if (retro_hd_turf > 0.5) {
+		vec2 footprint = fwidth(turf_coordinate);
+		float fine_visibility = 1.0 - smoothstep(0.06, 0.20, max(footprint.x, footprint.y));
+		float grain = sin(turf_coordinate.x * 17.0 + turf_coordinate.y * 11.0)
+			* sin(turf_coordinate.y * 19.0 - turf_coordinate.x * 3.0);
+		float mowing = sin(turf_coordinate.y * 3.6 + sin(turf_coordinate.x * 0.7));
+		variation = 1.0 + 0.045 * broad + 0.018 * mowing
+			+ fine_visibility * (0.012 * fiber + 0.012 * grain);
+	}
 	// Narrow, softened wear in the two goalmouths; never cover pitch lines.
 	float wear = smoothstep(12.7, 16.7, abs(turf_coordinate.x))
 		* (1.0 - smoothstep(0.9, 3.2, abs(turf_coordinate.y)));
@@ -1819,6 +1831,13 @@ void fragment() {
 			"stripe_color",
 			Color(0.150, 0.299, 0.140) if i % 2 == 0 else Color(0.185, 0.347, 0.159),
 		)
+		# XI-only palette pass: retain the calibrated 5v5 material unchanged.
+		if match_node.match_team_size == 11:
+			turf_material.set_shader_parameter("retro_hd_turf", 1.0)
+			turf_material.set_shader_parameter(
+				"stripe_color",
+				Color(0.165, 0.340, 0.120) if i % 2 == 0 else Color(0.215, 0.414, 0.155),
+			)
 		stripe.material_override = turf_material
 		stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(stripe)
