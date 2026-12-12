@@ -2310,6 +2310,14 @@ func _add_crowd() -> void:
 				shirt = Color(0.69, 0.53, 0.18)
 			elif palette == 5:
 				shirt = Color(0.55, 0.59, 0.65)
+			if match_node.match_team_size == 11:
+				# Recognizable home/away sections, with neutral clothing mixed
+				# in. Deterministic: never consume the simulation's RNG.
+				var section_pattern := (seat * 7 + row * 11) % 13
+				if section_pattern < 8:
+					shirt = Color(0.17, 0.39, 0.68) if seat < 22 else Color(0.56, 0.19, 0.25)
+				var tone := 0.86 + float((seat * 3 + row * 7) % 9) * 0.025
+				shirt = Color(shirt.r * tone, shirt.g * tone, shirt.b * tone, shirt.a)
 			body_colors.append(shirt)
 			head_colors.append(
 				Color(0.49, 0.34, 0.26) if (seat + row) % 3 == 0
@@ -2319,10 +2327,21 @@ func _add_crowd() -> void:
 	bodies.instance_count = crowd_positions.size()
 	heads.instance_count = crowd_positions.size()
 	for i in range(crowd_positions.size()):
-		bodies.set_instance_transform(i, Transform3D(Basis.IDENTITY, crowd_positions[i]))
+		var body_position := crowd_positions[i]
+		var body_basis := Basis.IDENTITY
+		var head_offset := Vector3(0.0, 0.18, 0.0)
+		if match_node.match_team_size == 11:
+			# Slight silhouette differences, not duplicated identical torsos.
+			# Anchor the body bottom; keep the head attached at every scale.
+			var height_scale := 0.92 + float((i * 7) % 11) * 0.016
+			var width_scale := 0.94 + float((i * 3) % 7) * 0.020
+			body_basis = Basis.from_scale(Vector3(width_scale, height_scale, 1.0))
+			body_position.y += 0.12 * (height_scale - 1.0)
+			head_offset.y *= height_scale
+		bodies.set_instance_transform(i, Transform3D(body_basis, body_position))
 		bodies.set_instance_color(i, body_colors[i])
 		heads.set_instance_transform(
-			i, Transform3D(Basis.IDENTITY, crowd_positions[i] + Vector3(0.0, 0.18, 0.0))
+			i, Transform3D(Basis.IDENTITY, body_position + head_offset)
 		)
 		heads.set_instance_color(i, head_colors[i])
 	_add_crowd_instances("GrandstandCrowdBodies", bodies)
