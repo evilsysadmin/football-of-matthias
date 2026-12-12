@@ -279,6 +279,13 @@ var penalty_camera_target: Vector3 = Vector3.ZERO
 var ad_default_messages: Array[String] = []
 var ad_default_accents: Array[Color] = []
 var ad_last_goal_team: int = -1
+# Visual-only grandstand celebration. Resting transforms are captured once.
+var xi_crowd_bodies: MultiMesh
+var xi_crowd_heads: MultiMesh
+var xi_crowd_body_rest: Array[Transform3D] = []
+var xi_crowd_head_rest: Array[Transform3D] = []
+var xi_crowd_reacting_team: int = -1
+var xi_crowd_reaction_phase: int = -1
 
 func _request_animated_idle_from_r2() -> void:
 	if not OS.has_feature("web"):
@@ -2310,6 +2317,14 @@ func _add_crowd() -> void:
 		heads.set_instance_color(i, head_colors[i])
 	_add_crowd_instances("GrandstandCrowdBodies", bodies)
 	_add_crowd_instances("GrandstandCrowdHeads", heads)
+	if match_node.match_team_size == 11:
+		xi_crowd_bodies = bodies
+		xi_crowd_heads = heads
+		xi_crowd_body_rest.clear()
+		xi_crowd_head_rest.clear()
+		for i in range(bodies.instance_count):
+			xi_crowd_body_rest.append(bodies.get_instance_transform(i))
+			xi_crowd_head_rest.append(heads.get_instance_transform(i))
 
 	# Warm, unlit tread edges give both stair aisles depth without extra lights.
 	# No light/shadow changes on the playing field or canonical player sprites.
@@ -2336,6 +2351,37 @@ func _add_crowd() -> void:
 	tread_instance.material_override = amber
 	tread_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(tread_instance)
+
+func _sync_xi_crowd_goal_reaction() -> void:
+	if xi_crowd_bodies == null or xi_crowd_heads == null:
+		return
+	# Reuse the real goal announcement and restart clock. No wall-clock
+	# animation, simulation RNG, or synthetic events. Pausing freezes it.
+	var team: int = ad_last_goal_team if match_node.goal_restart_active else -1
+	var phase: int = (
+		ceili(maxf(0.0, float(match_node.goal_restart_seconds_remaining)) * 3.0)
+		if team >= 0 else -1
+	)
+	if team == xi_crowd_reacting_team and phase == xi_crowd_reaction_phase:
+		return
+	var previous_team := xi_crowd_reacting_team
+	xi_crowd_reacting_team = team
+	xi_crowd_reaction_phase = phase
+	# Only phase edges update transforms, never each rendered frame.
+	# Shift each selected body/head pair together from its exact rest pose.
+	# The split follows the second aisle and the supporter color sections.
+	for i in range(xi_crowd_body_rest.size()):
+		var body := xi_crowd_body_rest[i]
+		var sector := 0 if body.origin.x < field_width * 0.14 else 1
+		if sector != team and sector != previous_team:
+			continue
+		var head := xi_crowd_head_rest[i]
+		if sector == team and phase > 0 and (i + phase) % 3 == 0:
+			body.origin.y += 0.15
+			head.origin.y += 0.15
+		xi_crowd_bodies.set_instance_transform(i, body)
+		xi_crowd_heads.set_instance_transform(i, head)
+
 
 func _add_crowd_instances(label: String, instances: MultiMesh) -> void:
 	var node := MultiMeshInstance3D.new()
@@ -3203,6 +3249,7 @@ func sync_presentation(delta: float, mode: String) -> void:
 	# yesterday's interpolated pose; otherwise footballers visibly pulse.
 	_sync_camera(delta, mode)
 	_sync_goal_ad_panels()
+	_sync_xi_crowd_goal_reaction()
 	# A single read-only lookup for all 22 foot rings (no repeated target
 	# selection, distance ranking or CPU work in the render loop).
 	var charged_receiver: Footballer = (
