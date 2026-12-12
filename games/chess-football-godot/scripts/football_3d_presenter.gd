@@ -4080,12 +4080,18 @@ func sync_presentation(delta: float, mode: String) -> void:
 
 # The stable team/roster order is used instead of dictionary iteration.
 # Record actual presentation-space positions and visibility, not simulated
-# guesses. This first layer does not yet contain poses, textures or playback.
+# guesses. Capture the actual raster pose alongside the root positions;
+# texture references are private, never copied or read back from the GPU.
 func _append_xi_replay_positions() -> void:
 	if ball_node == null:
 		return
 	var positions := PackedVector3Array()
 	positions.resize(23)
+	var body_transforms: Array[Transform3D] = []
+	var body_sizes := PackedVector2Array()
+	var body_colors := PackedColorArray()
+	var body_flags := PackedInt32Array()
+	var body_textures: Array[Texture2D] = []
 	var visible_mask: int = 0
 	var slot: int = 0
 	for team in match_node.teams:
@@ -4093,7 +4099,28 @@ func _append_xi_replay_positions() -> void:
 			var proxy: Node3D = player_nodes.get(athlete.get_instance_id())
 			if proxy == null or slot >= 22:
 				return
+			var quad: MeshInstance3D = xi_raster_meshes.get(athlete.get_instance_id())
+			if quad == null:
+				return
+			var panel := quad.mesh as QuadMesh
+			var material := quad.material_override as StandardMaterial3D
+			if panel == null or material == null or material.albedo_texture == null:
+				return
 			positions[slot] = proxy.position
+			body_transforms.append(quad.global_transform)
+			body_sizes.append(panel.size)
+			body_colors.append(material.albedo_color)
+			# bits 0/1/2: horizontal mirror, depth test disabled, body visible.
+			# Higher bits: actual billboard mode, including fallen poses.
+			var flags: int = int(material.billboard_mode) << 3
+			if material.uv1_scale.x < 0.0:
+				flags |= 1
+			if material.no_depth_test:
+				flags |= 2
+			if quad.is_visible_in_tree():
+				flags |= 4
+			body_flags.append(flags)
+			body_textures.append(material.albedo_texture)
 			if proxy.visible:
 				visible_mask |= 1 << slot
 			slot += 1
@@ -4106,6 +4133,12 @@ func _append_xi_replay_positions() -> void:
 		"time": _xi_replay_clock,
 		"positions": positions,
 		"visible_mask": visible_mask,
+		"body_transforms": body_transforms,
+		"body_sizes": body_sizes,
+		"body_colors": body_colors,
+		"body_flags": body_flags,
+		"body_textures": body_textures,
+		"ball_transform": ball_node.global_transform,
 	})
 	while _xi_replay_rolling.size() > XI_REPLAY_MAX_SAMPLES or (
 		_xi_replay_rolling.size() > 1
@@ -4149,9 +4182,17 @@ func _capture_xi_replay_positions(delta: float) -> void:
 		_append_xi_replay_positions()
 
 
-# Read-only diagnostic/consumer boundary. No reference to live nodes escapes.
+# Diagnostic boundary: expose pose values and texture IDs, never mutable
+# texture resources. A future private replay renderer may reuse the refs.
 func debug_xi_replay_last_goal() -> Array[Dictionary]:
-	return _xi_replay_last_goal.duplicate(true)
+	var snapshots: Array[Dictionary] = _xi_replay_last_goal.duplicate(true)
+	for snapshot in snapshots:
+		var texture_ids := PackedInt64Array()
+		for texture: Texture2D in snapshot["body_textures"]:
+			texture_ids.append(texture.get_instance_id())
+		snapshot.erase("body_textures")
+		snapshot["body_texture_ids"] = texture_ids
+	return snapshots
 
 
 # Given a 2D movement (X along the field, Y across it), the matching 3D
