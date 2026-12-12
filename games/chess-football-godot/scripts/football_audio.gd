@@ -11,6 +11,12 @@ var sfx_enabled: bool = true
 var _variation_cursors: Dictionary = {}
 var _last_played_key: String = ""
 var _match_paused: bool = false
+# Opt-in from the XI match only. Missing licensed recordings mean silence.
+var recorded_crowd_enabled: bool = false
+const CROWD_RECORDING_ROOT := "res://assets/audio/crowd/"
+var _crowd_bed: AudioStreamPlayer
+var _crowd_reaction: AudioStreamPlayer
+var _crowd_recordings: Dictionary = {}
 
 
 func _ready() -> void:
@@ -20,6 +26,9 @@ func _ready() -> void:
 		add_child(player)
 		_players.append(player)
 	_build_streams()
+	if recorded_crowd_enabled:
+		_load_recorded_crowd()
+		_sync_recorded_crowd()
 
 # Match-only controls. Never mute the global bus or other application audio.
 func set_match_paused(paused: bool) -> void:
@@ -27,6 +36,7 @@ func set_match_paused(paused: bool) -> void:
 	if paused:
 		for player in _players:
 			player.stop()
+	_sync_recorded_crowd()
 
 
 func set_sfx_enabled(enabled: bool) -> void:
@@ -36,6 +46,7 @@ func set_sfx_enabled(enabled: bool) -> void:
 	if not enabled:
 		for player in _players:
 			player.stop()
+	_sync_recorded_crowd()
 
 
 func play_whistle() -> void:
@@ -57,24 +68,75 @@ func play_tackle(is_foul: bool = false) -> void:
 		_play_variant("tackle", ["tackle", "tackle_boot"], -2.5, 1.0)
 
 func play_close_miss() -> void:
-	# Tracked misses still drive the match, but no fake breathy crowd gasp.
-	pass
+	# A real recording is optional; never synthesize a crowd gasp.
+	_play_recorded_crowd("miss", -17.0)
 
 func play_keeper_save(spectacular: bool = false) -> void:
-	# Keep only the glove/dive impacts. Synthetic applause is removed.
+	# Preserve glove/dive impacts. Only an optional real recording adds applause.
 	if spectacular:
 		_play("save_dive", -2.0, 0.96)
+		_play_recorded_crowd("save", -16.0)
 	else:
 		_play("save", -3.0, 1.0)
 
 func play_goal() -> void:
-	# Short, clean score cue; never a synthetic crowd roar.
+	# Short, clean score cue; optional real crowd recording on its own voice.
 	_play_variant("goal", ["goal", "goal_alt"], -8.0, 1.0)
+	_play_recorded_crowd("goal", -12.0)
 
 func play_goal_frame(impact_speed: float, kind: String = "post") -> void:
 	var strength := clampf((impact_speed - 350.0) / 900.0, 0.0, 1.0)
 	_play("crossbar" if kind == "crossbar" else "post",
 		lerpf(-5.0, -0.4, strength), lerpf(1.08, 0.92, strength))
+	if impact_speed >= 350.0:
+		_play_recorded_crowd("miss", -17.0)
+
+# Separate voices preserve the existing ball/whistle pool and its diagnostics.
+# Only imported Ogg recordings are accepted. Nothing is downloaded at runtime.
+func _load_recorded_crowd() -> void:
+	for key in ["bed", "goal", "save", "miss"]:
+		var path := CROWD_RECORDING_ROOT + String(key) + ".ogg"
+		if not ResourceLoader.exists(path):
+			continue
+		var recording := load(path) as AudioStreamOggVorbis
+		if recording == null:
+			continue
+		var take := recording.duplicate() as AudioStreamOggVorbis
+		take.loop = key == "bed"
+		_crowd_recordings[key] = take
+	if _crowd_recordings.has("bed"):
+		_crowd_bed = AudioStreamPlayer.new()
+		_crowd_bed.name = "RecordedCrowdBed"
+		_crowd_bed.stream = _crowd_recordings["bed"]
+		_crowd_bed.volume_db = -26.0
+		add_child(_crowd_bed)
+	if _crowd_recordings.has("goal") or _crowd_recordings.has("save") or _crowd_recordings.has("miss"):
+		_crowd_reaction = AudioStreamPlayer.new()
+		_crowd_reaction.name = "RecordedCrowdReaction"
+		add_child(_crowd_reaction)
+
+
+func _sync_recorded_crowd() -> void:
+	if not sfx_enabled or _match_paused:
+		if _crowd_bed != null:
+			_crowd_bed.stop()
+		if _crowd_reaction != null:
+			_crowd_reaction.stop()
+		return
+	if _crowd_bed != null and not _crowd_bed.playing:
+		_crowd_bed.play()
+
+
+func _play_recorded_crowd(key: String, volume_db: float) -> void:
+	if not sfx_enabled or _match_paused or _crowd_reaction == null:
+		return
+	if not _crowd_recordings.has(key):
+		return
+	_crowd_reaction.stop()
+	_crowd_reaction.stream = _crowd_recordings[key]
+	_crowd_reaction.volume_db = volume_db
+	_crowd_reaction.play()
+
 
 func debug_stream_names() -> Array[String]:
 	var names: Array[String] = []
