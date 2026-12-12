@@ -72,10 +72,35 @@ func _initialize() -> void:
 	game.ball.global_position.y = center_y + ChessFootballMath.goal_half_width(eleven) + 30.0
 	game._check_goal()
 	assert(game.score == [0, 0])
+	# Opt-in replay capture is bounded, consumes real rendered positions,
+	# and freezes exactly once at the real goal transition.
+	game.retro_hd_camera = true
+	var replay: ChessFootball3DPresenter = game.presentation_3d
+	assert(replay != null)
+	game._update_3d_presentation(1.0 / 60.0)
+	for tick in range(360):
+		replay._capture_xi_replay_positions(1.0 / 60.0)
+	assert(replay.debug_xi_replay_last_goal().is_empty())
 	game.ball.global_position.y = center_y
 	game._check_goal()
 	assert(game.score == [1, 0] and game.goal_restart_active)
 	assert(game.pending_restart_team_id == 1)
+	game._update_3d_presentation(1.0 / 60.0)
+	var clip: Array[Dictionary] = replay.debug_xi_replay_last_goal()
+	assert(clip.size() >= 50 and clip.size() <= 61)
+	assert(float(clip[-1]["time"]) - float(clip[0]["time"]) <= 4.0)
+	var last_positions: PackedVector3Array = clip[-1]["positions"]
+	assert(last_positions.size() == 23 and last_positions[22] == replay.ball_node.position)
+	for tick in range(12):
+		replay._capture_xi_replay_positions(1.0 / 60.0)
+	assert(replay.debug_xi_replay_last_goal().size() == clip.size())
+	clip[0]["time"] = -100.0
+	assert(float(replay.debug_xi_replay_last_goal()[0]["time"]) >= 0.0)
+	assert(game.score == [1, 0] and game.pending_restart_team_id == 1)
+	game.retro_hd_camera = false
+	replay._capture_xi_replay_positions(0.0)
+	assert(replay.debug_xi_replay_last_goal().is_empty())
+	print("FOOTBALL_XI_REPLAY_CAPTURE_OK bounded=true goal_latched=true read_only=true opt_in=true")
 	# Same exact full-size geometry on the left side.
 	game.goal_restart_active = false
 	game.ball.global_position = Vector2(left_x - 22.0, center_y)

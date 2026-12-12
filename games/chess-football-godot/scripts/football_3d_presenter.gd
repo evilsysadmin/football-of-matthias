@@ -160,6 +160,16 @@ const XI_BALL_SHADOW_RADIUS := XI_BALL_VISUAL_RADIUS * (0.082 / 0.12)
 const LEGACY_BALL_VISUAL_RADIUS := 0.16
 const BALL_VISUAL_GROUND_CLEARANCE := ChessFootballMath.BALL_GROUND_CLEARANCE
 
+# Experimental position-only replay capture. Never owns live match state.
+const XI_REPLAY_SAMPLE_INTERVAL := 1.0 / 15.0
+const XI_REPLAY_WINDOW_SECONDS := 4.0
+const XI_REPLAY_MAX_SAMPLES := 61
+var _xi_replay_rolling: Array[Dictionary] = []
+var _xi_replay_last_goal: Array[Dictionary] = []
+var _xi_replay_clock: float = 0.0
+var _xi_replay_sample_clock: float = 0.0
+var _xi_replay_goal_latched: bool = false
+
 var match_node: Node
 var camera: Camera3D
 var player_nodes: Dictionary = {}
@@ -4063,6 +4073,85 @@ func sync_presentation(delta: float, mode: String) -> void:
 					match_node.penalty_preview_target(),
 					0.045,
 				)
+
+
+	_capture_xi_replay_positions(delta)
+
+
+# The stable team/roster order is used instead of dictionary iteration.
+# Record actual presentation-space positions and visibility, not simulated
+# guesses. This first layer does not yet contain poses, textures or playback.
+func _append_xi_replay_positions() -> void:
+	if ball_node == null:
+		return
+	var positions := PackedVector3Array()
+	positions.resize(23)
+	var visible_mask: int = 0
+	var slot: int = 0
+	for team in match_node.teams:
+		for athlete: Footballer in team:
+			var proxy: Node3D = player_nodes.get(athlete.get_instance_id())
+			if proxy == null or slot >= 22:
+				return
+			positions[slot] = proxy.position
+			if proxy.visible:
+				visible_mask |= 1 << slot
+			slot += 1
+	if slot != 22:
+		return
+	positions[22] = ball_node.position
+	if ball_node.visible:
+		visible_mask |= 1 << 22
+	_xi_replay_rolling.append({
+		"time": _xi_replay_clock,
+		"positions": positions,
+		"visible_mask": visible_mask,
+	})
+	while _xi_replay_rolling.size() > XI_REPLAY_MAX_SAMPLES or (
+		_xi_replay_rolling.size() > 1
+		and _xi_replay_clock - float(_xi_replay_rolling[0]["time"]) > XI_REPLAY_WINDOW_SECONDS
+	):
+		_xi_replay_rolling.pop_front()
+
+
+func _clear_xi_replay_rolling() -> void:
+	_xi_replay_rolling.clear()
+	_xi_replay_clock = 0.0
+	_xi_replay_sample_clock = 0.0
+
+
+func _capture_xi_replay_positions(delta: float) -> void:
+	if match_node.match_team_size != 11 or not bool(match_node.get("retro_hd_camera")):
+		_clear_xi_replay_rolling()
+		_xi_replay_last_goal.clear()
+		_xi_replay_goal_latched = false
+		return
+	if delta <= 0.0 or match_node.pause_menu_open:
+		return
+	if match_node.goal_restart_active:
+		if not _xi_replay_goal_latched:
+			_xi_replay_goal_latched = true
+			_xi_replay_clock += delta
+			_append_xi_replay_positions()
+			# Copy once at the real goal transition. No pose playback yet.
+			_xi_replay_last_goal = _xi_replay_rolling.duplicate(true) if _xi_replay_rolling.size() >= 2 else []
+			_clear_xi_replay_rolling()
+		return
+	_xi_replay_goal_latched = false
+	if match_node.kickoff_active or match_node.halftime_active or match_node.match_finished or match_node.set_piece_active:
+		_clear_xi_replay_rolling()
+		return
+	_xi_replay_clock += delta
+	_xi_replay_sample_clock += delta
+	if _xi_replay_rolling.is_empty() or _xi_replay_sample_clock >= XI_REPLAY_SAMPLE_INTERVAL:
+		# No catch-up samples after a slow frame: record only actual states.
+		_xi_replay_sample_clock = fmod(_xi_replay_sample_clock, XI_REPLAY_SAMPLE_INTERVAL)
+		_append_xi_replay_positions()
+
+
+# Read-only diagnostic/consumer boundary. No reference to live nodes escapes.
+func debug_xi_replay_last_goal() -> Array[Dictionary]:
+	return _xi_replay_last_goal.duplicate(true)
 
 
 # Given a 2D movement (X along the field, Y across it), the matching 3D
