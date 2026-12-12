@@ -1749,6 +1749,10 @@ func _build_environment() -> void:
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.40, 0.49, 0.62)
 	environment.ambient_light_energy = 0.82
+	# XI Retro HD: a softer, neutral sky fill instead of the cold arena cast.
+	# Keep the ambient energy and the number of lights unchanged.
+	if match_node.match_team_size == 11:
+		environment.ambient_light_color = Color(0.53, 0.59, 0.66)
 	world_environment.environment = environment
 	add_child(world_environment)
 
@@ -1756,6 +1760,11 @@ func _build_environment() -> void:
 	key_light.rotation_degrees = Vector3(-58.0, -28.0, 0.0)
 	key_light.light_color = Color(0.92, 0.95, 1.0)
 	key_light.light_energy = 1.42
+	if match_node.match_team_size == 11:
+		# Gentle afternoon sunlight. Preserve the existing shadow direction
+		# so stadium geometry and restart compositions remain predictable.
+		key_light.light_color = Color(1.0, 0.96, 0.86)
+		key_light.light_energy = 1.32
 	key_light.shadow_enabled = true
 	add_child(key_light)
 
@@ -1763,6 +1772,10 @@ func _build_environment() -> void:
 	warm_fill.rotation_degrees = Vector3(-42.0, 145.0, 0.0)
 	warm_fill.light_color = Color(1.0, 0.76, 0.48)
 	warm_fill.light_energy = 0.46
+	if match_node.match_team_size == 11:
+		# Subtle reflected light, rather than a saturated orange rim.
+		warm_fill.light_color = Color(0.92, 0.94, 1.0)
+		warm_fill.light_energy = 0.36
 	warm_fill.shadow_enabled = false
 	add_child(warm_fill)
 
@@ -2156,6 +2169,10 @@ func _add_floodlights() -> void:
 			lamp.position = Vector3(x, 4.90, z)
 			lamp.light_color = Color(0.84, 0.90, 1.0)
 			lamp.light_energy = 0.72
+			if match_node.match_team_size == 11:
+				# In daylight the floodlights are secondary, avoiding blue
+				# pools across the grass and bright corners.
+				lamp.light_energy = 0.24
 			lamp.omni_range = 12.0
 			lamp.shadow_enabled = false
 			add_child(lamp)
