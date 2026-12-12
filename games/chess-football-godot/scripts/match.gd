@@ -1041,6 +1041,7 @@ func _update_performance_overlay(delta: float) -> void:
 
 func _create_audio() -> void:
 	audio_fx = FootballAudio.new()
+	audio_fx.recorded_crowd_enabled = match_team_size == 11
 	add_child(audio_fx)
 
 func _create_3d_presentation() -> void:
