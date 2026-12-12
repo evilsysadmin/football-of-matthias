@@ -2120,6 +2120,43 @@ func _add_far_roof() -> void:
 		_add_box(Vector3(x, 1.75, roof_z + 0.55), Vector3(0.11, 3.0, 0.11), Color(0.20, 0.22, 0.24))
 		_add_box(Vector3(x, 3.03, roof_z + 0.10), Vector3(0.10, 0.10, 1.05), Color(0.20, 0.22, 0.24))
 
+	if match_node.match_team_size == 11:
+		_add_xi_supporter_banners(roof_z)
+
+
+func _add_xi_supporter_banners(roof_z: float) -> void:
+	# Three static cloth-style signs mounted on the front roof fascia,
+	# behind the playing surface and above the seated crowd.
+	# Keep them distinct from the pitch-side, goal-reactive advertising.
+	var messages: Array[String] = ["FORZA MATTHIAS", "FOOTBALL OF MATTHIAS", "REAL ENROQUE"]
+	var colors: Array[Color] = [
+		Color(0.09, 0.23, 0.43), Color(0.12, 0.15, 0.19), Color(0.43, 0.10, 0.15),
+	]
+	var inks: Array[Color] = [
+		Color(0.91, 0.94, 1.0), Color(0.93, 0.77, 0.41), Color(1.0, 0.91, 0.87),
+	]
+	var width := minf(4.5, field_width * 0.22)
+	for i in range(messages.size()):
+		var x := float(i - 1) * field_width * 0.29
+		var z := roof_z + 1.225
+		var banner := _add_box(Vector3(x, 3.13, z), Vector3(width, 0.34, 0.035), colors[i])
+		banner.name = "XISupporterBanner_%d" % i
+		banner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var cloth := banner.material_override as StandardMaterial3D
+		cloth.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var lettering := Label3D.new()
+		lettering.name = "XISupporterBannerText_%d" % i
+		lettering.text = messages[i]
+		lettering.font_size = 48
+		lettering.pixel_size = minf(0.0040, width / 640.0)
+		lettering.outline_size = 0
+		lettering.modulate = inks[i]
+		lettering.shaded = false
+		lettering.no_depth_test = false
+		lettering.position = Vector3(x, 3.13, z + 0.025)
+		add_child(lettering)
+
+
 func _add_benches() -> void:
 	# The benches used to sit directly in the playable near-touchline
 	# camera foreground. Keep their actual geometry and dimensions, but park
