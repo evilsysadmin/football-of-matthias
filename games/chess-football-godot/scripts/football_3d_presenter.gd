@@ -50,6 +50,10 @@ const BROADCAST_DEPTH := 17.8
 const XI_BROADCAST_HEIGHT_SCALE := 1.44
 const XI_BROADCAST_DEPTH_SCALE := 1.70
 const XI_BROADCAST_FOV := 41.0
+# Optional ISS-inspired steeper oblique live view. Keep the same screen axes,
+# horizontal follow, restart compositions and camera depth.
+const XI_RETRO_HD_HEIGHT_MULTIPLIER := 1.26
+const XI_RETRO_HD_EXTRA_FOV := 1.25
 # Extra horizontal room on wider screens allows a slightly closer XI lens.
 # Keep 16:9 unchanged and retain the safe wide lens for restarts/corner release.
 const XI_BROADCAST_WIDE_FOV := 37.5
@@ -5526,6 +5530,16 @@ func _sync_camera(delta: float, mode: String) -> void:
 				bool(match_node.set_piece_active) or easing_corner_release,
 			) if match_node.match_team_size == 11 else 37.5
 		)
+		# Apply the optional live angle BEFORE the existing near-line guard.
+		# Restarts, penalty cinematics and corner release keep their proven poses.
+		if (
+			match_node.match_team_size == 11
+			and bool(match_node.get("retro_hd_camera"))
+			and not match_node.set_piece_active
+			and not easing_corner_release and penalty_camera_mix < 0.01
+		):
+			wanted_position.y *= XI_RETRO_HD_HEIGHT_MULTIPLIER
+			wanted_fov += XI_RETRO_HD_EXTRA_FOV
 		var restart_look_z := broadcast_restart_look_z(
 			bool(match_node.set_piece_active),
 			int(match_node.set_piece_team_id),

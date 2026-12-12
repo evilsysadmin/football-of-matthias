@@ -463,6 +463,8 @@ var halftime_active: bool = false
 var match_half: int = 1
 var opening_kickoff_team: int = 0
 var camera_mode: String = CAMERA_MODE_BROADCAST
+# Optional presentation-only broadcast angle. V retains its two-view cycle.
+var retro_hd_camera: bool = false
 var last_goal_text: String = ""
 var camera_hint_seconds: float = 4.5
 # Brief confirmation of successful local actions in the existing camera-hint slot.
@@ -886,6 +888,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	# F2 remains available when Firefox reserves F3 for Find Next.
 	if event.keycode in [KEY_F2, KEY_F3] and match_team_size == 11:
 		_toggle_performance_overlay()
+		get_viewport().set_input_as_handled()
+	elif event.keycode == KEY_B and match_team_size == 11 and not pause_menu_open:
+		retro_hd_camera = not retro_hd_camera
+		camera_mode = CAMERA_MODE_BROADCAST
+		camera_hint_seconds = 4.5
 		get_viewport().set_input_as_handled()
 	elif event.keycode == KEY_ESCAPE:
 		_toggle_pause_menu()
@@ -1764,7 +1771,10 @@ func _refresh_hud() -> void:
 	if action_feedback_seconds > 0.0 and last_goal_text.is_empty():
 		view_text = action_feedback_text
 	elif camera_hint_seconds > 0.0:
-		view_text = "VISTA · BROADCAST 3D" if camera_mode == CAMERA_MODE_BROADCAST else "VISTA · TÁCTICA AÉREA"
+		if camera_mode == CAMERA_MODE_BROADCAST:
+			view_text = "VISTA · RETRO HD" if retro_hd_camera else "VISTA · BROADCAST 3D"
+		else:
+			view_text = "VISTA · TÁCTICA AÉREA"
 	if view_label.text != view_text:
 		view_label.text = view_text
 	if goal_label.text != last_goal_text:
