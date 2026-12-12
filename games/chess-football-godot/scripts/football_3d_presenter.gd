@@ -2813,16 +2813,26 @@ func _soft_contact_shadow_material() -> ShaderMaterial:
 	shader.code = """shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 uniform float strength : hint_range(0.0, 1.0) = 0.27;
+uniform float retro_hd_contact = 0.0;
 void fragment() {
 	vec2 offset = (UV - vec2(0.5)) * 2.0;
 	float distance_to_center = length(offset);
 	float feather = 1.0 - smoothstep(0.05, 1.0, distance_to_center);
 	ALBEDO = vec3(0.018, 0.025, 0.019);
 	ALPHA = feather * feather * strength;
+	if (retro_hd_contact > 0.5) {
+		// Compact boot contact plus a wider, softer penumbra, within
+		// the existing quad. Keep the centre under the authored feet.
+		float core = 1.0 - smoothstep(0.02, 0.48, distance_to_center);
+		ALPHA = strength * (0.62 * feather * feather + 0.38 * core);
+	}
 }
 """
 	_contact_shadow_material = ShaderMaterial.new()
 	_contact_shadow_material.shader = shader
+	if match_node != null and match_node.match_team_size == 11:
+		_contact_shadow_material.set_shader_parameter("strength", 0.39)
+		_contact_shadow_material.set_shader_parameter("retro_hd_contact", 1.0)
 	return _contact_shadow_material
 
 
