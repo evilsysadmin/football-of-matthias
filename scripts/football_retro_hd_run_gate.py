@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+from statistics import median
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -20,6 +21,23 @@ from football_directional_art_gate import (
 W, H, FRAMES = 128, 144, 24
 TEAMS = ("fc_matthias", "real_enroque")
 VIEWS = ("front", "front_diagonal", "side", "back_diagonal", "back")
+
+
+def motion_diagnostics(steps: list[float]) -> dict:
+    """Review prompts, not evidence of physical contact or anatomical quality."""
+    if len(steps) != FRAMES:
+        raise ValueError("Expected one transition per frame, including wraparound")
+    internal_median = median(steps[:-1])
+    # Zero-based source index: 23 means frame 24 -> frame 1.
+    near_static = [i for i, delta in enumerate(steps) if delta <= 0.015]
+    jumps = [i for i, delta in enumerate(steps)
+             if delta >= 0.10 and delta > 2 * internal_median]
+    return {
+        "median_internal_delta": round(internal_median, 4),
+        "near_static_transition_indices": near_static,
+        "abrupt_transition_indices": jumps,
+        "loop_seam_outlier": FRAMES - 1 in jumps,
+    }
 
 
 def inspect(sheet: Image.Image) -> dict:
@@ -64,6 +82,7 @@ def inspect(sheet: Image.Image) -> dict:
             "adjacent_silhouette_deltas": steps,
             "loop_seam_delta": steps[-1],
             "max_step_delta": max(steps),
+            **motion_diagnostics(steps),
         }
     return {"accepted_for_human_review": not problems,
             "problems": problems, "metrics": metrics}
@@ -83,9 +102,32 @@ def review_board(sheet: Image.Image, output: Path, team: str) -> None:
     board.convert("RGB").save(output, "PNG")
 
 
+def review_motion(sheets: dict[str, Image.Image], output_dir: Path) -> None:
+    """Exact source cells, native scale and common phase; no generated poses."""
+    for row, view in enumerate(VIEWS):
+        frames = []
+        for i in range(FRAMES):
+            board = Image.new("RGBA", (W * 2, H + 24), "#173126")
+            draw = ImageDraw.Draw(board)
+            draw.text((4, 4), "FC Matthias", fill="white")
+            draw.text((W + 4, 4), "Real Enroque", fill="white")
+            for club, team in enumerate(TEAMS):
+                cell = sheets[team].crop((i * W, row * H, (i + 1) * W, (row + 1) * H))
+                board.alpha_composite(cell, (club * W, 24))
+            frames.append(board)
+        frames[0].save(output_dir / f"retro-hd-run-{view}.png",
+                       save_all=True, append_images=frames[1:],
+                       duration=40, loop=0, disposal=0, blend=0)
+
+
 def run(candidate_dir: Path, output_dir: Path) -> dict:
     output_dir.mkdir(parents=True, exist_ok=True)
     results = {}
+    sheets = {}
+    # Reusing an output directory must never leave a previous motion proof
+    # looking like an accepted result for a rejected or incomplete pack.
+    for view in VIEWS:
+        (output_dir / f"retro-hd-run-{view}.png").unlink(missing_ok=True)
     for team in TEAMS:
         path = candidate_dir / f"{team}_retro_hd_run_24_candidate.webp"
         try:
@@ -93,11 +135,16 @@ def run(candidate_dir: Path, output_dir: Path) -> dict:
             result = inspect(sheet)
             result["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
             review_board(sheet, output_dir / f"{team}_run_review.png", team)
+            sheets[team] = sheet
         except (ArtworkRejected, OSError) as exc:
             result = {"accepted_for_human_review": False, "problems": [str(exc)]}
         results[team] = result
     accepted = all(result["accepted_for_human_review"] for result in results.values())
+    if accepted:
+        review_motion(sheets, output_dir)
     report = {"status": "HUMAN_REVIEW_REQUIRED" if accepted else "REJECTED",
+              "motion_review_fps": 25 if accepted else None,
+              "motion_review_files": [f"retro-hd-run-{view}.png" for view in VIEWS] if accepted else [],
               "runtime_activation": False, "human_review_approved": False,
               "teams": results}
     (output_dir / "retro-hd-run-report.json").write_text(
