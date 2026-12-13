@@ -136,25 +136,19 @@ func _initialize() -> void:
 						return
 					var material: StandardMaterial3D = stage.xi_raster_meshes[id].material_override
 					var source: Texture2D = driver.sprite_frames.get_frame_texture(wanted, driver.frame)
-					# Rear views render a roster-numbered COPY, not the raw
-					# atlas texture. Verify the exact source AND the existing
-					# derived texture contract without disabling dorsals.
-					var expected: Texture2D = stage._xi_numbered_rear_frame(player, source, wanted)
-					if material.albedo_texture != expected or stage._xi_frame_texture(player, driver) != source:
+					# Every view renders the raw atlas texture; rear views add the
+					# roster number as a separate layer of the same material.
+					if material.albedo_texture != source or stage._xi_frame_texture(player, driver) != source:
 						printerr("Wrong mesh texture ", club, " ", VIEWS[i])
 						quit(1)
 						return
+					var number: Dictionary = stage._xi_rear_number(player, source, wanted)
 					if VIEWS[i] in ["back", "back_diagonal"]:
-						if player.shirt_number >= 1 and player.shirt_number <= 99:
-							if expected == source or expected.get_size() != source.get_size():
-								printerr("Missing derived dorsal texture ", club, " ", VIEWS[i])
-								quit(1)
-								return
-							if expected.get_image().get_used_rect() != source.get_image().get_used_rect():
-								printerr("Dorsal changed source silhouette bounds ", club, " ", VIEWS[i])
-								quit(1)
-								return
-					elif expected != source:
+						if number.is_empty() or material.detail_albedo != number["texture"]:
+							printerr("Missing dorsal layer ", club, " ", VIEWS[i])
+							quit(1)
+							return
+					elif not number.is_empty() or material.detail_albedo != stage._blank_number():
 						printerr("Unexpected dorsal on non-rear view ", club, " ", VIEWS[i])
 						quit(1)
 						return

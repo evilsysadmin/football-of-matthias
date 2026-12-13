@@ -204,15 +204,14 @@ var tone_gain_cache: Dictionary = {}
 # Keep the 96 shared Dense rear source cells on the CPU. Painting one jersey
 # number per player must not read the same WebGL texture back from the GPU.
 var rear_shirt_source_image_cache: Dictionary = {}
-# Derived per-player rear-facing textures, cached on actual source frame ID
-# and physical roster number. Original local and signed R2 atlases remain
-# immutable. No extra per-player Label3D draw calls or text over faces.
-var rear_shirt_frame_cache: Dictionary = {}
-# The complete Dense rear and rear-diagonal run rows can be visible across
-# 22 distinct shirts (22 * 24 * 2 = 1056 textures). Keep both rows resident
-# with a small allowance for idle/turn poses; a 640-entry FIFO continuously
-# regenerated GPU textures during ordinary direction changes.
-const REAR_SHIRT_FRAME_CACHE_LIMIT := 1152
+# Where a shirt number goes on each rear frame, keyed by source frame, digits
+# and club. The frame itself is never copied: the number is the detail layer
+# of the same material, so mirroring the body does not mirror the digits.
+var rear_number_placements: Dictionary = {}
+# One texture per digits/ink/size, shared by every frame and player using it.
+var rear_number_textures: Dictionary = {}
+var _blank_number_texture: ImageTexture = null
+const NUMBER_CANVAS := Vector2i(128, 144)
 const XI_PIXEL_ALPHA_SCISSOR := 0.02
 const XI_PAINTED_ALPHA_SCISSOR := 0.40
 const SHIRT_DIGITS := {
@@ -1675,7 +1674,7 @@ func _install_bundled_dense_outfield() -> bool:
 		return false
 	tone_gain_cache.clear()
 	body_scale_cache.clear()
-	rear_shirt_frame_cache.clear()
+	rear_number_placements.clear()
 	rear_shirt_source_image_cache.clear()
 	_dense_live_outfield_installed = true
 	_prime_dense_visual_caches(rows)
@@ -1708,10 +1707,10 @@ func _prime_dense_visual_caches(rows: Dictionary) -> void:
 				if athlete.role == "keeper":
 					continue
 				for source: Texture2D in source_row:
-					_xi_numbered_rear_frame(athlete, source, StringName("run_" + view))
+					_xi_rear_number(athlete, source, StringName("run_" + view))
 	print("FOOTBALL_DENSE_VISUAL_CACHE_READY tones=%d rear_sources=%d numbered=%d ms=%d" % [
 		tone_gain_cache.size(), rear_shirt_source_image_cache.size(),
-		rear_shirt_frame_cache.size(), Time.get_ticks_msec() - started
+		rear_number_placements.size(), Time.get_ticks_msec() - started
 	])
 
 
@@ -2692,38 +2691,30 @@ static func xi_tactical_foot_anchor_offset(
 # itself, so they move/scale with the runner and cannot float off the shirt.
 # Front/side/pass frames and all source atlas ImageTextures remain untouched.
 # This is presentation only; neither roster scoring nor ball physics reads it.
-func _xi_numbered_rear_frame(
+# Returns {} when this frame shows no number, otherwise the shared number
+# texture and the ink rectangle in source-frame pixels.
+func _xi_rear_number(
 	player: Footballer, source: Texture2D, animation: StringName
-) -> Texture2D:
+) -> Dictionary:
 	if source == null or player.shirt_number < 1 or player.shirt_number > 99:
-		return source
+		return {}
 	var name := String(animation)
 	if not (name.ends_with("_back") or name.ends_with("_back_diagonal")):
-		return source
+		return {}
 	var key := str(source.get_instance_id()) + ":" + str(player.shirt_number) + ":" + str(player.team_id)
-	var cached: Texture2D = rear_shirt_frame_cache.get(key)
-	if cached != null:
-		return cached
+	if rear_number_placements.has(key):
+		return rear_number_placements[key]
 	var source_id: int = source.get_instance_id()
-	var source_image: Image = rear_shirt_source_image_cache.get(source_id)
-	if source_image == null:
-		source_image = source.get_image()
-		if source_image != null and not source_image.is_empty():
-			rear_shirt_source_image_cache[source_id] = source_image
-	if source_image == null or source_image.is_empty():
-		return source
-	# Godot resource images can share CPU pixel storage with their source.
-	# Always perform an explicit deep copy before setting ANY jersey pixel:
-	# subsequent frame retrieval must still read the unchanged atlas pixels.
-	var image: Image = source_image.duplicate() as Image
-	if image.has_mipmaps():
-		# Ink is painted at full size; smaller levels are rebuilt from it.
-		image.clear_mipmaps()
-	if image.get_format() != Image.FORMAT_RGBA8:
-		image.convert(Image.FORMAT_RGBA8)
+	var image: Image = rear_shirt_source_image_cache.get(source_id)
+	if image == null:
+		image = source.get_image()
+		if image != null and not image.is_empty():
+			rear_shirt_source_image_cache[source_id] = image
+	if image == null or image.is_empty():
+		return {}
 	var used: Rect2i = image.get_used_rect()
 	if used.size.y < 28 or used.size.x < 20:
-		return source
+		return {}
 	var glyph_scale: int = clampi(roundi(float(used.size.y) / 46.0), 2, 4)
 	if ChessFootballSpriteBank.is_smooth_frame(source):
 		# Averaged strokes need the extra texel to stay legible at match zoom.
@@ -2775,51 +2766,78 @@ func _xi_numbered_rear_frame(
 				best_light_ink = dark_samples > light_samples
 				x_left = candidate_x
 				y_top = candidate_y
-	var painted_pixels := 0
-	var ink := Color(0.025, 0.070, 0.155, 1.0)
-	if best_light_ink:
-		ink = Color(0.94, 0.79, 0.36, 1.0) if player.team_id == 0 else Color(0.96, 0.97, 0.99, 1.0)
+	var placement := {}
+	if best_score >= 8:
+		var ink := Color(0.025, 0.070, 0.155, 1.0)
+		if best_light_ink:
+			ink = Color(0.94, 0.79, 0.36, 1.0) if player.team_id == 0 else Color(0.96, 0.97, 0.99, 1.0)
+		placement = {
+			"texture": _rear_number_texture(digits, glyph_scale, ink),
+			"ink": Rect2i(x_left, y_top, ink_width, 5 * glyph_scale),
+			"frame": image.get_size(),
+		}
+	# Remember an unpaintable frame too, instead of scanning it every time
+	# that gait pose returns during play.
+	rear_number_placements[key] = placement
+	return placement
+
+
+static func _number_canvas_origin(ink_size: Vector2i) -> Vector2i:
+	return (NUMBER_CANVAS - ink_size) / 2
+
+
+func _rear_number_texture(digits: String, glyph_scale: int, ink: Color) -> ImageTexture:
+	var key := "%s:%d:%s" % [digits, glyph_scale, ink.to_html()]
+	if rear_number_textures.has(key):
+		return rear_number_textures[key]
+	var image := Image.create(NUMBER_CANVAS.x, NUMBER_CANVAS.y, false, Image.FORMAT_RGBA8)
+	# Same colour everywhere, so reduced levels only fade the edge alpha.
+	image.fill(Color(ink.r, ink.g, ink.b, 0.0))
+	var origin := _number_canvas_origin(Vector2i((digits.length() * 4 - 1) * glyph_scale, 5 * glyph_scale))
 	for index in range(digits.length()):
 		var glyph: String = SHIRT_DIGITS.get(digits.substr(index, 1), "")
-		if glyph.length() != 15:
-			continue
-		var digit_x: int = x_left + index * 4 * glyph_scale
-		for row in range(5):
-			for col in range(3):
-				if glyph.substr(row * 3 + col, 1) != "1":
-					continue
-				for sy in range(glyph_scale):
-					for sx in range(glyph_scale):
-						var x: int = digit_x + col * glyph_scale + sx
-						var y: int = y_top + row * glyph_scale + sy
-						if x < 0 or x >= image.get_width() or y < 0 or y >= image.get_height():
-							continue
-						var under: Color = image.get_pixel(x, y)
-						# Keep the original alpha: the digit is actual ink on
-						# a pre-existing torso pixel, not a new silhouette.
-						if under.a >= 0.30:
-							image.set_pixel(x, y, Color(ink.r, ink.g, ink.b, under.a))
-							painted_pixels += 1
-	if painted_pixels == 0:
-		# Remember an unpaintable verified frame too; do not retry the same
-		# image scan every time that gait pose returns during play.
-		_cache_rear_shirt_frame(key, source)
-		return source
-	var result := (
-		ChessFootballSpriteBank.smooth_frame_texture(image, true)
-		if ChessFootballSpriteBank.is_smooth_frame(source)
-		else ImageTexture.create_from_image(image)
+		for cell in range(glyph.length()):
+			if glyph.substr(cell, 1) == "1":
+				image.fill_rect(Rect2i(
+					origin.x + (index * 4 + cell % 3) * glyph_scale,
+					origin.y + (cell / 3) * glyph_scale, glyph_scale, glyph_scale
+				), ink)
+	var texture := ChessFootballSpriteBank.smooth_frame_texture(image, true)
+	rear_number_textures[key] = texture
+	return texture
+
+
+# UV2 shift that brings the number texture's ink onto the shirt. A mirrored
+# body shows its shirt at the mirrored position; the digits keep reading
+# left to right because only the body's UV is flipped.
+static func xi_rear_number_offset(placement: Dictionary, mirrored: bool) -> Vector3:
+	var ink: Rect2i = placement["ink"]
+	var frame: Vector2i = placement["frame"]
+	var left: int = frame.x - ink.end.x if mirrored else ink.position.x
+	var origin := _number_canvas_origin(ink.size)
+	return Vector3(
+		float(origin.x - left) / float(NUMBER_CANVAS.x),
+		float(origin.y - ink.position.y) / float(NUMBER_CANVAS.y), 0.0
 	)
-	_cache_rear_shirt_frame(key, result)
-	return result
 
 
-# Preserve the existing memory budget without invalidating all numbered
-# poses at once during live play. Godot Dictionary preserves insertion order.
-func _cache_rear_shirt_frame(key: String, texture: Texture2D) -> void:
-	if not rear_shirt_frame_cache.has(key) and rear_shirt_frame_cache.size() >= REAR_SHIRT_FRAME_CACHE_LIMIT:
-		rear_shirt_frame_cache.erase(rear_shirt_frame_cache.keys()[0])
-	rear_shirt_frame_cache[key] = texture
+func _blank_number() -> ImageTexture:
+	if _blank_number_texture == null:
+		var image := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+		image.fill(Color(1.0, 1.0, 1.0, 0.0))
+		_blank_number_texture = ChessFootballSpriteBank.smooth_frame_texture(image, true)
+	return _blank_number_texture
+
+
+func _apply_rear_number(canvas: StandardMaterial3D, placement: Dictionary, mirrored: bool) -> void:
+	var texture: Texture2D = _blank_number() if placement.is_empty() else placement["texture"]
+	if canvas.detail_albedo != texture:
+		canvas.detail_albedo = texture
+	if placement.is_empty():
+		return
+	var offset := xi_rear_number_offset(placement, mirrored)
+	if canvas.uv2_offset != offset:
+		canvas.uv2_offset = offset
 
 
 func _xi_frame_texture(_player: Footballer, driver: AnimatedSprite3D) -> Texture2D:
@@ -2855,8 +2873,17 @@ func _build_xi_quad_bodies() -> void:
 			var frame_texture: Texture2D = _xi_frame_texture(player, driver)
 			var panel := QuadMesh.new()
 			panel.size = Vector2(frame_texture.get_width(), frame_texture.get_height()) * driver.pixel_size
+			# Unpadded UV2 spans the body cell exactly; it places the number.
+			panel.uv2_padding = 0.0
+			panel.add_uv2 = true
 			var material := StandardMaterial3D.new()
 			material.albedo_texture = frame_texture
+			# Always on, with an empty texture when there is no number, so
+			# turning around never compiles another shader during play.
+			material.detail_enabled = true
+			material.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+			material.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MIX
+			material.detail_albedo = _blank_number()
 			material.albedo_color = driver.modulate
 			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			# The bundled legacy atlas has thin opaque strokes surrounded by
@@ -3770,11 +3797,8 @@ func sync_presentation(delta: float, mode: String) -> void:
 				if canvas.no_depth_test != skip_depth:
 					canvas.no_depth_test = skip_depth
 				var source_frame: Texture2D = _xi_frame_texture(player, sprite)
-				var current_frame: Texture2D = _xi_numbered_rear_frame(
-					player, source_frame, sprite.animation
-				)
-				if canvas.albedo_texture != current_frame:
-					canvas.albedo_texture = current_frame
+				if canvas.albedo_texture != source_frame:
+					canvas.albedo_texture = source_frame
 				# Painted frames average their texels when drawn small. Their
 				# higher cutout keeps the silhouette at its authored width.
 				var painted := ChessFootballSpriteBank.is_smooth_frame(source_frame)
@@ -3796,6 +3820,9 @@ func sync_presentation(delta: float, mode: String) -> void:
 				if canvas.uv1_scale != target_uv_scale:
 					canvas.uv1_scale = target_uv_scale
 					canvas.uv1_offset = target_uv_offset
+				_apply_rear_number(
+					canvas, _xi_rear_number(player, source_frame, sprite.animation), flip_u
+				)
 				# Keep tactical silhouettes fully visible to the overhead camera
 				# while anchoring the *same* boot pixel to the ground shadow.
 				# Broadcast uses a genuinely upright billboard; tactical
@@ -4119,6 +4146,8 @@ func _append_xi_replay_positions() -> void:
 	var body_colors := PackedColorArray()
 	var body_flags := PackedInt32Array()
 	var body_textures: Array[Texture2D] = []
+	var number_textures: Array[Texture2D] = []
+	var number_offsets := PackedVector2Array()
 	var visible_mask: int = 0
 	var slot: int = 0
 	for team in match_node.teams:
@@ -4148,6 +4177,8 @@ func _append_xi_replay_positions() -> void:
 				flags |= 4
 			body_flags.append(flags)
 			body_textures.append(material.albedo_texture)
+			number_textures.append(material.detail_albedo)
+			number_offsets.append(Vector2(material.uv2_offset.x, material.uv2_offset.y))
 			if proxy.visible:
 				visible_mask |= 1 << slot
 			slot += 1
@@ -4165,6 +4196,8 @@ func _append_xi_replay_positions() -> void:
 		"body_colors": body_colors,
 		"body_flags": body_flags,
 		"body_textures": body_textures,
+		"number_textures": number_textures,
+		"number_offsets": number_offsets,
 		"ball_transform": ball_node.global_transform,
 	})
 	while _xi_replay_rolling.size() > XI_REPLAY_MAX_SAMPLES or (
@@ -4219,6 +4252,11 @@ func debug_xi_replay_last_goal() -> Array[Dictionary]:
 			texture_ids.append(texture.get_instance_id())
 		snapshot.erase("body_textures")
 		snapshot["body_texture_ids"] = texture_ids
+		var number_ids := PackedInt64Array()
+		for texture: Texture2D in snapshot["number_textures"]:
+			number_ids.append(texture.get_instance_id())
+		snapshot.erase("number_textures")
+		snapshot["number_texture_ids"] = number_ids
 	return snapshots
 
 

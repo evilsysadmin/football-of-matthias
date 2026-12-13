@@ -662,7 +662,7 @@ func _check_dense_kickoff_waiting_pose(game: Node2D, stage: ChessFootball3DPrese
 	print("FOOTBALL_DENSE_KICKOFF_WAIT_OK clubs=2 waiting_idle=true release_pass=true")
 
 
-# Painted Dense frames are averaged when drawn small, numbered copies keep
+# Painted Dense frames are averaged when drawn small, shirt numbers keep
 # their ink at that size, and keepers' pixel art stays on nearest sampling.
 func _check_painted_filtering(stage: ChessFootball3DPresenter, player: Footballer,
 	keeper: Footballer, material: StandardMaterial3D) -> void:
@@ -675,12 +675,9 @@ func _check_painted_filtering(stage: ChessFootball3DPresenter, player: Footballe
 	assert(not ChessFootballSpriteBank.is_smooth_frame(keeper_material.albedo_texture))
 	assert(keeper_material.texture_filter == BaseMaterial3D.TEXTURE_FILTER_NEAREST)
 	assert(is_equal_approx(keeper_material.alpha_scissor_threshold, stage.XI_PIXEL_ALPHA_SCISSOR))
-	var numbered: Texture2D = stage._xi_numbered_rear_frame(player, painted, &"run_back")
-	assert(numbered != painted and ChessFootballSpriteBank.is_smooth_frame(numbered))
-	var original := painted.get_image()
-	var inked := numbered.get_image()
-	var level := original.get_mipmap_offset(2)
-	assert(inked.has_mipmaps() and inked.get_mipmap_offset(2) == level)
-	assert(inked.get_data().slice(level) != original.get_data().slice(level),
-		"Shirt number must survive in the reduced levels")
+	var number: Dictionary = stage._xi_rear_number(player, painted, &"run_back")
+	var ink: Image = number["texture"].get_image()
+	assert(ink.has_mipmaps() and ChessFootballSpriteBank.is_smooth_frame(number["texture"]))
+	ink.resize(32, 36, Image.INTERPOLATE_LANCZOS)
+	assert(ink.get_used_rect().has_area(), "Shirt number must survive in the reduced levels")
 	print("FOOTBALL_DENSE_PAINTED_FILTER_OK club=%d mipmaps=true number=true keeper_nearest=true" % player.team_id)
