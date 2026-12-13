@@ -50,6 +50,10 @@ const BROADCAST_DEPTH := 17.8
 const XI_BROADCAST_HEIGHT_SCALE := 1.44
 const XI_BROADCAST_DEPTH_SCALE := 1.70
 const XI_BROADCAST_FOV := 41.0
+# Optional ISS-inspired steeper oblique live view. Keep the same screen axes,
+# horizontal follow, restart compositions and camera depth.
+const XI_RETRO_HD_HEIGHT_MULTIPLIER := 1.26
+const XI_RETRO_HD_EXTRA_FOV := 1.25
 # Extra horizontal room on wider screens allows a slightly closer XI lens.
 # Keep 16:9 unchanged and retain the safe wide lens for restarts/corner release.
 const XI_BROADCAST_WIDE_FOV := 37.5
@@ -155,6 +159,16 @@ const XI_BALL_VISUAL_RADIUS := ChessFootballMath.XI_BALL_WORLD_RADIUS
 const XI_BALL_SHADOW_RADIUS := XI_BALL_VISUAL_RADIUS * (0.082 / 0.12)
 const LEGACY_BALL_VISUAL_RADIUS := 0.16
 const BALL_VISUAL_GROUND_CLEARANCE := ChessFootballMath.BALL_GROUND_CLEARANCE
+
+# Experimental position-only replay capture. Never owns live match state.
+const XI_REPLAY_SAMPLE_INTERVAL := 1.0 / 15.0
+const XI_REPLAY_WINDOW_SECONDS := 4.0
+const XI_REPLAY_MAX_SAMPLES := 61
+var _xi_replay_rolling: Array[Dictionary] = []
+var _xi_replay_last_goal: Array[Dictionary] = []
+var _xi_replay_clock: float = 0.0
+var _xi_replay_sample_clock: float = 0.0
+var _xi_replay_goal_latched: bool = false
 
 var match_node: Node
 var camera: Camera3D
@@ -275,6 +289,13 @@ var penalty_camera_target: Vector3 = Vector3.ZERO
 var ad_default_messages: Array[String] = []
 var ad_default_accents: Array[Color] = []
 var ad_last_goal_team: int = -1
+# Visual-only grandstand celebration. Resting transforms are captured once.
+var xi_crowd_bodies: MultiMesh
+var xi_crowd_heads: MultiMesh
+var xi_crowd_body_rest: Array[Transform3D] = []
+var xi_crowd_head_rest: Array[Transform3D] = []
+var xi_crowd_reacting_team: int = -1
+var xi_crowd_reaction_phase: int = -1
 
 func _request_animated_idle_from_r2() -> void:
 	if not OS.has_feature("web"):
@@ -1745,6 +1766,10 @@ func _build_environment() -> void:
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.40, 0.49, 0.62)
 	environment.ambient_light_energy = 0.82
+	# XI Retro HD: a softer, neutral sky fill instead of the cold arena cast.
+	# Keep the ambient energy and the number of lights unchanged.
+	if match_node.match_team_size == 11:
+		environment.ambient_light_color = Color(0.53, 0.59, 0.66)
 	world_environment.environment = environment
 	add_child(world_environment)
 
@@ -1752,6 +1777,11 @@ func _build_environment() -> void:
 	key_light.rotation_degrees = Vector3(-58.0, -28.0, 0.0)
 	key_light.light_color = Color(0.92, 0.95, 1.0)
 	key_light.light_energy = 1.42
+	if match_node.match_team_size == 11:
+		# Gentle afternoon sunlight. Preserve the existing shadow direction
+		# so stadium geometry and restart compositions remain predictable.
+		key_light.light_color = Color(1.0, 0.96, 0.86)
+		key_light.light_energy = 1.32
 	key_light.shadow_enabled = true
 	add_child(key_light)
 
@@ -1759,6 +1789,10 @@ func _build_environment() -> void:
 	warm_fill.rotation_degrees = Vector3(-42.0, 145.0, 0.0)
 	warm_fill.light_color = Color(1.0, 0.76, 0.48)
 	warm_fill.light_energy = 0.46
+	if match_node.match_team_size == 11:
+		# Subtle reflected light, rather than a saturated orange rim.
+		warm_fill.light_color = Color(0.92, 0.94, 1.0)
+		warm_fill.light_energy = 0.36
 	warm_fill.shadow_enabled = false
 	add_child(warm_fill)
 
@@ -1778,6 +1812,7 @@ shader_type spatial;
 render_mode cull_disabled, specular_disabled;
 
 uniform vec4 stripe_color : source_color;
+uniform float retro_hd_turf = 0.0;
 varying vec2 turf_coordinate;
 
 void vertex() {
@@ -1791,6 +1826,17 @@ void fragment() {
 	float fiber = sin(turf_coordinate.x * 8.6 + turf_coordinate.y * 2.8)
 		* sin(turf_coordinate.y * 7.4);
 	float variation = 1.0 + 0.060 * broad + 0.014 * fiber;
+	// World-space, low-contrast grass grain. Fade fine detail at distance
+	// to avoid crawling patterns when the broadcast camera pans or zooms.
+	if (retro_hd_turf > 0.5) {
+		vec2 footprint = fwidth(turf_coordinate);
+		float fine_visibility = 1.0 - smoothstep(0.06, 0.20, max(footprint.x, footprint.y));
+		float grain = sin(turf_coordinate.x * 17.0 + turf_coordinate.y * 11.0)
+			* sin(turf_coordinate.y * 19.0 - turf_coordinate.x * 3.0);
+		float mowing = sin(turf_coordinate.y * 3.6 + sin(turf_coordinate.x * 0.7));
+		variation = 1.0 + 0.045 * broad + 0.018 * mowing
+			+ fine_visibility * (0.012 * fiber + 0.012 * grain);
+	}
 	// Narrow, softened wear in the two goalmouths; never cover pitch lines.
 	float wear = smoothstep(12.7, 16.7, abs(turf_coordinate.x))
 		* (1.0 - smoothstep(0.9, 3.2, abs(turf_coordinate.y)));
@@ -1819,6 +1865,13 @@ void fragment() {
 			"stripe_color",
 			Color(0.150, 0.299, 0.140) if i % 2 == 0 else Color(0.185, 0.347, 0.159),
 		)
+		# XI-only palette pass: retain the calibrated 5v5 material unchanged.
+		if match_node.match_team_size == 11:
+			turf_material.set_shader_parameter("retro_hd_turf", 1.0)
+			turf_material.set_shader_parameter(
+				"stripe_color",
+				Color(0.165, 0.340, 0.120) if i % 2 == 0 else Color(0.215, 0.414, 0.155),
+			)
 		stripe.material_override = turf_material
 		stripe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(stripe)
@@ -2084,6 +2137,43 @@ func _add_far_roof() -> void:
 		_add_box(Vector3(x, 1.75, roof_z + 0.55), Vector3(0.11, 3.0, 0.11), Color(0.20, 0.22, 0.24))
 		_add_box(Vector3(x, 3.03, roof_z + 0.10), Vector3(0.10, 0.10, 1.05), Color(0.20, 0.22, 0.24))
 
+	if match_node.match_team_size == 11:
+		_add_xi_supporter_banners(roof_z)
+
+
+func _add_xi_supporter_banners(roof_z: float) -> void:
+	# Three static cloth-style signs mounted on the front roof fascia,
+	# behind the playing surface and above the seated crowd.
+	# Keep them distinct from the pitch-side, goal-reactive advertising.
+	var messages: Array[String] = ["FORZA MATTHIAS", "FOOTBALL OF MATTHIAS", "REAL ENROQUE"]
+	var colors: Array[Color] = [
+		Color(0.09, 0.23, 0.43), Color(0.12, 0.15, 0.19), Color(0.43, 0.10, 0.15),
+	]
+	var inks: Array[Color] = [
+		Color(0.91, 0.94, 1.0), Color(0.93, 0.77, 0.41), Color(1.0, 0.91, 0.87),
+	]
+	var width := minf(4.5, field_width * 0.22)
+	for i in range(messages.size()):
+		var x := float(i - 1) * field_width * 0.29
+		var z := roof_z + 1.225
+		var banner := _add_box(Vector3(x, 3.13, z), Vector3(width, 0.34, 0.035), colors[i])
+		banner.name = "XISupporterBanner_%d" % i
+		banner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var cloth := banner.material_override as StandardMaterial3D
+		cloth.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var lettering := Label3D.new()
+		lettering.name = "XISupporterBannerText_%d" % i
+		lettering.text = messages[i]
+		lettering.font_size = 48
+		lettering.pixel_size = minf(0.0040, width / 640.0)
+		lettering.outline_size = 0
+		lettering.modulate = inks[i]
+		lettering.shaded = false
+		lettering.no_depth_test = false
+		lettering.position = Vector3(x, 3.13, z + 0.025)
+		add_child(lettering)
+
+
 func _add_benches() -> void:
 	# The benches used to sit directly in the playable near-touchline
 	# camera foreground. Keep their actual geometry and dimensions, but park
@@ -2133,6 +2223,10 @@ func _add_floodlights() -> void:
 			lamp.position = Vector3(x, 4.90, z)
 			lamp.light_color = Color(0.84, 0.90, 1.0)
 			lamp.light_energy = 0.72
+			if match_node.match_team_size == 11:
+				# In daylight the floodlights are secondary, avoiding blue
+				# pools across the grass and bright corners.
+				lamp.light_energy = 0.24
 			lamp.omni_range = 12.0
 			lamp.shadow_enabled = false
 			add_child(lamp)
@@ -2270,6 +2364,14 @@ func _add_crowd() -> void:
 				shirt = Color(0.69, 0.53, 0.18)
 			elif palette == 5:
 				shirt = Color(0.55, 0.59, 0.65)
+			if match_node.match_team_size == 11:
+				# Recognizable home/away sections, with neutral clothing mixed
+				# in. Deterministic: never consume the simulation's RNG.
+				var section_pattern := (seat * 7 + row * 11) % 13
+				if section_pattern < 8:
+					shirt = Color(0.17, 0.39, 0.68) if seat < 22 else Color(0.56, 0.19, 0.25)
+				var tone := 0.86 + float((seat * 3 + row * 7) % 9) * 0.025
+				shirt = Color(shirt.r * tone, shirt.g * tone, shirt.b * tone, shirt.a)
 			body_colors.append(shirt)
 			head_colors.append(
 				Color(0.49, 0.34, 0.26) if (seat + row) % 3 == 0
@@ -2279,14 +2381,33 @@ func _add_crowd() -> void:
 	bodies.instance_count = crowd_positions.size()
 	heads.instance_count = crowd_positions.size()
 	for i in range(crowd_positions.size()):
-		bodies.set_instance_transform(i, Transform3D(Basis.IDENTITY, crowd_positions[i]))
+		var body_position := crowd_positions[i]
+		var body_basis := Basis.IDENTITY
+		var head_offset := Vector3(0.0, 0.18, 0.0)
+		if match_node.match_team_size == 11:
+			# Slight silhouette differences, not duplicated identical torsos.
+			# Anchor the body bottom; keep the head attached at every scale.
+			var height_scale := 0.92 + float((i * 7) % 11) * 0.016
+			var width_scale := 0.94 + float((i * 3) % 7) * 0.020
+			body_basis = Basis.from_scale(Vector3(width_scale, height_scale, 1.0))
+			body_position.y += 0.12 * (height_scale - 1.0)
+			head_offset.y *= height_scale
+		bodies.set_instance_transform(i, Transform3D(body_basis, body_position))
 		bodies.set_instance_color(i, body_colors[i])
 		heads.set_instance_transform(
-			i, Transform3D(Basis.IDENTITY, crowd_positions[i] + Vector3(0.0, 0.18, 0.0))
+			i, Transform3D(Basis.IDENTITY, body_position + head_offset)
 		)
 		heads.set_instance_color(i, head_colors[i])
 	_add_crowd_instances("GrandstandCrowdBodies", bodies)
 	_add_crowd_instances("GrandstandCrowdHeads", heads)
+	if match_node.match_team_size == 11:
+		xi_crowd_bodies = bodies
+		xi_crowd_heads = heads
+		xi_crowd_body_rest.clear()
+		xi_crowd_head_rest.clear()
+		for i in range(bodies.instance_count):
+			xi_crowd_body_rest.append(bodies.get_instance_transform(i))
+			xi_crowd_head_rest.append(heads.get_instance_transform(i))
 
 	# Warm, unlit tread edges give both stair aisles depth without extra lights.
 	# No light/shadow changes on the playing field or canonical player sprites.
@@ -2313,6 +2434,37 @@ func _add_crowd() -> void:
 	tread_instance.material_override = amber
 	tread_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(tread_instance)
+
+func _sync_xi_crowd_goal_reaction() -> void:
+	if xi_crowd_bodies == null or xi_crowd_heads == null:
+		return
+	# Reuse the real goal announcement and restart clock. No wall-clock
+	# animation, simulation RNG, or synthetic events. Pausing freezes it.
+	var team: int = ad_last_goal_team if match_node.goal_restart_active else -1
+	var phase: int = (
+		ceili(maxf(0.0, float(match_node.goal_restart_seconds_remaining)) * 3.0)
+		if team >= 0 else -1
+	)
+	if team == xi_crowd_reacting_team and phase == xi_crowd_reaction_phase:
+		return
+	var previous_team := xi_crowd_reacting_team
+	xi_crowd_reacting_team = team
+	xi_crowd_reaction_phase = phase
+	# Only phase edges update transforms, never each rendered frame.
+	# Shift each selected body/head pair together from its exact rest pose.
+	# The split follows the second aisle and the supporter color sections.
+	for i in range(xi_crowd_body_rest.size()):
+		var body := xi_crowd_body_rest[i]
+		var sector := 0 if body.origin.x < field_width * 0.14 else 1
+		if sector != team and sector != previous_team:
+			continue
+		var head := xi_crowd_head_rest[i]
+		if sector == team and phase > 0 and (i + phase) % 3 == 0:
+			body.origin.y += 0.15
+			head.origin.y += 0.15
+		xi_crowd_bodies.set_instance_transform(i, body)
+		xi_crowd_heads.set_instance_transform(i, head)
+
 
 func _add_crowd_instances(label: String, instances: MultiMesh) -> void:
 	var node := MultiMeshInstance3D.new()
@@ -2790,16 +2942,26 @@ func _soft_contact_shadow_material() -> ShaderMaterial:
 	shader.code = """shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 uniform float strength : hint_range(0.0, 1.0) = 0.27;
+uniform float retro_hd_contact = 0.0;
 void fragment() {
 	vec2 offset = (UV - vec2(0.5)) * 2.0;
 	float distance_to_center = length(offset);
 	float feather = 1.0 - smoothstep(0.05, 1.0, distance_to_center);
 	ALBEDO = vec3(0.018, 0.025, 0.019);
 	ALPHA = feather * feather * strength;
+	if (retro_hd_contact > 0.5) {
+		// Compact boot contact plus a wider, softer penumbra, within
+		// the existing quad. Keep the centre under the authored feet.
+		float core = 1.0 - smoothstep(0.02, 0.48, distance_to_center);
+		ALPHA = strength * (0.62 * feather * feather + 0.38 * core);
+	}
 }
 """
 	_contact_shadow_material = ShaderMaterial.new()
 	_contact_shadow_material.shader = shader
+	if match_node != null and match_node.match_team_size == 11:
+		_contact_shadow_material.set_shader_parameter("strength", 0.39)
+		_contact_shadow_material.set_shader_parameter("retro_hd_contact", 1.0)
 	return _contact_shadow_material
 
 
@@ -3170,6 +3332,7 @@ func sync_presentation(delta: float, mode: String) -> void:
 	# yesterday's interpolated pose; otherwise footballers visibly pulse.
 	_sync_camera(delta, mode)
 	_sync_goal_ad_panels()
+	_sync_xi_crowd_goal_reaction()
 	# A single read-only lookup for all 22 foot rings (no repeated target
 	# selection, distance ranking or CPU work in the render loop).
 	var charged_receiver: Footballer = (
@@ -3910,6 +4073,126 @@ func sync_presentation(delta: float, mode: String) -> void:
 					match_node.penalty_preview_target(),
 					0.045,
 				)
+
+
+	_capture_xi_replay_positions(delta)
+
+
+# The stable team/roster order is used instead of dictionary iteration.
+# Record actual presentation-space positions and visibility, not simulated
+# guesses. Capture the actual raster pose alongside the root positions;
+# texture references are private, never copied or read back from the GPU.
+func _append_xi_replay_positions() -> void:
+	if ball_node == null:
+		return
+	var positions := PackedVector3Array()
+	positions.resize(23)
+	var body_transforms: Array[Transform3D] = []
+	var body_sizes := PackedVector2Array()
+	var body_colors := PackedColorArray()
+	var body_flags := PackedInt32Array()
+	var body_textures: Array[Texture2D] = []
+	var visible_mask: int = 0
+	var slot: int = 0
+	for team in match_node.teams:
+		for athlete: Footballer in team:
+			var proxy: Node3D = player_nodes.get(athlete.get_instance_id())
+			if proxy == null or slot >= 22:
+				return
+			var quad: MeshInstance3D = xi_raster_meshes.get(athlete.get_instance_id())
+			if quad == null:
+				return
+			var panel := quad.mesh as QuadMesh
+			var material := quad.material_override as StandardMaterial3D
+			if panel == null or material == null or material.albedo_texture == null:
+				return
+			positions[slot] = proxy.position
+			body_transforms.append(quad.global_transform)
+			body_sizes.append(panel.size)
+			body_colors.append(material.albedo_color)
+			# bits 0/1/2: horizontal mirror, depth test disabled, body visible.
+			# Higher bits: actual billboard mode, including fallen poses.
+			var flags: int = int(material.billboard_mode) << 3
+			if material.uv1_scale.x < 0.0:
+				flags |= 1
+			if material.no_depth_test:
+				flags |= 2
+			if quad.is_visible_in_tree():
+				flags |= 4
+			body_flags.append(flags)
+			body_textures.append(material.albedo_texture)
+			if proxy.visible:
+				visible_mask |= 1 << slot
+			slot += 1
+	if slot != 22:
+		return
+	positions[22] = ball_node.position
+	if ball_node.visible:
+		visible_mask |= 1 << 22
+	_xi_replay_rolling.append({
+		"time": _xi_replay_clock,
+		"positions": positions,
+		"visible_mask": visible_mask,
+		"body_transforms": body_transforms,
+		"body_sizes": body_sizes,
+		"body_colors": body_colors,
+		"body_flags": body_flags,
+		"body_textures": body_textures,
+		"ball_transform": ball_node.global_transform,
+	})
+	while _xi_replay_rolling.size() > XI_REPLAY_MAX_SAMPLES or (
+		_xi_replay_rolling.size() > 1
+		and _xi_replay_clock - float(_xi_replay_rolling[0]["time"]) > XI_REPLAY_WINDOW_SECONDS
+	):
+		_xi_replay_rolling.pop_front()
+
+
+func _clear_xi_replay_rolling() -> void:
+	_xi_replay_rolling.clear()
+	_xi_replay_clock = 0.0
+	_xi_replay_sample_clock = 0.0
+
+
+func _capture_xi_replay_positions(delta: float) -> void:
+	if match_node.match_team_size != 11 or not bool(match_node.get("retro_hd_camera")):
+		_clear_xi_replay_rolling()
+		_xi_replay_last_goal.clear()
+		_xi_replay_goal_latched = false
+		return
+	if delta <= 0.0 or match_node.pause_menu_open:
+		return
+	if match_node.goal_restart_active:
+		if not _xi_replay_goal_latched:
+			_xi_replay_goal_latched = true
+			_xi_replay_clock += delta
+			_append_xi_replay_positions()
+			# Copy once at the real goal transition. No pose playback yet.
+			_xi_replay_last_goal = _xi_replay_rolling.duplicate(true) if _xi_replay_rolling.size() >= 2 else []
+			_clear_xi_replay_rolling()
+		return
+	_xi_replay_goal_latched = false
+	if match_node.kickoff_active or match_node.halftime_active or match_node.match_finished or match_node.set_piece_active:
+		_clear_xi_replay_rolling()
+		return
+	_xi_replay_clock += delta
+	_xi_replay_sample_clock += delta
+	if _xi_replay_rolling.is_empty() or _xi_replay_sample_clock >= XI_REPLAY_SAMPLE_INTERVAL:
+		# No catch-up samples after a slow frame: record only actual states.
+		_xi_replay_sample_clock = fmod(_xi_replay_sample_clock, XI_REPLAY_SAMPLE_INTERVAL)
+		_append_xi_replay_positions()
+
+
+# Diagnostic boundary: expose pose values and texture IDs, never mutable
+# texture resources. A future private replay renderer may reuse the refs.
+func debug_xi_replay_last_goal() -> Array[Dictionary]:
+	var snapshots: Array[Dictionary] = _xi_replay_last_goal.duplicate(true)
+	for snapshot in snapshots:
+		var texture_ids := PackedInt64Array()
+		for texture: Texture2D in snapshot["body_textures"]:
+			texture_ids.append(texture.get_instance_id())
+		snapshot.erase("body_textures")
+		snapshot["body_texture_ids"] = texture_ids
+	return snapshots
 
 
 # Given a 2D movement (X along the field, Y across it), the matching 3D
@@ -5507,6 +5790,28 @@ func _sync_camera(delta: float, mode: String) -> void:
 				bool(match_node.set_piece_active) or easing_corner_release,
 			) if match_node.match_team_size == 11 else 37.5
 		)
+		# Apply the optional live angle BEFORE the existing near-line guard.
+		# Restarts, penalty cinematics and corner release keep their proven poses.
+		if (
+			match_node.match_team_size == 11
+			and bool(match_node.get("retro_hd_camera"))
+			and not match_node.set_piece_active
+			and not easing_corner_release and penalty_camera_mix < 0.01
+		):
+			wanted_position.y *= XI_RETRO_HD_HEIGHT_MULTIPLIER
+			wanted_fov += XI_RETRO_HD_EXTRA_FOV
+			# During the real goal celebration, ease toward the scored-on end.
+			# This is a live presentation shot, not a replay: no clock extension,
+			# state rewind, input change, or new simulation event. Release the
+			# composition before the next kickoff and keep the near-line guard.
+			if match_node.goal_restart_active and absf(focus.x) > field_width * 0.40:
+				var remaining: float = float(match_node.goal_restart_seconds_remaining)
+				var duration: float = float(match_node.GOAL_CELEBRATION_SECONDS)
+				var goal_mix: float = smoothstep(0.0, 0.35, remaining) * smoothstep(0.0, 0.30, duration - remaining)
+				var goal_x: float = clampf(focus.x, -camera_x_limit, camera_x_limit)
+				wanted_position.x = lerpf(wanted_position.x, goal_x, goal_mix)
+				wanted_position.y *= lerpf(1.0, 0.94, goal_mix)
+				wanted_fov += 1.5 * goal_mix
 		var restart_look_z := broadcast_restart_look_z(
 			bool(match_node.set_piece_active),
 			int(match_node.set_piece_team_id),
