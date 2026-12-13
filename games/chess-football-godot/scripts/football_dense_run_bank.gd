@@ -78,6 +78,25 @@ static func stance_texture(frames: SpriteFrames, club: int, view: String) -> Tex
 	return frames.get_frame_texture(family, int(source[1]))
 
 
+# The celebration is an explicit held standing painting, not a new atlas.
+# Check the actual texture so an unrelated future one-frame bank is untouched.
+static func has_held_celebration(frames: SpriteFrames, club: int) -> bool:
+	if frames == null or not frames.has_animation(&"celebrate") or frames.get_frame_count(&"celebrate") != 1:
+		return false
+	var stance := stance_texture(frames, club, "side")
+	return stance != null and frames.get_frame_texture(&"celebrate", 0) == stance
+
+
+# Two small presentation-only hops during the authoritative goal interval.
+# Start/end at ground level, and never advance while the match is paused.
+static func celebration_hop(total: float, remaining: float) -> float:
+	if total <= 0.0:
+		return 0.0
+	var progress := 1.0 - clampf(remaining / total, 0.0, 1.0)
+	var beat := sin(TAU * progress)
+	return beat * beat
+
+
 # Kicks are scaled by the side gait and rear poses by the rear gait. A stance
 # keeps its source's scale, so pass -> standing never changes body size.
 static func stance_scale_reference(view: String) -> StringName:
@@ -123,8 +142,8 @@ static func build_bank(original: SpriteFrames, rows: Dictionary, compare_v5: boo
 			for texture in row:
 				result.add_frame(name, texture)
 	# Live Dense uses one generation for all outfield poses. Dedicated
-	# slide/celebration art is still outstanding: use explicit
-	# same-generation temporary sequences, as the legacy bank did.
+	# slide/celebration art is still outstanding. Hold a real standing
+	# painting for a goal; retain the temporary slide until suitable art exists.
 	# No action timing, gameplay or input is changed.
 	if not kicks.is_empty():
 		if compare_v5 or kicks.size() != 2:
@@ -157,18 +176,24 @@ static func build_bank(original: SpriteFrames, rows: Dictionary, compare_v5: boo
 		result.clear(&"tackle")
 		for pose in TACKLE_POSES:
 			result.add_frame(&"tackle", kicks[&"pass"][pose])
-		# Keep the existing canonical temporary action pose schedule, but
-		# source its poses from Dense side gait rather than legacy art.
-		for action in [&"slide_tackle", &"celebrate"]:
-			if not result.has_animation(action):
-				return null
-			var schedule: Array = ChessFootballSpriteBank.CANONICAL_ACTION_POSES["tackle" if action == &"slide_tackle" else String(action)]
-			var count := result.get_frame_count(action)
-			if count < 1:
-				return null
-			result.clear(action)
-			for i in range(count):
-				result.add_frame(action, rows["side"][int(schedule[i % schedule.size()]) * 3])
+		# Preserve the existing slide fallback, but never pedal in place
+		# during a goal freeze. The presenter animates the held stance
+		# against the real goal timer; this is not dedicated celebration art.
+		if not result.has_animation(&"slide_tackle") or not result.has_animation(&"celebrate"):
+			return null
+		var schedule: Array = ChessFootballSpriteBank.CANONICAL_ACTION_POSES["tackle"]
+		var count := result.get_frame_count(&"slide_tackle")
+		if count < 1:
+			return null
+		result.clear(&"slide_tackle")
+		for i in range(count):
+			result.add_frame(&"slide_tackle", rows["side"][int(schedule[i % schedule.size()]) * 3])
+		var celebration_stance := stance_texture(result, club, "side")
+		if celebration_stance == null:
+			return null
+		result.clear(&"celebrate")
+		result.set_animation_loop(&"celebrate", false)
+		result.add_frame(&"celebrate", celebration_stance)
 		# Fresh canonical banks contain only these families. Never quietly
 		# keep an unknown old-style animation in a live Dense bank.
 		var allowed: Array[StringName] = [&"pass", &"shoot", &"tackle", &"slide_tackle", &"celebrate"]
