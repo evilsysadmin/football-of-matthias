@@ -13,6 +13,52 @@ const VIEWS := ["side", "front", "front_diagonal", "back", "back_diagonal"]
 const OPEN_STANCE := [["pass", 14], ["pass", 12]]
 const REAR_STANCE := [["run_back", 0], ["run_back", 2]]
 
+# A standing tackle borrows the painted kick until dedicated art exists (#18):
+# the leg is already out on the launch tick, when contact can first count,
+# then withdraws. Frames of the pass row, the same for both clubs. The slide still has no suitable painting:
+# the fall row goes down hands first, with the boots behind the body.
+const TACKLE_POSES := [7, 8, 9, 10, 11, 12, 13, 14]
+# The first poses fill the window in which the engine accepts contact.
+const TACKLE_REACH_POSES := 3
+# Like kicks, the gesture ends before the action lock: the player keeps
+# moving during recovery, and a planted pose would skate over the grass.
+const TACKLE_VISIBLE_SECONDS := 0.32
+
+
+# True only when the tackle really is the painted sequence above, so any
+# other bank keeps its own timing and deformation.
+static func has_painted_tackle(frames: SpriteFrames) -> bool:
+	if (
+		frames == null or not frames.has_animation(&"tackle") or not frames.has_animation(&"pass")
+		or frames.get_frame_count(&"tackle") != TACKLE_POSES.size() or frames.get_frame_count(&"pass") != 16
+	):
+		return false
+	for i in range(TACKLE_POSES.size()):
+		if frames.get_frame_texture(&"tackle", i) != frames.get_frame_texture(&"pass", TACKLE_POSES[i]):
+			return false
+	return true
+
+
+static func tackle_recovered(total: float, remaining: float) -> bool:
+	return total > 0.0 and total - remaining >= minf(total, TACKLE_VISIBLE_SECONDS)
+
+
+# The leg is out while contact counts; the withdrawal fills the rest of the
+# visible gesture. The gameplay lock is only read.
+static func tackle_phase(lock_total: float, remaining: float, active: float) -> float:
+	if lock_total <= 0.0:
+		return 0.0
+	var total := minf(lock_total, TACKLE_VISIBLE_SECONDS)
+	var count := TACKLE_POSES.size()
+	var elapsed := clampf(lock_total - remaining, 0.0, total)
+	var window := clampf(active, 0.001, total)
+	if elapsed < window:
+		return minf(floorf(elapsed / window * float(TACKLE_REACH_POSES)), float(TACKLE_REACH_POSES - 1))
+	var rest := maxf(total - window, 0.001)
+	return minf(
+		float(TACKLE_REACH_POSES) + floorf((elapsed - window) / rest * float(count - TACKLE_REACH_POSES)),
+		float(count - 1))
+
 
 static func stance_source(club: int, view: String) -> Array:
 	if club not in [0, 1] or view not in VIEWS:
@@ -77,7 +123,7 @@ static func build_bank(original: SpriteFrames, rows: Dictionary, compare_v5: boo
 			for texture in row:
 				result.add_frame(name, texture)
 	# Live Dense uses one generation for all outfield poses. Dedicated
-	# tackle/celebration art is still outstanding: use explicit
+	# slide/celebration art is still outstanding: use explicit
 	# same-generation temporary sequences, as the legacy bank did.
 	# No action timing, gameplay or input is changed.
 	if not kicks.is_empty():
@@ -106,9 +152,14 @@ static func build_bank(original: SpriteFrames, rows: Dictionary, compare_v5: boo
 				return null
 			result.clear(idle)
 			result.add_frame(idle, stance)
+		if not result.has_animation(&"tackle"):
+			return null
+		result.clear(&"tackle")
+		for pose in TACKLE_POSES:
+			result.add_frame(&"tackle", kicks[&"pass"][pose])
 		# Keep the existing canonical temporary action pose schedule, but
 		# source its poses from Dense side gait rather than legacy art.
-		for action in [&"tackle", &"slide_tackle", &"celebrate"]:
+		for action in [&"slide_tackle", &"celebrate"]:
 			if not result.has_animation(action):
 				return null
 			var schedule: Array = ChessFootballSpriteBank.CANONICAL_ACTION_POSES["tackle" if action == &"slide_tackle" else String(action)]

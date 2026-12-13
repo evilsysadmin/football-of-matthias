@@ -1069,7 +1069,7 @@ jobs:
           grep -Fq 'FOOTBALL_FALL_KIT_CONTINUITY_OK references=2 endpoints=4 actual_recovery=true' "$log"
           test "$(find "$output" -name 'kit-reference-*.png' | wc -l)" -eq 2
           test "$(find "$output" -name 'endpoint-*.png' | wc -l)" -eq 4
-      - name: Review planted Dense standing pose in both real XI cameras
+      - name: Review planted Dense standing pose and tackle in real XI cameras
         shell: bash
         run: |
           set -euo pipefail
@@ -1080,6 +1080,8 @@ jobs:
           if grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|ERROR: Failed to load script' "$log"; then exit 1; fi
           grep -Fq 'FOOTBALL_DENSE_STANCE_OK clubs=2 views=10 planted=true scale_stable=true captures=8' "$log"
           test "$(find "$output" -name 'stance-*.png' | wc -l)" -eq 8
+          grep -Fq 'FOOTBALL_DENSE_TACKLE_OK clubs=2 poses=8 reach_matches_contact=true gameplay_lock_unchanged=true' "$log"
+          test "$(find "$output" -name 'tackle-*.png' | wc -l)" -eq 3
       - name: Upload SHA-verified V5 real match-camera art
         if: always()
         uses: actions/upload-artifact@v7

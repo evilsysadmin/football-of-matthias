@@ -3539,6 +3539,15 @@ func sync_presentation(delta: float, mode: String) -> void:
 						>= minf(player.action_visual_duration_seconds, DENSE_SHOT_VISIBLE_SECONDS)
 				):
 					wanted_animation = xi_outfield_motion_animation(player.velocity, player.last_sprinting)
+				if (
+					_dense_live_outfield_installed and player.role != "keeper"
+					and wanted_animation == &"tackle"
+					and DenseRunBank.has_painted_tackle(sprite.sprite_frames)
+					and DenseRunBank.tackle_recovered(
+						player.action_visual_duration_seconds, player.action_lock_seconds
+					)
+				):
+					wanted_animation = xi_outfield_motion_animation(player.velocity, player.last_sprinting)
 				# XI's VISIBLE off-ball raster must reflect physical movement even
 				# if the hidden 2D sprite briefly remains in an idle state. Keep
 				# possession/carry, locked actions, keeper and 5v5 rendering intact.
@@ -4693,6 +4702,15 @@ func _sync_visible_animation(
 			count, player.dribble_duration_seconds, player.dribble_burst_seconds
 		)
 	elif (
+		_dense_live_outfield_installed and match_node.match_team_size == 11 and not is_keeper
+		and wanted == &"tackle" and player.action_visual_duration_seconds > 0.0
+		and DenseRunBank.has_painted_tackle(frames)
+	):
+		phase = DenseRunBank.tackle_phase(
+			player.action_visual_duration_seconds, player.action_lock_seconds,
+			Footballer.TACKLE_ACTIVE_SECONDS
+		)
+	elif (
 		match_node.match_team_size == 11
 		and not is_keeper
 		and (
@@ -5233,7 +5251,17 @@ func _sync_player_secondary_motion(
 		stretch_y = 1.0
 		tilt_degrees = 0.0
 	elif animation_name in ["tackle", "slide_tackle"]:
-		if _action_poses_r2_loaded.has("%d:%s" % [player.team_id, animation_name]):
+		if (
+			_dense_live_outfield_installed and animation_name == "tackle"
+			and DenseRunBank.has_painted_tackle(sprite.sprite_frames)
+		):
+			# The painted poses already show the effort: no squash or shift.
+			bob = 0.0
+			lateral_sway = 0.0
+			stretch_x = 1.0
+			stretch_y = 1.0
+			tilt_degrees = 0.0
+		elif _action_poses_r2_loaded.has("%d:%s" % [player.team_id, animation_name]):
 			# Source slides are already low and horizontal. The old renderer
 			# rotated/stretched the fallback tackle sprite into a fake slide.
 			bob = 0.0
