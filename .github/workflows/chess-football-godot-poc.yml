@@ -106,6 +106,7 @@ jobs:
           "$RUNNER_TEMP/football-art-venv/bin/python" -m unittest discover -s scripts -p 'test_football_directional_art_gate.py' -v
           "$RUNNER_TEMP/football-art-venv/bin/python" -m unittest discover -s scripts -p 'test_football_dense_diagonal_gate.py' -v
           "$RUNNER_TEMP/football-art-venv/bin/python" -m unittest discover -s scripts -p 'test_football_retro_hd_run_gate.py' -v
+          "$RUNNER_TEMP/football-art-venv/bin/python" -m unittest discover -s scripts -p 'test_recover_football_retro_hd_v0.py' -v
           "$RUNNER_TEMP/football-art-venv/bin/python" -m unittest discover -s scripts -p 'test_football_rear_throw_preflight.py' -v
           "$RUNNER_TEMP/football-art-venv/bin/python" scripts/football_directional_art_gate.py references \
             --source-dir "$RUNNER_TEMP" \
