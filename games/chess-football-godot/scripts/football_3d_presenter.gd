@@ -2727,10 +2727,12 @@ func _xi_numbered_rear_frame(
 	var glyph_scale: int = clampi(roundi(float(used.size.y) / 46.0), 2, 4)
 	if ChessFootballSpriteBank.is_smooth_frame(source):
 		# Averaged strokes need the extra texel to stay legible at match zoom.
-		glyph_scale = 4
+		# Two thick digits would not fit between the arms.
+		glyph_scale = 4 if player.shirt_number < 10 else 3
 	var digits := str(player.shirt_number)
 	var ink_width: int = digits.length() * 3 * glyph_scale + (digits.length() - 1) * glyph_scale
 	var initial_x: int = used.position.x + (used.size.x - ink_width) / 2
+	# Equal candidates keep the first one, so the centred position goes first.
 	# Some running frames tilt the jersey within the image. Search a small
 	# torso-only region for a consistent, opaque backing before printing: never
 	# paint empty padding, hair, or skin by assuming one fixed anchor.
@@ -2739,7 +2741,7 @@ func _xi_numbered_rear_frame(
 	var x_left: int = initial_x
 	var y_top: int = used.position.y + roundi(float(used.size.y) * 0.33) - (5 * glyph_scale) / 2
 	for torso_fraction in [0.26, 0.30, 0.34, 0.38, 0.42, 0.46]:
-		for horizontal_shift in [-8, -4, 0, 4, 8]:
+		for horizontal_shift in [0, -4, 4, -8, 8]:
 			var candidate_x: int = initial_x + horizontal_shift
 			var candidate_y: int = used.position.y + roundi(
 				float(used.size.y) * torso_fraction

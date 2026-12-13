@@ -88,6 +88,8 @@ func _initialize() -> void:
 			var rendered := numbered.get_image()
 			var original := source.get_image()
 			var changed := 0
+			var ink_left := 128
+			var ink_right := -1
 			for y in range(144):
 				for x in range(128):
 					var old := original.get_pixel(x, y)
@@ -96,10 +98,14 @@ func _initialize() -> void:
 					if old == new:
 						continue
 					changed += 1
+					ink_left = mini(ink_left, x)
+					ink_right = maxi(ink_right, x)
 					var old_luma := old.r * 0.2126 + old.g * 0.7152 + old.b * 0.0722
 					var new_luma := new.r * 0.2126 + new.g * 0.7152 + new.b * 0.0722
 					assert(new_luma > old_luma + 0.45 if background.r < 0.5 else new_luma < old_luma - 0.45)
 			assert(changed > 0 and source.get_image().get_data() == before)
+			assert(absf(float(ink_left + ink_right + 1) * 0.5 - 64.0) <= 1.0,
+				"Number must be centred on a shirt with room on both sides")
 	print("FOOTBALL_XI_DORSAL_CONTRAST_OK dark=true light=true alpha_unchanged=true")
 	var center: Vector2 = game.match_pitch.get_center()
 	home.global_position = center + Vector2(-170.0, 55.0)
