@@ -33,6 +33,7 @@ static var _cached_3d_frame_heights: Dictionary = {}
 # Per-frame opaque-pixel luminance is gathered from already decoded CPU
 # pixels during atlas slicing. No texture readbacks in the 3D game loop.
 static var _cached_3d_frame_luminance: Dictionary = {}
+static var _smooth_3d_frames: Dictionary = {}
 
 static func manifest() -> Dictionary:
 	if not _cached_manifest.is_empty():
@@ -299,6 +300,28 @@ static func frame_luminance(texture: Texture2D) -> float:
 	if texture == null:
 		return 0.0
 	return float(_cached_3d_frame_luminance.get(texture.get_instance_id(), 0.0))
+
+
+# Painted Dense cells are 144 px tall but a match body is usually 30-45 px.
+# Nearest sampling keeps roughly one texel in nine at that size, which turns
+# outlines and faces into crawling specks. These frames carry mipmaps, and the
+# presenter filters them; pixel-art atlases keep their nearest sampling.
+static func smooth_frame_texture(cell: Image, edges_ready: bool = false) -> ImageTexture:
+	var image := cell.duplicate() as Image
+	if image.has_mipmaps():
+		image.clear_mipmaps()
+	if not edges_ready:
+		# Give transparent texels a neighbouring colour so averaging has no halo.
+		image.fix_alpha_edges()
+	var mipmap_result := image.generate_mipmaps()
+	assert(mipmap_result == OK, "Chess Football: painted frame mipmaps failed")
+	var texture := ImageTexture.create_from_image(image)
+	_smooth_3d_frames[texture.get_instance_id()] = true
+	return texture
+
+
+static func is_smooth_frame(texture: Texture2D) -> bool:
+	return texture != null and _smooth_3d_frames.has(texture.get_instance_id())
 
 
 static func frame_height(texture: Texture2D) -> float:

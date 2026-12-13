@@ -60,7 +60,7 @@ static func frames_from_image(image: Image, count: int = 16) -> Array[Texture2D]
 	# Complete geometry validation precedes any texture allocation.
 	for col in range(count):
 		var region := image.get_region(Rect2i(col * CELL.x, 0, CELL.x, CELL.y))
-		var texture := ImageTexture.create_from_image(region)
+		var texture := ChessFootballSpriteBank.smooth_frame_texture(region)
 		ChessFootballSpriteBank._register_frame_bottom(texture, region)
 		textures.append(texture)
 	return textures
