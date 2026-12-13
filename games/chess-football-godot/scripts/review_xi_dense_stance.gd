@@ -1,6 +1,7 @@
 extends SceneTree
 
-# Real XI match-camera review of the standing pose for the live Dense bank.
+# Real XI match-camera review of the standing pose and the standing tackle
+# for the live Dense bank.
 # args: directions_dir dense_dir falls_dir output_dir. Same frozen kickoff,
 # cameras and actors: "before" holds run frame zero, "after" the stance.
 # This script never downloads, activates or writes artwork.
@@ -95,6 +96,7 @@ func _initialize() -> void:
 		assert(athlete.global_position == positions[index] and athlete.velocity == Vector2.ZERO)
 		index += 1
 	print("FOOTBALL_DENSE_STANCE_OK clubs=2 views=%d planted=true scale_stable=true captures=%d" % [checked, captures])
+	await _review_tackle(game, stage, args[3])
 	quit(0)
 
 
@@ -121,3 +123,83 @@ func _face(game: Node, stage: ChessFootball3DPresenter, facing: String) -> void:
 				continue
 			var view := "front" if facing == "kickoff" else String(Bank.VIEWS[athlete.squad_index % 5])
 			stage.player_run_views[athlete.get_instance_id()] = view
+
+
+# A real standing tackle by each club. The leg must be out on every tick in
+# which the engine accepts contact, and the gesture must end before the
+# player has moved far enough to skate. Simulation clocks are only read.
+func _review_tackle(game: Node, stage: ChessFootball3DPresenter, output: String) -> void:
+	var center: Vector2 = game.match_pitch.get_center()
+	var strip := Image.create(1280, 640, false, Image.FORMAT_RGB8)
+	# Keep the kickoff pair out of the close-up.
+	for athlete: Footballer in game.teams[0] + game.teams[1]:
+		if athlete.global_position.distance_to(center) < 260.0:
+			athlete.global_position.y -= 300.0
+	for club in range(2):
+		var tackler: Footballer = game.teams[club][3]
+		var key: int = tackler.get_instance_id()
+		var driver: AnimatedSprite3D = stage.player_sprites[key]
+		var material: StandardMaterial3D = stage.xi_raster_meshes[key].material_override
+		tackler.global_position = center + Vector2(-60.0, 0.0) * (1.0 if club == 0 else -1.0)
+		tackler.visual.flip_h = club == 1
+		game.ball.global_position = center
+		tackler.tackle_cooldown_seconds = 0.0
+		tackler.tackle_recovery_seconds = 0.0
+		tackler.action_lock_seconds = 0.0
+		tackler.velocity = Vector2(150.0, 0.0) * (1.0 if club == 0 else -1.0)
+		assert(tackler.start_tackle(false))
+		var duration: float = tackler.action_visual_duration_seconds
+		assert(is_equal_approx(duration, 0.50) and is_equal_approx(tackler.tackle_active_seconds, 0.18))
+		assert(Bank.has_painted_tackle(driver.sprite_frames))
+		# One settled camera, so any size change would come from the player.
+		stage._sync_camera(10.0, "broadcast")
+		var standing_scale := 0.0
+		var previous := -1
+		var active_ticks := 0
+		var seen := {}
+		for tick in range(19):
+			tackler.action_lock_seconds = duration - float(tick) / 60.0
+			tackler.tackle_active_seconds = maxf(0.0, 0.18 - float(tick) / 60.0)
+			stage.sync_presentation(0.0, "broadcast")
+			assert(driver.animation == &"tackle" and driver.frame >= previous)
+			assert(material.albedo_texture == driver.sprite_frames.get_frame_texture(&"pass", 7 + driver.frame))
+			assert(tackler.tackle_active() == (driver.frame < Bank.TACKLE_REACH_POSES),
+				"Leg must be out exactly while contact counts")
+			# One body size for the whole gesture: no squash, no size pumping.
+			if tick == 0:
+				standing_scale = driver.scale.y
+			assert(is_equal_approx(driver.scale.y, standing_scale) and is_equal_approx(driver.scale.x, standing_scale))
+			if driver.frame != previous:
+				var view := stage.camera.global_transform
+				var fov := stage.camera.fov
+				if driver.frame == 0:
+					await process_frame
+					await RenderingServer.frame_post_draw
+					assert(game.get_viewport().get_texture().get_image().save_png(
+						output.path_join("tackle-contact-club-%d.png" % club)) == OK)
+				stage.camera.look_at(stage.world_to_stage(center) + Vector3.UP * 0.6)
+				stage.camera.fov = 11.0
+				await process_frame
+				await RenderingServer.frame_post_draw
+				var shot: Image = game.get_viewport().get_texture().get_image()
+				shot.convert(Image.FORMAT_RGB8)
+				shot = shot.get_region(Rect2i(320, 180, 640, 320))
+				shot.resize(320, 160, Image.INTERPOLATE_LANCZOS)
+				strip.blit_rect(shot, Rect2i(0, 0, 320, 160),
+					Vector2i((driver.frame % 4) * 320, (club * 2 + driver.frame / 4) * 160))
+				stage.camera.fov = fov
+				stage.camera.global_transform = view
+			active_ticks += int(tackler.tackle_active())
+			seen[driver.frame] = true
+			previous = driver.frame
+		assert(active_ticks >= 10 and seen.size() == 8)
+		tackler.action_lock_seconds = duration - 0.33
+		stage.sync_presentation(0.0, "broadcast")
+		assert(String(driver.animation).begins_with("run") or String(driver.animation).begins_with("sprint"))
+		assert(is_equal_approx(tackler.action_lock_seconds, duration - 0.33), "Renderer must not shorten the lock")
+		tackler.global_position = center + Vector2(0.0, -600.0)
+		tackler.velocity = Vector2.ZERO
+		tackler.action_lock_seconds = 0.0
+		tackler.tackle_recovery_seconds = 0.0
+	assert(strip.save_png(output.path_join("tackle-strip.png")) == OK)
+	print("FOOTBALL_DENSE_TACKLE_OK clubs=2 poses=8 reach_matches_contact=true gameplay_lock_unchanged=true")

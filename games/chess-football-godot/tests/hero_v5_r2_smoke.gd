@@ -269,7 +269,12 @@ func _initialize() -> void:
 	assert(installer.build_bank(fresh, planted_rows, false, planted_kicks, [], 2) == null)
 	for action in [&"pass", &"shoot"]:
 		assert(live.get_frame_count(action) == 16 and live.get_frame_texture(action, 0) == runs[1])
-	for action in [&"tackle", &"slide_tackle", &"celebrate"]:
+	var tackling: SpriteFrames = installer.build_bank(fresh, planted_rows, false, planted_kicks)
+	assert(tackling.get_frame_count(&"tackle") == 8 and installer.has_painted_tackle(tackling))
+	for i in range(8):
+		assert(tackling.get_frame_texture(&"tackle", i) == planted_pass[7 + i])
+	assert(not installer.has_painted_tackle(fresh), "Other banks keep their own tackle")
+	for action in [&"slide_tackle", &"celebrate"]:
 		assert(live.get_frame_count(action) == fresh.get_frame_count(action))
 		assert(live.get_frame_texture(action, 0) == runs[0])
 	assert(installer.build_bank(fresh, rows, false, {&"pass": kick_rows[&"pass"]}) == null)
