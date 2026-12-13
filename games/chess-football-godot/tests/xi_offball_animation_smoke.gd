@@ -5,10 +5,8 @@ extends SceneTree
 # In particular, an off-ball actor with real movement must never slide in
 # a frozen 3D idle pose when the hidden 2D sprite was not updated.
 
-# The match renders the exact authored frame on fronts and sides, but a
-# NUMBERED DERIVED COPY of that frame when looking at a player's back.
-# All 20 runners and all 12 V3 poses must remain synchronized with that
-# onscreen material; an identity number is the only approved exception.
+# The match renders the exact authored frame in every view. Seen from the
+# back, the shirt number is a separate layer of the same material.
 func _assert_current_gait_frame(
 	stage: ChessFootball3DPresenter, player: Footballer,
 	driver: AnimatedSprite3D, material: StandardMaterial3D
@@ -16,21 +14,19 @@ func _assert_current_gait_frame(
 	var source: Texture2D = driver.sprite_frames.get_frame_texture(
 		driver.animation, driver.frame
 	)
-	var expected: Texture2D = stage._xi_numbered_rear_frame(
-		player, source, driver.animation
-	)
+	var number: Dictionary = stage._xi_rear_number(player, source, driver.animation)
 	var rear: bool = (
 		String(driver.animation).ends_with("_back")
 		or String(driver.animation).ends_with("_back_diagonal")
 	)
 	if rear:
-		assert(player.shirt_number > 0 and expected != source,
-			"Back gait must display an identity-owned derived shirt texture")
+		assert(player.shirt_number > 0 and material.detail_albedo == number["texture"],
+			"Back gait must display the player's own shirt number")
 	else:
-		assert(expected == source,
-			"Non-rear gait must keep the unmodified approved frame")
-	assert(material.albedo_texture == expected,
-		"Visible XI quad is out of sync with this gait frame and shirt")
+		assert(number.is_empty() and material.detail_albedo == stage._blank_number(),
+			"Only rear gait shows a shirt number")
+	assert(material.albedo_texture == source,
+		"Visible XI quad is out of sync with this gait frame")
 func _initialize() -> void:
 	var scene := load("res://main.tscn") as PackedScene
 	assert(scene != null)

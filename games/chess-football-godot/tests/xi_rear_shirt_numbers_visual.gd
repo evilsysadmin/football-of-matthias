@@ -81,31 +81,31 @@ func _initialize() -> void:
 			image.fill_rect(Rect2i(34, 12, 60, 122), background)
 			var source := ImageTexture.create_from_image(image)
 			var before := source.get_image().get_data()
-			var numbered: Texture2D = stage._xi_numbered_rear_frame(player, source, &"run_back")
-			assert(numbered != source)
-			assert(stage._xi_numbered_rear_frame(player, source, &"run_back") == numbered)
-			assert(stage._xi_numbered_rear_frame(player, source, &"run_front") == source)
-			var rendered := numbered.get_image()
-			var original := source.get_image()
-			var changed := 0
-			var ink_left := 128
-			var ink_right := -1
-			for y in range(144):
-				for x in range(128):
-					var old := original.get_pixel(x, y)
-					var new := rendered.get_pixel(x, y)
-					assert(is_equal_approx(old.a, new.a))
-					if old == new:
-						continue
-					changed += 1
-					ink_left = mini(ink_left, x)
-					ink_right = maxi(ink_right, x)
-					var old_luma := old.r * 0.2126 + old.g * 0.7152 + old.b * 0.0722
-					var new_luma := new.r * 0.2126 + new.g * 0.7152 + new.b * 0.0722
-					assert(new_luma > old_luma + 0.45 if background.r < 0.5 else new_luma < old_luma - 0.45)
-			assert(changed > 0 and source.get_image().get_data() == before)
-			assert(absf(float(ink_left + ink_right + 1) * 0.5 - 64.0) <= 1.0,
+			var number: Dictionary = stage._xi_rear_number(player, source, &"run_back")
+			assert(not number.is_empty())
+			assert(stage._xi_rear_number(player, source, &"run_back") == number)
+			assert(stage._xi_rear_number(player, source, &"run_front").is_empty())
+			assert(source.get_image().get_data() == before)
+			var rect: Rect2i = number["ink"]
+			assert(Rect2i(34, 12, 60, 122).encloses(rect))
+			assert(absf(float(rect.position.x + rect.end.x) * 0.5 - 64.0) <= 1.0,
 				"Number must be centred on a shirt with room on both sides")
+			var digits: Image = number["texture"].get_image()
+			digits.clear_mipmaps()
+			var drawn := digits.get_used_rect()
+			assert(drawn.size.y == rect.size.y and drawn.size.x <= rect.size.x)
+			var ink: Color = digits.get_pixel(drawn.position.x, drawn.end.y - 1)
+			for x in range(drawn.position.x, drawn.end.x):
+				if digits.get_pixel(x, drawn.end.y - 1).a > 0.5:
+					ink = digits.get_pixel(x, drawn.end.y - 1)
+			var contrast: float = ink.get_luminance() - background.get_luminance()
+			assert(contrast > 0.40 if background.r < 0.5 else contrast < -0.40)
+			# The digits cover the same shirt area whether or not the body is
+			# mirrored, at the mirrored position of the body in the second case.
+			for mirrored in [false, true]:
+				var offset := ChessFootball3DPresenter.xi_rear_number_offset(number, mirrored)
+				var left: int = (128 - rect.size.x) / 2 - roundi(offset.x * 128.0)
+				assert(left == (128 - rect.end.x if mirrored else rect.position.x))
 	print("FOOTBALL_XI_DORSAL_CONTRAST_OK dark=true light=true alpha_unchanged=true")
 	var center: Vector2 = game.match_pitch.get_center()
 	home.global_position = center + Vector2(-170.0, 55.0)
@@ -130,15 +130,9 @@ func _initialize() -> void:
 			var render: Texture2D = (
 				stage.xi_raster_meshes[key].material_override as StandardMaterial3D
 			).albedo_texture
-			assert(raw != null and render != null and raw != render,
-				"Back jersey must be visibly textured, not a floating text node")
-			assert(render.get_size() == raw.get_size())
-			var raw_image: Image = raw.get_image()
-			var rendered: Image = render.get_image()
-			assert(rendered.get_data() != raw_image.get_data(),
-				"Dorsal must actually change rendered shirt pixels")
-			assert(rendered.get_used_rect() == raw_image.get_used_rect(),
-				"Shirt ink must not change the athlete silhouette")
+			assert(raw != null and raw == render, "The body must render the unmodified atlas frame")
+			assert((stage.xi_raster_meshes[key].material_override as StandardMaterial3D).detail_albedo
+				!= stage._blank_number(), "A back view must show its shirt number")
 		await process_frame
 		await RenderingServer.frame_post_draw
 		var frame: Image = game.get_viewport().get_texture().get_image()
@@ -171,15 +165,70 @@ func _initialize() -> void:
 			stage.xi_raster_meshes[key].material_override as StandardMaterial3D
 		).albedo_texture
 		assert(raw == render, "No digit pixels allowed on front/side raster frames")
+		assert((stage.xi_raster_meshes[key].material_override as StandardMaterial3D).detail_albedo
+			== stage._blank_number(), "No shirt number on front/side views")
 	home.velocity = Vector2.UP * 230.0
 	home.visual.play(&"run")
 	stage.sync_presentation(0.0, "broadcast")
-	var last_driver: AnimatedSprite3D = stage.player_sprites[home.get_instance_id()]
 	assert((stage.xi_raster_meshes[home.get_instance_id()].material_override
-		as StandardMaterial3D).albedo_texture != stage._xi_frame_texture(home, last_driver))
+		as StandardMaterial3D).detail_albedo != stage._blank_number())
+	await _check_rendered_digits(game, stage, home)
 	assert(home.shirt_number == 11 and home.scouting_player_id == "fc-matthias-del-3")
 	assert(game.score == initial_score)
 	assert(is_equal_approx(game.match_seconds, initial_time))
 	assert(game.ball.carrier == home)
 	print("FOOTBALL_XI_DORSALS_OK catalog=72 teams=2 live=22 unique_per_club=1 identity_bound=1 back_only=1 views=2 front_side_unpainted=1 atlas_immutable=1 authority_unchanged=1")
 	quit(0)
+
+
+# Read the digit back from real rendered pixels, running away to the right
+# and to the left. A mirrored "7" or "2" does not match its own glyph.
+func _check_rendered_digits(game: Node, stage: ChessFootball3DPresenter, player: Footballer) -> void:
+	var original := player.shirt_number
+	var fov := stage.camera.fov
+	var placed := stage.camera.global_transform
+	var quad: MeshInstance3D = stage.xi_raster_meshes[player.get_instance_id()]
+	var canvas: StandardMaterial3D = quad.material_override
+	var seen := {}
+	for digit in [7, 2]:
+		player.shirt_number = digit
+		for side in [1.0, -1.0]:
+			player.velocity = Vector2(side, -1.0).normalized() * 230.0
+			stage.sync_presentation(0.0, "broadcast")
+			seen[canvas.uv1_scale.x < 0.0] = true
+			stage.camera.look_at(quad.global_position)
+			stage.camera.fov = 4.0
+			await process_frame
+			await RenderingServer.frame_post_draw
+			var frame: Image = game.get_viewport().get_texture().get_image()
+			var capture := "user://xi-rear-digit-%d-%s.png" % [digit, "right" if side > 0.0 else "left"]
+			assert(frame.save_png(capture) == OK)
+			print("FOOTBALL_XI_DORSAL_DIGIT=" + ProjectSettings.globalize_path(capture))
+			var ink: Color = (canvas.detail_albedo as ImageTexture).get_image().get_pixel(0, 0)
+			var driver: AnimatedSprite3D = stage.player_sprites[player.get_instance_id()]
+			var number: Dictionary = stage._xi_rear_number(
+				player, stage._xi_frame_texture(player, driver), driver.animation)
+			var rect: Rect2i = number["ink"]
+			var left: int = 128 - rect.end.x if canvas.uv1_scale.x < 0.0 else rect.position.x
+			var body := (quad.mesh as QuadMesh).size * Vector2(quad.global_basis.x.length(), quad.global_basis.y.length())
+			var read := ""
+			for row in range(5):
+				for column in range(3):
+					var cell := Vector2(
+						(float(left) + (float(column) + 0.5) * float(rect.size.x) / 3.0) / 128.0,
+						(float(rect.position.y) + (float(row) + 0.5) * float(rect.size.y) / 5.0) / 144.0)
+					var point := stage.camera.unproject_position(quad.global_position
+						+ stage.camera.global_basis.x * (cell.x - 0.5) * body.x
+						+ Vector3.UP * (0.5 - cell.y) * body.y)
+					var pixel := frame.get_pixelv(Vector2i(point))
+					var distance := absf(pixel.r - ink.r) + absf(pixel.g - ink.g) + absf(pixel.b - ink.b)
+					read += "1" if distance < 0.35 else "0"
+			assert(read == stage.SHIRT_DIGITS[str(digit)],
+				"Shirt number %d reads %s facing %s" % [digit, read, "right" if side > 0.0 else "left"])
+			stage.camera.fov = fov
+			stage.camera.global_transform = placed
+	assert(seen.size() == 2, "Both mirrored and unmirrored bodies must be read")
+	player.shirt_number = original
+	player.velocity = Vector2.UP * 230.0
+	stage.sync_presentation(0.0, "broadcast")
+	print("FOOTBALL_XI_DORSAL_READABLE_OK digits=2 facings=2 rendered=true")

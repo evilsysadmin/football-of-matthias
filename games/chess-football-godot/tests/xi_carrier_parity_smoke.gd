@@ -15,7 +15,7 @@ func _initialize() -> void:
 	var stage: ChessFootball3DPresenter = game.presentation_3d
 	assert(stage != null and stage.xi_raster_meshes.size() == 22)
 	_check_projection_blend(stage)
-	_check_rear_cache_eviction(stage, game)
+	_check_rear_number_sharing(stage, game)
 	var v3 := Image.create(1536, 720, false, Image.FORMAT_RGBA8)
 	v3.fill(Color.TRANSPARENT)
 	for row in range(5):
@@ -377,34 +377,20 @@ func _check_projection_blend(stage: ChessFootball3DPresenter) -> void:
 	print("FOOTBALL_XI_SHARED_PROJECTION_OK samples=", samples, " legacy=true vertical=true fallback=true")
 
 
-# Exercise the actual cache insertion path without allocating hundreds of
-# GPU textures merely to test the eviction policy.
-func _check_rear_cache_eviction(stage: ChessFootball3DPresenter, game: Node) -> void:
+# Rear frames must not cost one texture per player and pose: a second pass
+# reuses every placement, and one number texture serves all rear frames.
+func _check_rear_number_sharing(stage: ChessFootball3DPresenter, game: Node) -> void:
 	var player: Footballer = game.teams[0][1]
 	var driver: AnimatedSprite3D = stage.player_sprites[player.get_instance_id()]
-	var source := driver.sprite_frames.get_frame_texture(&"run_back", 0)
-	assert(source != null)
-	stage.rear_shirt_frame_cache.clear()
-	var limit := stage.REAR_SHIRT_FRAME_CACHE_LIMIT
-	# Every distinct shirt can cycle through both 24-frame Dense rear rows.
-	# A second pass must hit the existing textures instead of repainting them.
-	var active_rear_poses := 22 * 24 * 2
-	for i in range(active_rear_poses):
-		stage._cache_rear_shirt_frame("fixture:%d" % i, source)
-	assert(stage.rear_shirt_frame_cache.size() == active_rear_poses)
-	for i in range(active_rear_poses):
-		assert(stage.rear_shirt_frame_cache.has("fixture:%d" % i))
-	for i in range(active_rear_poses, limit):
-		stage._cache_rear_shirt_frame("fixture:%d" % i, source)
-	assert(stage.rear_shirt_frame_cache.size() == limit)
-	stage._cache_rear_shirt_frame("fixture:1", source)
-	assert(stage.rear_shirt_frame_cache.size() == limit)
-	assert(stage.rear_shirt_frame_cache.has("fixture:0"))
-	stage._cache_rear_shirt_frame("new", source)
-	assert(stage.rear_shirt_frame_cache.size() == limit)
-	assert(not stage.rear_shirt_frame_cache.has("fixture:0"))
-	for i in range(1, limit):
-		assert(stage.rear_shirt_frame_cache.get("fixture:%d" % i) == source)
-	assert(stage.rear_shirt_frame_cache.get("new") == source)
-	stage.rear_shirt_frame_cache.clear()
-	print("FOOTBALL_XI_REAR_CACHE_EVICTION_OK limit=", limit, " retained=", limit - 1)
+	var textures := {}
+	for pass_index in range(2):
+		for view in [&"run_back", &"run_back_diagonal"]:
+			for i in range(driver.sprite_frames.get_frame_count(view)):
+				var source := driver.sprite_frames.get_frame_texture(view, i)
+				var known: int = stage.rear_number_placements.size()
+				var number: Dictionary = stage._xi_rear_number(player, source, view)
+				assert(not number.is_empty())
+				assert(pass_index == 0 or stage.rear_number_placements.size() == known)
+				textures[number["texture"]] = true
+	assert(textures.size() <= 2, "Only dark/light ink variants may differ")
+	print("FOOTBALL_XI_REAR_NUMBER_SHARED_OK textures=", textures.size())

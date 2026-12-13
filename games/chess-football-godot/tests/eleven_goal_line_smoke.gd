@@ -97,7 +97,8 @@ func _initialize() -> void:
 	assert(pose["body_colors"].size() == 22)
 	assert(pose["body_flags"].size() == 22)
 	assert(pose["body_texture_ids"].size() == 22)
-	assert(not pose.has("body_textures"))
+	assert(not pose.has("body_textures") and not pose.has("number_textures"))
+	assert(pose["number_texture_ids"].size() == 22 and pose["number_offsets"].size() == 22)
 	assert(pose["ball_transform"] == replay.ball_node.global_transform)
 	var first_body: MeshInstance3D = replay.xi_raster_meshes[game.teams[0][0].get_instance_id()]
 	var first_panel := first_body.mesh as QuadMesh
