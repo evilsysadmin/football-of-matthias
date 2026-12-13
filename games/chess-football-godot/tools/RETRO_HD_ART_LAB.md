@@ -20,3 +20,13 @@ From the repository root, run `python3 scripts/football_retro_hd_run_gate.py --c
 ### Motion review
 
 For structurally valid paired packs, the tool additionally exports five lossless animated PNGs (one per facing, both clubs side by side, native 128×144 cells, 24 original samples, 25 FPS for inspection only). Open them in a browser with APNG support. No interpolation or runtime speed change. A rejected or incomplete pack clears old motion previews from the same output directory. The report flags near-static transitions (delta ≤0.015) and jumps (delta ≥0.10 and greater than twice the median non-wrap delta), including transition index 23 (last to first). These heuristics are review prompts, not new rejection thresholds or proof of good gait. Compare foot contacts, support alternation and body timing manually at actual match zoom; a 25 FPS lab preview is not a real Godot performance test.
+
+## Recover the original V0 run references
+
+The six original lossless run strips are preserved in the saved offline review lab `football_retro_hd_v0_animation_lab_v2.html` (external art archive/user library, not the expiring CI V3 artifact). The verified copy has HTML SHA-256 `0e2b75405fa653b23b1e4e20b4cdbdc0421c29c2d10fa8e3e59607f6547ab2f4`. Recover the exact source bytes without executing the HTML:
+
+```sh
+python3 scripts/recover_football_retro_hd_v0.py --source /absolute/football_retro_hd_v0_animation_lab_v2.html --output-dir /absolute/v0-recovered
+```
+
+The output directory must not exist. All six embedded WebPs must match the pinned original hashes before output is created. `recovery.json` records provenance and missing diagonal views. This is the 8-frame, three-view V0 reference, **not** the separate five-view idle pack, historical V3, a complete 24-frame candidate, or approved runtime art. Preserve the source HTML in the external archive; do not commit its embedded blobs, install or publish these references automatically. See #487.
