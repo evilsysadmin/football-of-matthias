@@ -1,6 +1,7 @@
 class_name ChessFootball3DPresenter
 extends Node3D
 
+const DenseRunBank = preload("res://scripts/football_dense_run_bank.gd")
 const WORLD_SCALE := ChessFootballMath.PITCH_WORLD_SCALE
 const GOAL_POST_HEIGHT := 1.50
 # Presentation-only grass runoff beyond the near sideline. The camera now
@@ -4884,9 +4885,9 @@ func _canonical_body_scale(sprite: AnimatedSprite3D, role: String = "", team_id:
 			view = current_name.trim_prefix(prefix)
 			break
 	var reference_name := ChessFootballRunDirection.animation_for(&"run", view)
-	# Dense's temporary idle is literally the FIRST texture of its run.
-	# Use the same cycle reference for that identical artwork instead of
-	# normalizing the stopped pose differently from the running pose.
+	# A one-frame Dense idle is borrowed from another row of the same bank.
+	# Scale it exactly like that row, instead of normalizing the stopped
+	# pose on its own and changing body size whenever somebody stops.
 	var shared_dense_idle := false
 	if (
 		_dense_live_outfield_installed and match_node.match_team_size == 11
@@ -4895,10 +4896,12 @@ func _canonical_body_scale(sprite: AnimatedSprite3D, role: String = "", team_id:
 		and sprite.sprite_frames.has_animation(reference_name)
 		and sprite.sprite_frames.get_frame_count(reference_name) > 0
 	):
-		shared_dense_idle = (
-			sprite.sprite_frames.get_frame_texture(sprite.animation, 0)
-			== sprite.sprite_frames.get_frame_texture(reference_name, 0)
-		)
+		var held := sprite.sprite_frames.get_frame_texture(sprite.animation, 0)
+		if held == sprite.sprite_frames.get_frame_texture(reference_name, 0):
+			shared_dense_idle = true
+		elif held == DenseRunBank.stance_texture(sprite.sprite_frames, team_id, view):
+			shared_dense_idle = true
+			reference_name = DenseRunBank.stance_scale_reference(view)
 	# In XI a verified animated R2 idle has eight breathing frames. Measuring
 	# the CURRENT frame changes sprite scale each time the body moves, making
 	# otherwise stationary players visibly swell/shrink. Use one stable
