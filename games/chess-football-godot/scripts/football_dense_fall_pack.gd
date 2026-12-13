@@ -47,7 +47,7 @@ static func load_pack(reader: Callable) -> Dictionary:
 		var frames: Array[Texture2D] = []
 		for i in range(COUNT):
 			var cell := images[club].get_region(Rect2i(i * CELL.x, 0, CELL.x, CELL.y))
-			var texture := ImageTexture.create_from_image(cell)
+			var texture := ChessFootballSpriteBank.smooth_frame_texture(cell)
 			# A real prone body is shorter than the old standing threshold.
 			ChessFootballSpriteBank._register_frame_bottom(texture, cell, 20)
 			frames.append(texture)

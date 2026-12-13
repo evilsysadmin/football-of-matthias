@@ -213,6 +213,8 @@ var rear_shirt_frame_cache: Dictionary = {}
 # with a small allowance for idle/turn poses; a 640-entry FIFO continuously
 # regenerated GPU textures during ordinary direction changes.
 const REAR_SHIRT_FRAME_CACHE_LIMIT := 1152
+const XI_PIXEL_ALPHA_SCISSOR := 0.02
+const XI_PAINTED_ALPHA_SCISSOR := 0.40
 const SHIRT_DIGITS := {
 	"0": "111101101101111",
 	"1": "010110010010111",
@@ -2714,12 +2716,18 @@ func _xi_numbered_rear_frame(
 	# Always perform an explicit deep copy before setting ANY jersey pixel:
 	# subsequent frame retrieval must still read the unchanged atlas pixels.
 	var image: Image = source_image.duplicate() as Image
+	if image.has_mipmaps():
+		# Ink is painted at full size; smaller levels are rebuilt from it.
+		image.clear_mipmaps()
 	if image.get_format() != Image.FORMAT_RGBA8:
 		image.convert(Image.FORMAT_RGBA8)
 	var used: Rect2i = image.get_used_rect()
 	if used.size.y < 28 or used.size.x < 20:
 		return source
 	var glyph_scale: int = clampi(roundi(float(used.size.y) / 46.0), 2, 4)
+	if ChessFootballSpriteBank.is_smooth_frame(source):
+		# Averaged strokes need the extra texel to stay legible at match zoom.
+		glyph_scale = 4
 	var digits := str(player.shirt_number)
 	var ink_width: int = digits.length() * 3 * glyph_scale + (digits.length() - 1) * glyph_scale
 	var initial_x: int = used.position.x + (used.size.x - ink_width) / 2
@@ -2795,7 +2803,11 @@ func _xi_numbered_rear_frame(
 		# image scan every time that gait pose returns during play.
 		_cache_rear_shirt_frame(key, source)
 		return source
-	var result := ImageTexture.create_from_image(image)
+	var result := (
+		ChessFootballSpriteBank.smooth_frame_texture(image, true)
+		if ChessFootballSpriteBank.is_smooth_frame(source)
+		else ImageTexture.create_from_image(image)
+	)
 	_cache_rear_shirt_frame(key, result)
 	return result
 
@@ -2849,7 +2861,7 @@ func _build_xi_quad_bodies() -> void:
 			# transparent padding. Linear mipmap averaging can reduce distant
 			# actors below the alpha cutout threshold, effectively erasing them.
 			# Preserve a texel-aligned silhouette at XI broadcast/tactical zoom.
-			material.alpha_scissor_threshold = 0.02
+			material.alpha_scissor_threshold = XI_PIXEL_ALPHA_SCISSOR
 			material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 			material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 			# Rotate only around world Y. A fully camera-facing billboard
@@ -3761,6 +3773,18 @@ func sync_presentation(delta: float, mode: String) -> void:
 				)
 				if canvas.albedo_texture != current_frame:
 					canvas.albedo_texture = current_frame
+				# Painted frames average their texels when drawn small. Their
+				# higher cutout keeps the silhouette at its authored width.
+				var painted := ChessFootballSpriteBank.is_smooth_frame(source_frame)
+				var wanted_filter := (
+					BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS if painted
+					else BaseMaterial3D.TEXTURE_FILTER_NEAREST
+				)
+				if canvas.texture_filter != wanted_filter:
+					canvas.texture_filter = wanted_filter
+					canvas.alpha_scissor_threshold = (
+						XI_PAINTED_ALPHA_SCISSOR if painted else XI_PIXEL_ALPHA_SCISSOR
+					)
 				var frame_size := Vector2(source_frame.get_width(), source_frame.get_height()) * sprite.pixel_size
 				if panel.size != frame_size:
 					panel.size = frame_size
