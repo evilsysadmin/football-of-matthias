@@ -66,6 +66,36 @@ func _verify_available_throw_taker(game: Node) -> void:
 	print("FOOTBALL_XI_THROW_TAKER_READY_OK clubs=2 fallback=true")
 
 
+func _verify_standing_throw_support(game: Node) -> void:
+	for club in range(2):
+		for side in [-1.0, 1.0]:
+			var spot := Vector2(XI.get_center().x, XI.get_center().y + side * (XI.size.y * 0.5 - game.RESTART_TOUCHLINE_INSET))
+			var taker: Footballer = game.teams[club][1]
+			var outlet: Footballer = game.teams[club][2]
+			var saved_down: Dictionary = {}
+			for athlete: Footballer in game.teams[club]:
+				if athlete.role == "keeper":
+					continue
+				saved_down[athlete] = athlete.xi_collision_down_seconds
+				athlete.xi_collision_down_seconds = 0.5
+				athlete.global_position = XI.get_center()
+			taker.xi_collision_down_seconds = 0.0
+			taker.global_position = spot
+			outlet.xi_collision_down_seconds = 0.0
+			var direction := 1.0 if club == 0 else -1.0
+			var expected := spot + Vector2(-130.0 * direction, -155.0 * side)
+			_deliver(game, 1 - club, Vector2(spot.x, XI.get_center().y + side * (XI.size.y * 0.5 + 32.0)))
+			assert(game.set_piece_player == taker)
+			assert(outlet.global_position.is_equal_approx(expected),
+				"The only available outlet must occupy the first short throw slot")
+			for athlete: Footballer in saved_down.keys():
+				if athlete != outlet and athlete != taker:
+					assert(athlete.global_position.is_equal_approx(ChessFootballMath.clamp_to_pitch(athlete.home_position, XI)))
+					assert(is_equal_approx(athlete.xi_collision_down_seconds, 0.5))
+				athlete.xi_collision_down_seconds = float(saved_down[athlete])
+	print("FOOTBALL_XI_THROW_SUPPORT_READY_OK clubs=2 touchlines=2")
+
+
 func _initialize() -> void:
 	var packed := load("res://main.tscn") as PackedScene
 	assert(packed != null)
@@ -315,6 +345,7 @@ func _initialize() -> void:
 			teammate.xi_collision_down_seconds = float(previous_down[teammate])
 	print("FOOTBALL_XI_THROW_DIRECTIONAL_FALLBACK_OK mirrored=true manual_aim=true no_receiver=true")
 	_verify_available_throw_taker(game)
+	_verify_standing_throw_support(game)
 
 	# Reproduce the previously intermittent out-of-bounds corner taker
 	# with BOTH inherited facings at all four corners. Force only facing,
