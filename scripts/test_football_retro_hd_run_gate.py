@@ -32,6 +32,41 @@ class RetroHDRunGateTests(unittest.TestCase):
             self.assertEqual(len(metrics["adjacent_silhouette_deltas"]), 24)
             self.assertEqual(metrics["loop_seam_delta"], metrics["adjacent_silhouette_deltas"][-1])
 
+    def test_motion_diagnostics_include_wrap_and_do_not_approve_gait(self):
+        steps = [0.05] * 24
+        steps[3] = 0.01
+        steps[9] = 0.3
+        steps[-1] = 0.25
+        result = gate.motion_diagnostics(steps)
+        self.assertEqual(result["near_static_transition_indices"], [3])
+        self.assertEqual(result["abrupt_transition_indices"], [9, 23])
+        self.assertTrue(result["loop_seam_outlier"])
+        self.assertFalse(gate.motion_diagnostics([0.05] * 24)["loop_seam_outlier"])
+
+    def test_motion_review_preserves_all_original_frames_and_clubs(self):
+        art = sheet()
+        away = art.copy()
+        # RGB-only recolour of the visible fixture to distinguish the clubs.
+        red = Image.new("RGBA", away.size, "red")
+        red.putalpha(away.getchannel("A"))
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root)
+            gate.review_motion(dict(zip(gate.TEAMS, (art, red))), directory)
+            for view in gate.VIEWS:
+                with Image.open(directory / f"retro-hd-run-{view}.png") as preview:
+                    self.assertEqual(preview.n_frames, 24)
+                    self.assertEqual(preview.size, (256, 168))
+                    self.assertEqual(preview.info["loop"], 0)
+                    for index in (0, 23):
+                        preview.seek(index)
+                        self.assertEqual(preview.info["duration"], 40)
+                        self.assertEqual(preview.convert("RGBA").getpixel((50, 50)), (0, 0, 255, 255))
+                        self.assertEqual(preview.convert("RGBA").getpixel((178, 50)), (255, 0, 0, 255))
+                    preview.seek(0)
+                    first = preview.convert("RGBA").tobytes()
+                    preview.seek(23)
+                    self.assertNotEqual(first, preview.convert("RGBA").tobytes())
+
     def test_repeat_and_reordered_direction_fail(self):
         art = sheet()
         row = art.crop((0, 0, art.width, gate.H))
@@ -59,7 +94,13 @@ class RetroHDRunGateTests(unittest.TestCase):
             directory = Path(root)
             path = directory / f"{gate.TEAMS[0]}_retro_hd_run_24_candidate.webp"
             sheet().save(path, lossless=True)
-            result = gate.run(directory, directory / "review")
+            output = directory / "review"
+            output.mkdir()
+            stale = output / "retro-hd-run-front.png"
+            stale.write_bytes(b"old review")
+            result = gate.run(directory, output)
+            self.assertFalse(stale.exists())
+            self.assertEqual(result["motion_review_files"], [])
             self.assertEqual(result["status"], "REJECTED")
             self.assertFalse(result["runtime_activation"])
             self.assertFalse(result["human_review_approved"])
