@@ -5,13 +5,46 @@ extends RefCounted
 # before any driver is touched; no await, requests or gameplay mutation.
 const VIEWS := ["side", "front", "front_diagonal", "back", "back_diagonal"]
 
+# A stopped footballer must stand on both boots, not hold run frame zero.
+# The pinned Dense sheets already contain painted standing poses: the end of
+# each club's pass recovery, and the closed-feet phase of the rear gait.
+# [family, frame] by club. These reuse loaded textures; there is no new or
+# generated art here. Dedicated five-view idle art is still outstanding (#487).
+const OPEN_STANCE := [["pass", 14], ["pass", 12]]
+const REAR_STANCE := [["run_back", 0], ["run_back", 2]]
+
+
+static func stance_source(club: int, view: String) -> Array:
+	if club not in [0, 1] or view not in VIEWS:
+		return []
+	return (REAR_STANCE if view in ["back", "back_diagonal"] else OPEN_STANCE)[club]
+
+
+# Resolve a stance through an installed bank, so callers can check that the
+# visible idle really is this texture before relying on its source family.
+static func stance_texture(frames: SpriteFrames, club: int, view: String) -> Texture2D:
+	var source := stance_source(club, view)
+	if source.is_empty() or frames == null:
+		return null
+	var family := StringName(source[0])
+	if not frames.has_animation(family) or frames.get_frame_count(family) <= int(source[1]):
+		return null
+	return frames.get_frame_texture(family, int(source[1]))
+
+
+# Kicks are scaled by the side gait and rear poses by the rear gait. A stance
+# keeps its source's scale, so pass -> standing never changes body size.
+static func stance_scale_reference(view: String) -> StringName:
+	return &"run_back" if view in ["back", "back_diagonal"] else &"run"
+
+
 static func expected_count(view: String, compare_v5: bool = false) -> int:
 	return 16 if view == "front" and compare_v5 else 24
 
-static func build_bank(original: SpriteFrames, rows: Dictionary, compare_v5: bool = false, kicks: Dictionary = {}, falls: Array = []) -> SpriteFrames:
+static func build_bank(original: SpriteFrames, rows: Dictionary, compare_v5: bool = false, kicks: Dictionary = {}, falls: Array = [], club: int = 0) -> SpriteFrames:
 	# Build the entire replacement on a copy. Any missing/invalid view leaves
 	# the original untouched. This helper is not an approval or release gate.
-	if original == null or rows.size() != VIEWS.size():
+	if original == null or rows.size() != VIEWS.size() or club not in [0, 1]:
 		return null
 	for i in range(VIEWS.size()):
 		var view: String = VIEWS[i]
@@ -44,8 +77,8 @@ static func build_bank(original: SpriteFrames, rows: Dictionary, compare_v5: boo
 			for texture in row:
 				result.add_frame(name, texture)
 	# Live Dense uses one generation for all outfield poses. Dedicated
-	# idle/tackle/celebration art is still outstanding: use explicit
-	# same-generation temporary holds/sequences, as the legacy bank did.
+	# tackle/celebration art is still outstanding: use explicit
+	# same-generation temporary sequences, as the legacy bank did.
 	# No action timing, gameplay or input is changed.
 	if not kicks.is_empty():
 		if compare_v5 or kicks.size() != 2:
@@ -57,12 +90,6 @@ static func build_bank(original: SpriteFrames, rows: Dictionary, compare_v5: boo
 			for texture in poses:
 				if not texture is Texture2D or texture.get_size() != Vector2(128, 144):
 					return null
-		for view in VIEWS:
-			var idle := ChessFootballRunDirection.animation_for(&"idle", view)
-			if not result.has_animation(idle):
-				return null
-			result.clear(idle)
-			result.add_frame(idle, rows[view][0])
 		for action in [&"pass", &"shoot"]:
 			var speed := result.get_animation_speed(action)
 			var count := result.get_frame_count(action)
@@ -71,6 +98,14 @@ static func build_bank(original: SpriteFrames, rows: Dictionary, compare_v5: boo
 			result.set_animation_loop(action, false)
 			for texture in kicks[action]:
 				result.add_frame(action, texture)
+		# After the kicks and gait are in place: standing poses come from them.
+		for view in VIEWS:
+			var idle := ChessFootballRunDirection.animation_for(&"idle", view)
+			var stance := stance_texture(result, club, view)
+			if stance == null or not result.has_animation(idle):
+				return null
+			result.clear(idle)
+			result.add_frame(idle, stance)
 		# Keep the existing canonical temporary action pose schedule, but
 		# source its poses from Dense side gait rather than legacy art.
 		for action in [&"tackle", &"slide_tackle", &"celebrate"]:
@@ -130,7 +165,7 @@ static func install_all(teams: Array, drivers: Dictionary, phases: Dictionary,
 			var kicks: Dictionary = kicks_by_club.get(club, {})
 			if not kicks_by_club.is_empty() and kicks.is_empty():
 				return false
-			var bank := build_bank(driver.sprite_frames, rows_by_club[club], compare_v5, kicks, falls_by_club.get(club, []))
+			var bank := build_bank(driver.sprite_frames, rows_by_club[club], compare_v5, kicks, falls_by_club.get(club, []), club)
 			if bank == null:
 				return false
 			var animation: StringName = driver.animation

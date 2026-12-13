@@ -243,8 +243,30 @@ func _initialize() -> void:
 		kick_rows[action] = poses
 	var live: SpriteFrames = installer.build_bank(fresh, rows, false, kick_rows)
 	assert(live != null)
-	for view in installer.VIEWS:
-		assert(live.get_frame_texture(ChessFootballRunDirection.animation_for(&"idle", view), 0) == runs[0])
+	# Both clubs stop on a planted pose of the same generation: kick
+	# recovery for open views, closed-feet rear gait for rear views.
+	var planted_rows := rows.duplicate()
+	var planted_back: Array[Texture2D] = []
+	for i in range(24):
+		planted_back.append(runs[2 + i])
+	planted_rows["back"] = planted_back
+	var planted_kicks := kick_rows.duplicate()
+	var planted_pass: Array[Texture2D] = []
+	for i in range(16):
+		planted_pass.append(runs[26 + i])
+	planted_kicks[&"pass"] = planted_pass
+	for club in range(2):
+		var standing: SpriteFrames = installer.build_bank(fresh, planted_rows, false, planted_kicks, [], club)
+		assert(standing != null)
+		for view in installer.VIEWS:
+			var idle := ChessFootballRunDirection.animation_for(&"idle", view)
+			var expected: Texture2D = (
+				planted_back[[0, 2][club]] if view in ["back", "back_diagonal"]
+				else planted_pass[[14, 12][club]]
+			)
+			assert(standing.get_frame_count(idle) == 1)
+			assert(standing.get_frame_texture(idle, 0) == expected)
+	assert(installer.build_bank(fresh, planted_rows, false, planted_kicks, [], 2) == null)
 	for action in [&"pass", &"shoot"]:
 		assert(live.get_frame_count(action) == 16 and live.get_frame_texture(action, 0) == runs[1])
 	for action in [&"tackle", &"slide_tackle", &"celebrate"]:
