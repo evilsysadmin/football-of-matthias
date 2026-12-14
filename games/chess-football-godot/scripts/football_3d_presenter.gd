@@ -4703,6 +4703,12 @@ func _sync_visible_animation(
 		)
 	elif (
 		_dense_live_outfield_installed and match_node.match_team_size == 11 and not is_keeper
+		and wanted == &"slide_tackle" and player.xi_slide_recovery_active()
+		and not _action_poses_r2_loaded.has("%d:slide_tackle" % player.team_id)
+	):
+		phase = xi_complete_action_phase(count, player.action_visual_duration_seconds, player.action_lock_seconds)
+	elif (
+		_dense_live_outfield_installed and match_node.match_team_size == 11 and not is_keeper
 		and wanted == &"tackle" and player.action_visual_duration_seconds > 0.0
 		and DenseRunBank.has_painted_tackle(frames)
 	):
@@ -5061,6 +5067,16 @@ func _canonical_body_scale(sprite: AnimatedSprite3D, role: String = "", team_id:
 # A short body-only scrape across the planted contact shadow, driven by
 # the authoritative action lock. Zero before/after contact so the sprite
 # never teleports on return to running; no player/collider movement.
+# Temporary Dense slide uses the existing side-gait frames. Ease into the
+# low pose and out of it across the real committed recovery clock, not the
+# abrupt boolean contact window. This does not claim new slide paintings.
+static func xi_dense_slide_recovery_weight(total: float, remaining: float) -> float:
+	if total <= 0.0 or remaining <= 0.0:
+		return 0.0
+	var elapsed := clampf(total - remaining, 0.0, total)
+	return smoothstep(0.0, 0.08, elapsed) * smoothstep(0.0, 0.36, remaining)
+
+
 static func xi_slide_scrape_weight(total_seconds: float, remaining_seconds: float) -> float:
 	if total_seconds <= 0.0 or remaining_seconds <= 0.0:
 		return 0.0
@@ -5278,6 +5294,18 @@ func _sync_player_secondary_motion(
 				# remains grounded and the 2D action / collision never moves.
 				lateral_sway = facing_sign * 0.075 * slide_scrape_weight
 				tilt_degrees = -facing_sign * 2.5 * slide_scrape_weight
+		elif (
+			_dense_live_outfield_installed and match_node.match_team_size == 11
+			and player.role != "keeper" and animation_name == "slide_tackle"
+			and player.xi_slide_recovery_active()
+		):
+			var weight := xi_dense_slide_recovery_weight(
+				player.action_visual_duration_seconds, player.action_lock_seconds)
+			bob = -0.105 * weight
+			lateral_sway = facing_sign * 0.095 * weight
+			stretch_x = lerpf(1.0, 1.16, weight)
+			stretch_y = lerpf(1.0, 0.80, weight)
+			tilt_degrees = -facing_sign * 31.0 * weight
 		elif player.tackle_aggressive_active():
 			bob = -0.105
 			lateral_sway = facing_sign * 0.095
