@@ -97,6 +97,7 @@ func _initialize() -> void:
 		index += 1
 	print("FOOTBALL_DENSE_STANCE_OK clubs=2 views=%d planted=true scale_stable=true captures=%d" % [checked, captures])
 	await _review_tackle(game, stage, args[3])
+	await _review_slide_recovery(game, stage, args[3])
 	await _review_celebration(game, stage, args[3])
 	quit(0)
 
@@ -266,3 +267,61 @@ func _review_celebration(game: Node, stage: ChessFootball3DPresenter, output: St
 					assert(game.get_viewport().get_texture().get_image().save_png(output.path_join(name)) == OK)
 					captures += 1
 	print("FOOTBALL_DENSE_CELEBRATION_OK clubs=2 cameras=2 held_stance=true goal_timer=true captures=%d" % captures)
+
+
+# Real committed slide, frozen snapshots at contact end and recovery.
+# Fallback art is deliberately unchanged; the visual clock alone is tested.
+func _review_slide_recovery(game: Node, stage: ChessFootball3DPresenter, output: String) -> void:
+	var duration := Footballer.XI_SLIDE_RECOVERY_SECONDS
+	assert(is_zero_approx(stage.xi_dense_slide_recovery_weight(duration, duration)))
+	assert(is_zero_approx(stage.xi_dense_slide_recovery_weight(duration, 0.0)))
+	assert(is_equal_approx(stage.xi_dense_slide_recovery_weight(duration, 0.40), 1.0))
+	assert(stage.xi_dense_slide_recovery_weight(duration, 0.12) < 0.30)
+	var captures := 0
+	game.kickoff_active = false
+	game.set_piece_active = false
+	game.goal_restart_active = false
+	for club in range(2):
+		var athlete: Footballer = game.teams[club][5]
+		var key := athlete.get_instance_id()
+		var driver: AnimatedSprite3D = stage.player_sprites[key]
+		athlete.global_position = game.match_pitch.get_center() + Vector2(-60.0 if club == 0 else 60.0, 0.0)
+		athlete.action_lock_seconds = 0.0
+		athlete.tackle_cooldown_seconds = 0.0
+		athlete.tackle_recovery_seconds = 0.0
+		athlete.contact_stun_seconds = 0.0
+		athlete.xi_collision_down_seconds = 0.0
+		athlete.stamina = athlete.STAMINA_MAX
+		athlete.velocity = Vector2.RIGHT if club == 0 else Vector2.LEFT
+		assert(athlete.start_xi_slide(athlete.velocity))
+		var location: Vector2 = athlete.global_position
+		var stamina: float = athlete.stamina
+		var bank: SpriteFrames = driver.sprite_frames
+		var count := bank.get_frame_count(&"slide_tackle")
+		for mode in ["broadcast", "tactical"]:
+			stage._sync_camera(10.0, mode)
+			var last_frame := -1
+			for elapsed in [0.0, 0.20, 0.41, 0.43, 0.70]:
+				var remaining := duration - float(elapsed)
+				athlete.action_lock_seconds = remaining
+				athlete.tackle_recovery_seconds = remaining
+				athlete.tackle_active_seconds = maxf(0.0, Footballer.XI_SLIDE_ACTIVE_SECONDS - float(elapsed))
+				athlete.xi_slide_committed = athlete.tackle_active_seconds > 0.0
+				stage.sync_presentation(0.0, mode)
+				assert(driver.animation == &"slide_tackle")
+				assert(driver.frame >= last_frame)
+				assert(driver.frame == int(stage.xi_complete_action_phase(count, duration, remaining)))
+				var expected_lean := 31.0 * stage.xi_dense_slide_recovery_weight(duration, remaining)
+				assert(is_equal_approx(absf(rad_to_deg(driver.rotation.z)), expected_lean))
+				assert(athlete.global_position == location and is_equal_approx(athlete.stamina, stamina))
+				assert(is_equal_approx(athlete.action_lock_seconds, remaining))
+				last_frame = driver.frame
+				if elapsed in [0.43, 0.70]:
+					await process_frame
+					await RenderingServer.frame_post_draw
+					var name := "slide-recovery-%d-%s-%d.png" % [club, mode, roundi(float(elapsed) * 100)]
+					assert(game.get_viewport().get_texture().get_image().save_png(output.path_join(name)) == OK)
+					captures += 1
+		athlete.cancel_xi_slide()
+		athlete.global_position += Vector2(0.0, -400.0)
+	print("FOOTBALL_DENSE_SLIDE_RECOVERY_OK clubs=2 cameras=2 real_clock=true unchanged_art=true captures=%d" % captures)
