@@ -5291,10 +5291,25 @@ func _sync_player_secondary_motion(
 			stretch_y = 0.94
 			tilt_degrees = -facing_sign * 17.0
 	elif animation_name == "celebrate":
-		bob = absf(sin(phase)) * 0.095
-		lateral_sway = sin(phase * 0.5) * 0.022
-		stretch_x = 0.98
-		stretch_y = 1.05
+		if (
+			_dense_live_outfield_installed and match_node.match_team_size == 11
+			and player.role != "keeper"
+			and DenseRunBank.has_held_celebration(sprite.sprite_frames, player.team_id)
+		):
+			# Both boots hold the same real painted stance. The existing
+			# goal countdown alone drives the lift; no artificial leg cycle.
+			bob = 0.095 * DenseRunBank.celebration_hop(
+				match_node.GOAL_CELEBRATION_SECONDS, match_node.goal_restart_seconds_remaining
+			) if match_node.goal_restart_active else 0.0
+			lateral_sway = 0.0
+			stretch_x = 1.0
+			stretch_y = 1.0
+			tilt_degrees = 0.0
+		else:
+			bob = absf(sin(phase)) * 0.095
+			lateral_sway = sin(phase * 0.5) * 0.022
+			stretch_x = 0.98
+			stretch_y = 1.05
 
 	# Only the keeper receives stronger *visible* weight transfer.
 	# It shares the same 8-frame cadence; no animation restarts or added clocks.

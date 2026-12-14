@@ -266,6 +266,12 @@ func _initialize() -> void:
 			)
 			assert(standing.get_frame_count(idle) == 1)
 			assert(standing.get_frame_texture(idle, 0) == expected)
+		assert(installer.has_held_celebration(standing, club))
+		assert(standing.get_frame_count(&"celebrate") == 1)
+		assert(not standing.get_animation_loop(&"celebrate"))
+		assert(standing.get_frame_texture(&"celebrate", 0) == planted_pass[[14, 12][club]])
+		assert(not installer.has_held_celebration(standing, 1 - club))
+	assert(not installer.has_held_celebration(fresh, 0))
 	assert(installer.build_bank(fresh, planted_rows, false, planted_kicks, [], 2) == null)
 	for action in [&"pass", &"shoot"]:
 		assert(live.get_frame_count(action) == 16 and live.get_frame_texture(action, 0) == runs[1])
@@ -274,9 +280,12 @@ func _initialize() -> void:
 	for i in range(8):
 		assert(tackling.get_frame_texture(&"tackle", i) == planted_pass[7 + i])
 	assert(not installer.has_painted_tackle(fresh), "Other banks keep their own tackle")
-	for action in [&"slide_tackle", &"celebrate"]:
-		assert(live.get_frame_count(action) == fresh.get_frame_count(action))
-		assert(live.get_frame_texture(action, 0) == runs[0])
+	assert(live.get_frame_count(&"slide_tackle") == fresh.get_frame_count(&"slide_tackle"))
+	for i in range(fresh.get_frame_count(&"slide_tackle")):
+		var schedule: Array = ChessFootballSpriteBank.CANONICAL_ACTION_POSES["tackle"]
+		assert(live.get_frame_texture(&"slide_tackle", i) == rows["side"][int(schedule[i % schedule.size()]) * 3])
+	assert(live.get_frame_count(&"celebrate") == 1)
+	assert(live.get_frame_texture(&"celebrate", 0) == runs[1])
 	assert(installer.build_bank(fresh, rows, false, {&"pass": kick_rows[&"pass"]}) == null)
 	print("FOOTBALL_DENSE_LIVE_BANK_OK same_generation_fallbacks=true kicks=true")
 	print("FOOTBALL_DENSE_RUN_TRANSACTION_OK both_clubs=true rollback=true phase=true keeper_untouched=true")

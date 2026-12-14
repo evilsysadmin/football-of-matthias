@@ -97,6 +97,7 @@ func _initialize() -> void:
 		index += 1
 	print("FOOTBALL_DENSE_STANCE_OK clubs=2 views=%d planted=true scale_stable=true captures=%d" % [checked, captures])
 	await _review_tackle(game, stage, args[3])
+	await _review_celebration(game, stage, args[3])
 	quit(0)
 
 
@@ -203,3 +204,65 @@ func _review_tackle(game: Node, stage: ChessFootball3DPresenter, output: String)
 		tackler.tackle_recovery_seconds = 0.0
 	assert(strip.save_png(output.path_join("tackle-strip.png")) == OK)
 	print("FOOTBALL_DENSE_TACKLE_OK clubs=2 poses=8 reach_matches_contact=true gameplay_lock_unchanged=true")
+
+
+# Real scoring action, not an independently triggered synthetic effect.
+func _review_celebration(game: Node, stage: ChessFootball3DPresenter, output: String) -> void:
+	var duration: float = game.GOAL_CELEBRATION_SECONDS
+	for progress in [0.0, 0.5, 1.0]:
+		assert(is_zero_approx(Bank.celebration_hop(duration, duration * (1.0 - progress))))
+	for progress in [0.25, 0.75]:
+		assert(is_equal_approx(Bank.celebration_hop(duration, duration * (1.0 - progress)), 1.0))
+	assert(is_zero_approx(Bank.celebration_hop(0.0, 0.0)))
+	var captures := 0
+	for club in range(2):
+		game.kickoff_active = false
+		game.set_piece_active = false
+		game.goal_restart_active = false
+		for athlete: Footballer in game.teams[0] + game.teams[1]:
+			athlete.action_lock_seconds = 0.0
+			athlete.velocity = Vector2.ZERO
+			athlete._sync_locomotion(false)
+		var previous_score: int = game.score[club]
+		game._score_goal(club)
+		assert(game.score[club] == previous_score + 1 and game.goal_restart_active)
+		var actor: Footballer = game.teams[club][6]
+		var key := actor.get_instance_id()
+		var driver: AnimatedSprite3D = stage.player_sprites[key]
+		var material: StandardMaterial3D = stage.xi_raster_meshes[key].material_override
+		var position: Vector2 = actor.global_position
+		var stance := Bank.stance_texture(driver.sprite_frames, club, "side")
+		for athlete: Footballer in game.teams[club]:
+			if athlete.role == "keeper":
+				continue
+			var frames: SpriteFrames = stage.player_sprites[athlete.get_instance_id()].sprite_frames
+			assert(Bank.has_held_celebration(frames, club))
+			assert(not frames.get_animation_loop(&"celebrate"))
+		for mode in ["broadcast", "tactical"]:
+			game.goal_restart_seconds_remaining = duration
+			stage._sync_camera(10.0, mode)
+			stage.sync_presentation(0.0, mode)
+			assert(driver.animation == &"celebrate" and driver.frame == 0)
+			assert(material.albedo_texture == stance)
+			var ground: float = driver.position.y
+			var size: Vector3 = driver.scale
+			for progress in [0.0, 0.25, 0.5, 0.75]:
+				var remaining := duration * (1.0 - float(progress))
+				game.goal_restart_seconds_remaining = remaining
+				for athlete: Footballer in game.teams[club]:
+					athlete.action_lock_seconds = remaining
+				stage.sync_presentation(0.0, mode)
+				assert(driver.animation == &"celebrate" and driver.frame == 0)
+				assert(material.albedo_texture == stance)
+				assert(is_equal_approx(driver.position.y, ground + 0.095 * Bank.celebration_hop(duration, remaining)))
+				assert(driver.scale.is_equal_approx(size) and is_zero_approx(driver.rotation.z))
+				assert(actor.global_position == position and actor.velocity == Vector2.ZERO)
+				assert(is_equal_approx(actor.action_lock_seconds, remaining))
+				assert(is_equal_approx(game.goal_restart_seconds_remaining, remaining))
+				if progress in [0.0, 0.25]:
+					await process_frame
+					await RenderingServer.frame_post_draw
+					var name := "celebration-%d-%s-%d.png" % [club, mode, int(progress * 100)]
+					assert(game.get_viewport().get_texture().get_image().save_png(output.path_join(name)) == OK)
+					captures += 1
+	print("FOOTBALL_DENSE_CELEBRATION_OK clubs=2 cameras=2 held_stance=true goal_timer=true captures=%d" % captures)
