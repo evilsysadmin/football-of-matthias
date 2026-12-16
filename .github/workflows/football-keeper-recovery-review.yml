@@ -1,0 +1,56 @@
+name: Football · keeper recovery candidate review
+on:
+  pull_request:
+    paths:
+      - 'games/chess-football-godot/tests/keeper_recovery_candidate*'
+      - 'scripts/verify_football_keeper_recovery_r2.py'
+      - '.github/workflows/football-keeper-recovery-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: keeper-recovery-review-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  recovery-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Fetch and verify exact R2 candidate bytes, MIME and CORS
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/keeper-review-venv"
+          "$RUNNER_TEMP/keeper-review-venv/bin/python" -m pip install --disable-pip-version-check --no-deps Pillow==12.0.0
+          "$RUNNER_TEMP/keeper-review-venv/bin/python" scripts/verify_football_keeper_recovery_r2.py "$RUNNER_TEMP/keeper-recovery-candidate"
+      - uses: ./.github/actions/install-godot
+      - run: python3 scripts/materialize_canonical.py
+      - name: Import project and render held poses in the actual XI scene
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot="$GITHUB_WORKSPACE/.godot-ci/$GODOT_VERSION/godot"
+          export FOOTBALL_KEEPER_RECOVERY_REVIEW_DIR="$RUNNER_TEMP/keeper-recovery-candidate"
+          export FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR="$RUNNER_TEMP/keeper-recovery-captures"
+          mkdir -p "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR"
+          "$godot" --headless --path games/chess-football-godot --editor --quit 2>&1 | tee "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/import.log"
+          ! grep -Ei 'SCRIPT ERROR|Parse Error|Assertion failed' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/import.log"
+          timeout 150s xvfb-run -a "$godot" --windowed --resolution 1280x720 --path games/chess-football-godot --script res://tests/keeper_recovery_candidate_review.gd 2>&1 | tee "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          ! grep -Ei 'SCRIPT ERROR|Parse Error|Assertion failed' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          grep -q 'FOOTBALL_KEEPER_RECOVERY_REVIEW_OK captures=40 held_only=true disabled=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          for team in fc_matthias real_enroque; do
+            for view in broadcast tactical; do
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-recovery-$team-$view.png"
+            done
+          done
+      - name: Publish four review montages and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: football-keeper-recovery-candidate-review
+          path: ${{ runner.temp }}/keeper-recovery-captures/
+          if-no-files-found: warn
+          retention-days: 7
