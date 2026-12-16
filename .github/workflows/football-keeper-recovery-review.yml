@@ -4,6 +4,7 @@ on:
     paths:
       - 'games/chess-football-godot/tests/keeper_recovery_candidate*'
       - 'scripts/verify_football_keeper_recovery_r2.py'
+      - 'scripts/compose_football_keeper_recovery_review.py'
       - '.github/workflows/football-keeper-recovery-review.yml'
   workflow_dispatch:
 permissions:
@@ -41,12 +42,17 @@ jobs:
           timeout 150s xvfb-run -a "$godot" --windowed --resolution 1280x720 --path games/chess-football-godot --script res://tests/keeper_recovery_candidate_review.gd 2>&1 | tee "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
           ! grep -Ei 'SCRIPT ERROR|Parse Error|Assertion failed' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
           grep -q 'FOOTBALL_KEEPER_RECOVERY_REVIEW_OK captures=40 held_only=true disabled=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          grep -q 'FOOTBALL_KEEPER_ROLL_SEAM_REVIEW_OK captures=40 save_clock_sampled=true provisional=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
           for team in fc_matthias real_enroque; do
             for view in broadcast tactical; do
               test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-recovery-$team-$view.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-roll-seam-$team-$view.png"
             done
           done
-      - name: Publish four review montages and logs
+      - name: Compose equal-duration A/B sequences from native captures
+        run: |
+          "$RUNNER_TEMP/keeper-review-venv/bin/python" scripts/compose_football_keeper_recovery_review.py "$RUNNER_TEMP/keeper-recovery-captures"
+      - name: Publish native review montages, A/B GIFs and logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
