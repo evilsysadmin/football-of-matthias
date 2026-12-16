@@ -13,7 +13,14 @@ func _initialize() -> void:
 	assert(DirAccess.dir_exists_absolute(output_dir))
 	var config: Variant = JSON.parse_string(FileAccess.get_file_as_string(input_dir.path_join("candidate-review.json")))
 	assert(config is Dictionary and config.get("enabled") == false and config.get("status") == "candidate_only")
-	assert(config.get("cell") == {"width": 160, "height": 144})
+	# Godot JSON decodes numbers as floats; Dictionary equality also
+	# compares the nested Variant types. Validate dimensions explicitly.
+	var cell_meta: Variant = config.get("cell")
+	assert(cell_meta is Dictionary and cell_meta.size() == 2)
+	for key in ["width", "height"]:
+		var value: Variant = cell_meta.get(key)
+		assert(typeof(value) in [TYPE_INT, TYPE_FLOAT])
+		assert(float(value) == (160.0 if key == "width" else 144.0))
 	assert(config.get("columns") == 8 and config.get("rows") == 1 and config.get("footline") == 130)
 	assert(config.get("grip_review", {}).get("release_frame") == null)
 	var entries: Variant = config.get("entries")
