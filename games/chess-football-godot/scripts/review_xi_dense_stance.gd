@@ -98,6 +98,7 @@ func _initialize() -> void:
 	print("FOOTBALL_DENSE_STANCE_OK clubs=2 views=%d planted=true scale_stable=true captures=%d" % [checked, captures])
 	await _review_tackle(game, stage, args[3])
 	await _review_slide_recovery(game, stage, args[3])
+	await _review_moving_slide(game, stage, args[3])
 	await _review_celebration(game, stage, args[3])
 	quit(0)
 
@@ -372,3 +373,91 @@ func _review_slide_recovery(game: Node, stage: ChessFootball3DPresenter, output:
 		assert(driver.animation != &"slide_rise")
 		athlete.global_position += Vector2(0.0, -400.0)
 	print("FOOTBALL_DENSE_SLIDE_RECOVERY_OK clubs=2 cameras=2 real_clock=true same_kit_rise=true bridge=true captures=%d" % captures)
+
+
+# Complement the exact frozen-pose review with real actor clock/movement
+# methods on physics frames. Other actors and the match remain frozen:
+# this is an isolated moving action, not an adversarial full-match test.
+func _review_moving_slide(game: Node, stage: ChessFootball3DPresenter, output: String) -> void:
+	const STEP := 1.0 / 60.0
+	var center: Vector2 = game.match_pitch.get_center()
+	var captures := 0
+	var runs := 0
+	game.kickoff_active = false
+	game.set_piece_active = false
+	game.goal_restart_active = false
+	# Keep the entire swept lane clear, without changing collision rules.
+	for other: Footballer in game.teams[0] + game.teams[1]:
+		if other.global_position.distance_to(center) < 400.0:
+			other.global_position += Vector2(0.0, -600.0)
+	for club in range(2):
+		var athlete: Footballer = game.teams[club][5]
+		var key := athlete.get_instance_id()
+		var driver: AnimatedSprite3D = stage.player_sprites[key]
+		var material: StandardMaterial3D = stage.xi_raster_meshes[key].material_override
+		var heading := Vector2.RIGHT if club == 0 else Vector2.LEFT
+		for mode in ["broadcast", "tactical"]:
+			athlete.cancel_xi_slide()
+			athlete.global_position = center - heading * 60.0
+			athlete.has_ball = false
+			athlete.action_lock_seconds = 0.0
+			athlete.tackle_cooldown_seconds = 0.0
+			athlete.tackle_recovery_seconds = 0.0
+			athlete.contact_stun_seconds = 0.0
+			athlete.xi_collision_down_seconds = 0.0
+			athlete.stamina = athlete.STAMINA_MAX
+			athlete.velocity = -heading * athlete.base_speed
+			athlete.visual.flip_h = heading.x > 0.0
+			assert(athlete.start_xi_slide(heading))
+			var origin: Vector2 = athlete.global_position
+			var paid_stamina: float = athlete.stamina
+			var seen: Array[int] = []
+			var recovery_origin := Vector2.ZERO
+			var stopped := false
+			stage._sync_camera(10.0, mode)
+			for tick in range(1, 51):
+				await physics_frame
+				# Advance the normal actor clock exactly once, then its actual
+				# movement path. Opposite input must not steer a committed slide.
+				athlete._process(STEP)
+				athlete.move_human(STEP, -heading if athlete.xi_slide_recovery_active() else Vector2.ZERO, false)
+				var physical_position: Vector2 = athlete.global_position
+				var physical_velocity: Vector2 = athlete.velocity
+				var remaining: float = athlete.action_lock_seconds
+				stage.sync_presentation(0.0, mode)
+				assert(athlete.global_position == physical_position and athlete.velocity == physical_velocity)
+				assert(is_equal_approx(athlete.action_lock_seconds, remaining))
+				if athlete.xi_slide_motion_active():
+					assert(driver.animation == &"slide_tackle")
+					assert(physical_velocity.dot(heading) > 0.0)
+					assert((physical_position - origin).dot(heading) >= 0.0)
+				elif athlete.xi_slide_recovery_active():
+					if not stopped:
+						stopped = true
+						recovery_origin = physical_position
+						assert((recovery_origin - origin).dot(heading) > 1.0)
+					assert(physical_velocity == Vector2.ZERO)
+					assert(physical_position.is_equal_approx(recovery_origin))
+					assert(driver.animation == &"slide_rise")
+					assert(driver.frame >= 0 and driver.frame < Bank.SLIDE_RISE_POSES.size())
+					assert(material.albedo_texture == driver.sprite_frames.get_frame_texture(
+						&"fall_recover", Bank.SLIDE_RISE_POSES[driver.frame]))
+					if seen.is_empty() or seen[-1] != driver.frame:
+						seen.append(driver.frame)
+				else:
+					assert(tick == 50 and not athlete.xi_slide_motion_active())
+					assert(driver.animation != &"slide_rise" and driver.animation != &"slide_tackle")
+				if athlete.xi_slide_recovery_active():
+					assert(driver.flip_h == (heading.x < 0.0))
+					assert(is_equal_approx(athlete.stamina, paid_stamina))
+				if tick in [25, 26, 28, 31, 40, 49]:
+					await process_frame
+					await RenderingServer.frame_post_draw
+					var name := "slide-moving-%d-%s-%02d.png" % [club, mode, tick]
+					assert(game.get_viewport().get_texture().get_image().save_png(output.path_join(name)) == OK)
+					captures += 1
+			assert(stopped and seen == [0, 1, 2, 3, 4, 5])
+			assert(not athlete.xi_slide_recovery_active())
+			runs += 1
+		athlete.global_position = center + Vector2(0.0, -600.0)
+	print("FOOTBALL_DENSE_MOVING_SLIDE_OK runs=%d tick_hz=60 physical_motion=true ordered_rise=true captures=%d" % [runs, captures])
