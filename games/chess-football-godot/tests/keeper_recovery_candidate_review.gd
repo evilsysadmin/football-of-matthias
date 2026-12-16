@@ -5,6 +5,7 @@ const CELL := Vector2i(160, 144)
 const TILE := Vector2i(160, 160)
 const TEAMS := ["fc_matthias", "real_enroque"]
 const HELD_FRAMES := 5
+const Trajectory = preload("res://tests/keeper_recovery_candidate_trajectory.gd")
 # Review annotations only. The shared dive manifest remains unchanged.
 const ROLL_FIRST := 3
 const ROLL_COUNT := 5
@@ -101,6 +102,8 @@ func _initialize() -> void:
 			athlete.global_position = game.match_pitch.position + Vector2(90.0 + float(athlete.squad_index) * 55.0, 90.0 + float(team_id) * 180.0)
 			athlete.velocity = Vector2.ZERO
 			athlete.action_lock_seconds = 0.0
+	Trajectory.self_test()
+	var trajectory_rows: Array[Dictionary] = []
 	var captures := 0
 	var roll_captures := 0
 	for team_id in range(2):
@@ -150,6 +153,7 @@ func _initialize() -> void:
 				var mirrored := direction == 1
 				material.uv1_scale = Vector3(-1.0, 1.0, 1.0) if mirrored else Vector3.ONE
 				material.uv1_offset = Vector3(1.0, 0.0, 0.0) if mirrored else Vector3.ZERO
+				var points: Array[Vector2] = []
 				# Sample the existing save-clock selector at each roll cell
 				# midpoint. This is deterministic staged visual review, not
 				# a live save simulation or a new gameplay animation clock.
@@ -161,6 +165,7 @@ func _initialize() -> void:
 					material.albedo_texture = roll["textures"][expected_frame]
 					var roll_grip := ChessFootballKeeperDiveR2.projected_grip(camera, quad, roll["meta"], expected_frame, mirrored, view == "tactical", presenter.XI_BALL_VISUAL_RADIUS, 0.01)
 					assert(not roll_grip.is_empty())
+					points.append(camera.unproject_position(roll_grip["ball"]))
 					presenter.ball_node.global_position = roll_grip["ball"]
 					presenter.ball_node.show()
 					presenter.ball_shadow.hide()
@@ -184,6 +189,8 @@ func _initialize() -> void:
 					material.albedo_texture = candidate["textures"][i]
 					var grip := ChessFootballKeeperDiveR2.projected_grip(camera, quad, candidate["meta"], i, mirrored, view == "tactical", presenter.XI_BALL_VISUAL_RADIUS, 0.01)
 					assert(not grip.is_empty())
+					if i > 0:
+						points.append(camera.unproject_position(grip["ball"]))
 					presenter.ball_node.global_position = grip["ball"]
 					presenter.ball_node.show()
 					presenter.ball_shadow.hide()
@@ -205,6 +212,17 @@ func _initialize() -> void:
 					crop_hashes[digest] = true
 					montage.blit_rect(crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(i * TILE.x, direction * TILE.y))
 					captures += 1
+				# Variant B: roll 3..7 then recovery 1..4. Compare a
+				# continuous projected trajectory to the displayed pose anchor.
+				# Report drift; do not mistake smoother motion for contact.
+				assert(points.size() == 9)
+				for fps in Trajectory.RATES:
+					for phase in Trajectory.PHASES:
+						var row := Trajectory.sample(points, fps, phase)
+						row["team"] = TEAMS[team_id]
+						row["view"] = view
+						row["mirrored"] = mirrored
+						trajectory_rows.append(row)
 			assert(montage.save_png(output_dir.path_join("keeper-recovery-%s-%s.png" % [TEAMS[team_id], view])) == OK)
 			assert(roll_montage.save_png(output_dir.path_join("keeper-roll-seam-%s-%s.png" % [TEAMS[team_id], view])) == OK)
 		game.ball.release(Vector2.RIGHT, 0.0)
@@ -212,6 +230,12 @@ func _initialize() -> void:
 		presenter.sync_presentation(0.0, "broadcast")
 	assert(captures == 40 and game.score == score_before and game.match_seconds == time_before)
 	assert(roll_captures == 40)
+	assert(trajectory_rows.size() == 96)
+	var report := FileAccess.open(output_dir.path_join("keeper-trajectory-report.json"), FileAccess.WRITE)
+	assert(report != null)
+	report.store_string(JSON.stringify({"review_only": true, "variant": "B", "coordinate_space": "native screen pixels", "rows": trajectory_rows}, "\t"))
+	report.close()
+	print("FOOTBALL_KEEPER_TRAJECTORY_REVIEW_OK rows=96 fps=15/30/60 contact_not_approved=true")
 	print("FOOTBALL_KEEPER_RECOVERY_REVIEW_OK captures=40 held_only=true disabled=true")
 	print("FOOTBALL_KEEPER_ROLL_SEAM_REVIEW_OK captures=40 save_clock_sampled=true provisional=true")
 	quit(0)
