@@ -1,0 +1,163 @@
+extends SceneTree
+
+# Review-only pose projection. Never installed into the live animation bank.
+const CELL := Vector2i(160, 144)
+const TILE := Vector2i(160, 160)
+const TEAMS := ["fc_matthias", "real_enroque"]
+const HELD_FRAMES := 5
+
+func _initialize() -> void:
+	var input_dir := OS.get_environment("FOOTBALL_KEEPER_RECOVERY_REVIEW_DIR")
+	var output_dir := OS.get_environment("FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR")
+	assert(not input_dir.is_empty() and not output_dir.is_empty())
+	assert(DirAccess.dir_exists_absolute(output_dir))
+	var config: Variant = JSON.parse_string(FileAccess.get_file_as_string(input_dir.path_join("candidate-review.json")))
+	assert(config is Dictionary and config.get("enabled") == false and config.get("status") == "candidate_only")
+	# Godot JSON decodes numbers as floats; Dictionary equality also
+	# compares the nested Variant types. Validate dimensions explicitly.
+	var cell_meta: Variant = config.get("cell")
+	assert(cell_meta is Dictionary and cell_meta.size() == 2)
+	for key in ["width", "height"]:
+		var value: Variant = cell_meta.get(key)
+		assert(typeof(value) in [TYPE_INT, TYPE_FLOAT])
+		assert(float(value) == (160.0 if key == "width" else 144.0))
+	assert(config.get("columns") == 8 and config.get("rows") == 1 and config.get("footline") == 130)
+	assert(config.get("grip_review", {}).get("release_frame") == null)
+	var entries: Variant = config.get("entries")
+	assert(entries is Array and entries.size() == 2)
+	var bank: Dictionary = {}
+	for entry in entries:
+		assert(entry is Dictionary and entry.get("team") in TEAMS and not bank.has(entry.get("team")))
+		assert(entry.get("file") == String(entry["team"]) + "_keeper_recovery_candidate_v1.webp")
+		var payload := FileAccess.get_file_as_bytes(input_dir.path_join(String(entry["file"])))
+		assert(not payload.is_empty() and payload.size() == int(entry["bytes"]))
+		var hasher := HashingContext.new()
+		assert(hasher.start(HashingContext.HASH_SHA256) == OK and hasher.update(payload) == OK)
+		assert(hasher.finish().hex_encode() == entry["sha256"])
+		var sheet := Image.new()
+		assert(sheet.load_webp_from_buffer(payload) == OK and sheet.get_size() == Vector2i(1280, 144))
+		assert(entry.get("grip_px") is Array and entry["grip_px"].size() == 8)
+		var textures: Array[Texture2D] = []
+		var pose_hashes := {}
+		for i in range(8):
+			var cell := sheet.get_region(Rect2i(i * CELL.x, 0, CELL.x, CELL.y))
+			var bounds := cell.get_used_rect()
+			assert(bounds.position.x >= 5 and bounds.end.x <= 155 and bounds.position.y >= 4 and bounds.end.y == 130)
+			assert(bounds.size.x >= 40 and bounds.size.y >= 25)
+			var digest := cell.get_data().hex_encode().sha256_text()
+			assert(not pose_hashes.has(digest))
+			pose_hashes[digest] = true
+			if i < HELD_FRAMES:
+				var offset: Variant = ChessFootballKeeperDiveR2.grip_offset_px(entry, i, false)
+				assert(offset is Vector2)
+				var xy: Array = entry["grip_px"][i]
+				assert(cell.get_pixel(int(xy[0]), int(xy[1])).a > 0.78)
+			else:
+				assert(entry["grip_px"][i] == null)
+			textures.append(ImageTexture.create_from_image(cell))
+		bank[entry["team"]] = {"meta": entry, "textures": textures}
+	assert(bank.size() == 2)
+
+	var packed := load("res://main.tscn") as PackedScene
+	assert(packed != null)
+	var game = packed.instantiate()
+	game.match_team_size = 11
+	root.add_child(game)
+	for _step in range(4):
+		await process_frame
+	game.set_process(false)
+	game.set_physics_process(false)
+	game.ball.set_process(false)
+	game.ball.set_physics_process(false)
+	assert(game.debug_team_counts() == [11, 11])
+	var presenter: ChessFootball3DPresenter = game.presentation_3d
+	var score_before: Array = game.score.duplicate()
+	var time_before: float = game.match_seconds
+	var centre: Vector2 = game.match_pitch.get_center()
+	game.kickoff_active = false
+	game.goal_restart_active = false
+	game.set_piece_active = false
+	for team_id in range(2):
+		for athlete in game.teams[team_id]:
+			athlete.set_process(false)
+			athlete.set_physics_process(false)
+			athlete.global_position = game.match_pitch.position + Vector2(90.0 + float(athlete.squad_index) * 55.0, 90.0 + float(team_id) * 180.0)
+			athlete.velocity = Vector2.ZERO
+			athlete.action_lock_seconds = 0.0
+	var captures := 0
+	for team_id in range(2):
+		var keeper: Footballer = game.teams[team_id][0]
+		var original_pos := keeper.global_position
+		keeper.global_position = centre
+		game.ball.attach_to(keeper)
+		var physical_ball: Vector2 = game.ball.global_position
+		for view in ["broadcast", "tactical"]:
+			for _focus in range(4):
+				game.debug_focus_presentation()
+			presenter.sync_presentation(0.0, view)
+			# The candidate already paints its sleeves and gloves. This
+			# manually staged review must suppress the legacy 3D catch rig,
+			# just as the real presenter does for an admitted catch atlas.
+			# Never set the live loaded flag or install candidate textures.
+			var rig: Node3D = presenter.keeper_catch_rigs.get(int(keeper.get_instance_id()))
+			assert(rig != null, "Expected real XI fallback catch rig")
+			rig.hide()
+			assert(not presenter.debug_keeper_catch_hands_visible(keeper))
+			var sprite: AnimatedSprite3D = presenter.player_sprites[keeper.get_instance_id()]
+			var quad := presenter.xi_raster_meshes[keeper.get_instance_id()] as MeshInstance3D
+			assert(quad != null and quad.is_visible_in_tree() and not sprite.is_visible_in_tree())
+			var panel := quad.mesh as QuadMesh
+			var material := quad.material_override as StandardMaterial3D
+			assert(panel != null and material != null)
+			var camera := game.get_viewport().get_camera_3d() as Camera3D
+			assert(camera != null)
+			var ordinary := sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame)
+			var body_scale: float = sprite.scale.y
+			var ground_y: float = sprite.position.y - (ChessFootballSpriteBank.frame_bottom(ordinary) - 72.0) * sprite.pixel_size * body_scale
+			quad.position.y = ground_y + (130.0 - 72.0) * sprite.pixel_size * body_scale
+			quad.position.x = 0.0
+			quad.rotation.z = 0.0
+			quad.scale = Vector3(body_scale, body_scale, 1.0)
+			panel.size = Vector2(CELL) * sprite.pixel_size
+			material.no_depth_test = false
+			material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED if view == "tactical" else BaseMaterial3D.BILLBOARD_FIXED_Y
+			var anchor := camera.unproject_position(quad.global_position)
+			var montage := Image.create(TILE.x * HELD_FRAMES, TILE.y * 2, false, Image.FORMAT_RGBA8)
+			var candidate: Dictionary = bank[TEAMS[team_id]]
+			var crop_hashes := {}
+			for direction in range(2):
+				var mirrored := direction == 1
+				material.uv1_scale = Vector3(-1.0, 1.0, 1.0) if mirrored else Vector3.ONE
+				material.uv1_offset = Vector3(1.0, 0.0, 0.0) if mirrored else Vector3.ZERO
+				for i in range(HELD_FRAMES):
+					material.albedo_texture = candidate["textures"][i]
+					var grip := ChessFootballKeeperDiveR2.projected_grip(camera, quad, candidate["meta"], i, mirrored, view == "tactical", presenter.XI_BALL_VISUAL_RADIUS, 0.01)
+					assert(not grip.is_empty())
+					presenter.ball_node.global_position = grip["ball"]
+					presenter.ball_node.show()
+					presenter.ball_shadow.hide()
+					await process_frame
+					await RenderingServer.frame_post_draw
+					assert(game.ball.carrier == keeper and game.ball.global_position == physical_ball and keeper.global_position == centre)
+					assert(material.albedo_texture == candidate["textures"][i])
+					assert(not presenter.debug_keeper_catch_hands_visible(keeper),
+						"Legacy catch hands must not contaminate the painted candidate")
+					assert(not presenter.ball_shadow.visible)
+					assert(camera.unproject_position(presenter.ball_node.global_position).distance_to(camera.unproject_position(grip["plane"])) < 0.5)
+					var image: Image = game.get_viewport().get_texture().get_image()
+					var corner := Vector2i(anchor) - TILE / 2
+					assert(corner.x >= 0 and corner.y >= 0 and corner.x + TILE.x <= image.get_width() and corner.y + TILE.y <= image.get_height())
+					var crop := image.get_region(Rect2i(corner, TILE))
+					crop.convert(Image.FORMAT_RGBA8)
+					var digest := crop.get_data().hex_encode().sha256_text()
+					assert(not crop_hashes.has(digest), "Repeated candidate capture")
+					crop_hashes[digest] = true
+					montage.blit_rect(crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(i * TILE.x, direction * TILE.y))
+					captures += 1
+			assert(montage.save_png(output_dir.path_join("keeper-recovery-%s-%s.png" % [TEAMS[team_id], view])) == OK)
+		game.ball.release(Vector2.RIGHT, 0.0)
+		keeper.global_position = original_pos
+		presenter.sync_presentation(0.0, "broadcast")
+	assert(captures == 40 and game.score == score_before and game.match_seconds == time_before)
+	print("FOOTBALL_KEEPER_RECOVERY_REVIEW_OK captures=40 held_only=true disabled=true")
+	quit(0)
