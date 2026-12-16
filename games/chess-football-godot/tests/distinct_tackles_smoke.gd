@@ -59,10 +59,15 @@ func _initialize() -> void:
 	slider.tackle_cooldown_seconds = 0.0
 	slider.contact_stun_seconds = 0.0
 	slider.stamina = slider.STAMINA_MAX
+	slider.visual.flip_h = true
+	slider.velocity = Vector2.LEFT * slider.base_speed
 	assert(slider.start_xi_slide(Vector2.RIGHT))
+	assert(not slider.visual.flip_h, "Reverse slide must face right before any movement tick")
+	assert(slider.xi_tackle_launch_heading == Vector2.RIGHT)
 	assert(slider.xi_slide_recovery_active())
 	slider._process(slider.XI_SLIDE_ACTIVE_SECONDS + 0.01)
 	assert(not slider.xi_slide_motion_active() and slider.xi_slide_recovery_active())
+	assert(not slider.visual.flip_h, "Stopped recovery keeps the launch facing")
 	var recovery_point: Vector2 = slider.global_position
 	slider.move_human(1.0 / 60.0, Vector2.UP, true)
 	assert(slider.global_position == recovery_point and slider.velocity == Vector2.ZERO)
@@ -72,12 +77,20 @@ func _initialize() -> void:
 	assert(not slider.xi_slide_recovery_active())
 	slider.tackle_cooldown_seconds = 0.0
 	assert(slider.start_xi_slide(Vector2.LEFT))
+	assert(slider.visual.flip_h, "Reverse slide must face left before any movement tick")
+	assert(slider.xi_tackle_launch_heading == Vector2.LEFT)
 	var paid_stamina: float = slider.stamina
 	var paid_cooldown: float = slider.tackle_cooldown_seconds
 	slider.cancel_xi_slide()
 	assert(not slider.xi_slide_motion_active() and not slider.xi_slide_recovery_active())
 	assert(slider.velocity == Vector2.ZERO and slider.xi_tackle_launch_heading == Vector2.ZERO)
 	assert(slider.stamina == paid_stamina and slider.tackle_cooldown_seconds == paid_cooldown)
+	slider.tackle_cooldown_seconds = 0.0
+	# A purely vertical slide cannot choose a meaningful horizontal side.
+	assert(slider.start_xi_slide(Vector2.UP))
+	assert(slider.visual.flip_h and slider.xi_tackle_launch_heading == Vector2.UP)
+	slider.cancel_xi_slide()
+	slider.stamina = slider.STAMINA_MAX
 	slider.tackle_cooldown_seconds = 0.0
 	assert(slider.start_xi_slide(Vector2.RIGHT))
 	slider.xi_collision_fall(Vector2.LEFT, 0.65)
