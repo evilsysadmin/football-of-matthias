@@ -296,8 +296,15 @@ func _review_slide_recovery(game: Node, stage: ChessFootball3DPresenter, output:
 		athlete.contact_stun_seconds = 0.0
 		athlete.xi_collision_down_seconds = 0.0
 		athlete.stamina = athlete.STAMINA_MAX
-		athlete.velocity = Vector2.RIGHT if club == 0 else Vector2.LEFT
-		assert(athlete.start_xi_slide(athlete.velocity))
+		var heading := Vector2.RIGHT if club == 0 else Vector2.LEFT
+		var expected_mirror := heading.x < 0.0
+		# Deliberately approach and face the opposite way. The launch tick
+		# must correct the visual immediately, before any movement occurs.
+		athlete.velocity = -heading * athlete.base_speed
+		athlete.visual.flip_h = not expected_mirror
+		assert(athlete.start_xi_slide(heading))
+		assert(athlete.visual.flip_h == expected_mirror)
+		assert(athlete.xi_tackle_launch_heading == heading)
 		var location: Vector2 = athlete.global_position
 		var stamina: float = athlete.stamina
 		var bank: SpriteFrames = driver.sprite_frames
@@ -320,6 +327,7 @@ func _review_slide_recovery(game: Node, stage: ChessFootball3DPresenter, output:
 				athlete.velocity = launch_velocity if athlete.xi_slide_committed else Vector2.ZERO
 				var physical_velocity: Vector2 = athlete.velocity
 				stage.sync_presentation(0.0, mode)
+				assert(driver.flip_h == expected_mirror, "Slide and rise must share the committed facing")
 				if elapsed < 0.50:
 					assert(driver.animation == &"slide_tackle")
 					assert(driver.frame >= last_frame)

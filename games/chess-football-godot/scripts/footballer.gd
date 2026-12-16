@@ -695,6 +695,11 @@ func start_xi_slide(direction: Vector2) -> bool:
 	if stamina <= 0.01:
 		sprint_exhausted = true
 	velocity = heading * xi_slide_launch_speed
+	# Face the committed heading on the launch tick, before the next
+	# movement sample. Recovery keeps that facing even after velocity
+	# and the contact heading are cleared. Near-vertical launches retain
+	# the established side-facing threshold.
+	_sync_facing()
 	play_action("slide_tackle", XI_SLIDE_RECOVERY_SECONDS)
 	return true
 
