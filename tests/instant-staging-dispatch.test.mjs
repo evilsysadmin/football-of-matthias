@@ -1,16 +1,28 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-const workflow = readFileSync(new URL('../.github/workflows/chess-football-godot-poc.yml', import.meta.url), 'utf8')
-const marker = '\n  notify_staging:\n'
-assert.ok(workflow.includes(marker), 'main-only staging notification job must exist')
-const notification = workflow.slice(workflow.indexOf(marker))
-assert.match(notification, /needs: \[required_gate\]/, 'notification must depend on the final real visual gate')
-assert.ok(notification.includes("github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'evilsysadmin/football-of-matthias'"), 'never expose dispatch credentials to PR workflows')
-assert.ok(notification.includes('GH_TOKEN: ${{ secrets.SHADOWOPS_INFRA_ACTIONS_TOKEN }}'), 'only a dedicated infra Actions dispatch token is permitted')
-assert.ok(notification.includes('gh api -X POST repos/evilsysadmin/shadowops-infra/actions/workflows/football-pages-staging.yml/dispatches -f ref=main'), 'wake the existing trusted source admission, not a new privileged publisher')
-assert.ok(notification.includes('if [[ -z "$GH_TOKEN" ]]'), 'missing token must retain the infra cron fallback')
-assert.ok(notification.includes('if ! gh api'), 'transient wake-up errors must not invalidate the already-green source release artifact')
-assert.doesNotMatch(notification, /FOOTBALL_INFRA_DISPATCH_TOKEN/, 'obsolete secret must never silently disable immediate delivery')
-assert.doesNotMatch(notification, /CLOUDFLARE_API_TOKEN|FOOTBALL_R2_API_TOKEN/, 'never move cloud credentials into Football')
-console.log('football main CI event-driven staging wake-up: OK')
+const read = name => readFileSync(new URL('../.github/workflows/' + name, import.meta.url), 'utf8')
+const source = read('chess-football-godot-poc.yml')
+const endurance = read('football-xi-endurance.yml')
+const adapter = read('staging-notify.yml')
+const names = [source, endurance].map(yml => yml.match(/^name: (.+)$/m)?.[1])
+assert.ok(names.every(Boolean), 'both required CI workflows must have stable names')
+assert.equal(adapter.split('\non:\n')[1]?.split('\npermissions:')[0], [
+  '  workflow_run:',
+  "    workflows: [" + names.map(name => "'" + name + "'").join(', ') + "]",
+  '    types: [completed]',
+  '    branches: [main]',
+].join('\n'), 'either required CI can complete last; no scheduled delivery')
+assert.match(adapter, /^permissions:\n  contents: read$/m)
+assert.match(adapter.split('\njobs:\n')[1], /^  signal:\n    uses: evilsysadmin\/shadowops-infra\/\.github\/workflows\/game-staging-signal\.yml@[a-f0-9]{40}\n    secrets:\n      infra_actions_token: \$\{\{ secrets\.SHADOWOPS_INFRA_ACTIONS_TOKEN \}\}\s*$/)
+assert.doesNotMatch(adapter, /secrets: inherit|actions\/checkout|download-artifact/)
+assert.doesNotMatch(source, /notify_staging:|SHADOWOPS_INFRA_ACTIONS_TOKEN|FOOTBALL_STAGING_WAKEUP_REQUESTED/, 'only shared adapter can notify staging')
+assert.match(source, /required_gate:\n    name: Football · required visual gate\n    if: always\(\)\n    needs: \[manager, validate, web_runtime\]/)
+assert.ok(source.includes('test "$MANAGER" = success && test "$GODOT" = success && test "$WEB" = success'))
+const manager = source.split('\n  manager:\n')[1].split('\n  validate:\n')[0]
+const web = source.split('\n  web_runtime:\n')[1].split('\n  required_gate:\n')[0]
+assert.ok(manager.includes('run: node e2e/standalone.mjs'), 'source manager browser coverage remains')
+assert.ok(web.includes('node e2e/standalone.mjs'), 'actual staging build browser coverage remains')
+assert.match(manager, /name: Upload scouting UI screenshots\n        if: failure\(\) \|\| cancelled\(\)\n[\s\S]*?name: football-manager-scouting-ui/)
+assert.match(web, /if: always\(\)\n        with:\n          name: football-standalone-ui\n          path: \.artifacts\/standalone\//)
+console.log('football shared main CI staging notification and visual retention contracts: OK')
