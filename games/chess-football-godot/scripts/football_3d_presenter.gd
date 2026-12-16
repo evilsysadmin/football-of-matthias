@@ -231,6 +231,7 @@ var ball_shadow: MeshInstance3D
 var keeper_catch_rigs: Dictionary = {}
 # A keeper switches only after all eight verified CDN frames arrive.
 var _keeper_catch_r2_loaded: Dictionary = {}
+var _keeper_catch_r2_pending: Dictionary = {}
 var _throw_in_r2_loaded: Dictionary = {}
 var _throw_in_r2_pending: Dictionary = {}
 var _throw_seen_release_serial: int = 0
@@ -1604,7 +1605,57 @@ func _on_keeper_catch_atlas_ready(image: Image, team_id: int) -> void:
 	var textures := ChessFootballKeeperCatchR2.frames_from_image(
 		image, ChessFootballKeeperCatchR2.source_entry(team_id)
 	)
-	_apply_verified_keeper_catch_frames(textures, team_id)
+	if match_node.match_team_size == 11:
+		_queue_verified_keeper_catch_frames(textures, team_id)
+	else:
+		_apply_verified_keeper_catch_frames(textures, team_id)
+
+
+# Keep the existing XI fallback for BOTH clubs until both complete
+# verified reception strips arrive. Never upgrade a keeper mid-save.
+func _queue_verified_keeper_catch_frames(textures: Array[Texture2D], team_id: int) -> void:
+	if team_id not in [0, 1] or textures.size() != 8 or not _keeper_catch_r2_loaded.is_empty():
+		return
+	for texture in textures:
+		if texture == null or texture.get_size() != Vector2(128, 144):
+			return
+	_keeper_catch_r2_pending[team_id] = textures.duplicate()
+
+
+func _flush_pending_keeper_catch_atlases() -> void:
+	if _keeper_catch_r2_pending.size() != 2 or not _keeper_catch_r2_loaded.is_empty():
+		return
+	if not is_instance_valid(match_node) or match_node.match_team_size != 11:
+		return
+	if match_node.teams.size() != 2:
+		return
+	var carrier: Footballer = match_node.ball.carrier
+	if carrier != null and carrier.role == "keeper":
+		return
+	# Preflight both target banks before mutating either one. The direct
+	# installer below cannot fail for these verified eight-frame inputs.
+	var banks: Array[SpriteFrames] = []
+	for team_id in range(2):
+		if not _keeper_catch_r2_pending.has(team_id):
+			return
+		var target: AnimatedSprite3D = null
+		for keeper: Footballer in match_node.teams[team_id]:
+			if keeper.role != "keeper":
+				continue
+			if keeper.keeper_save_active() or target != null:
+				return
+			target = player_sprites.get(keeper.get_instance_id()) as AnimatedSprite3D
+			if target == null:
+				return
+		if target == null or target.sprite_frames == null:
+			return
+		if target.sprite_frames.has_animation(&"keeper_catch") or banks.has(target.sprite_frames):
+			return
+		banks.append(target.sprite_frames)
+	for team_id in range(2):
+		var frames: Array[Texture2D] = _keeper_catch_r2_pending[team_id]
+		_apply_verified_keeper_catch_frames(frames, team_id)
+	_keeper_catch_r2_pending.clear()
 
 
 func _apply_verified_keeper_catch_frames(textures: Array[Texture2D], team_id: int) -> void:
@@ -3499,6 +3550,8 @@ func sync_presentation(delta: float, mode: String) -> void:
 	# throw must not acquire an authored follow-through retroactively.
 	if not _throw_in_r2_pending.is_empty():
 		_flush_pending_throw_in_atlases()
+	if not _keeper_catch_r2_pending.is_empty():
+		_flush_pending_keeper_catch_atlases()
 	for team in match_node.teams:
 		for player in team:
 			var key: int = int(player.get_instance_id())

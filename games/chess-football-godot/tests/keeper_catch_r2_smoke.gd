@@ -182,10 +182,32 @@ func _initialize() -> void:
 	var xi_presenter: ChessFootball3DPresenter = xi_game.presentation_3d
 	assert(xi_game.debug_team_counts() == [11, 11])
 	var xi_score: Array = xi_game.score.duplicate()
+	# Exercise the asynchronous pair-admission boundary with the same
+	# verified geometry fixture, including a late arrival during possession.
+	xi_presenter._queue_verified_keeper_catch_frames(verified_candidate_frames[0], 0)
+	xi_presenter._queue_verified_keeper_catch_frames([], 1)
+	xi_presenter.sync_presentation(0.0, "broadcast")
+	assert(xi_presenter._keeper_catch_r2_loaded.is_empty())
+	assert(xi_presenter._keeper_catch_r2_pending.size() == 1)
+	var pending_keeper: Footballer = xi_game.teams[0][0]
+	var pending_sprite: AnimatedSprite3D = xi_presenter.player_sprites[pending_keeper.get_instance_id()]
+	xi_game.ball.attach_to(pending_keeper)
+	xi_presenter._queue_verified_keeper_catch_frames(verified_candidate_frames[1], 1)
+	xi_presenter.sync_presentation(0.0, "broadcast")
+	assert(xi_presenter._keeper_catch_r2_loaded.is_empty())
+	assert(xi_presenter.debug_keeper_catch_hands_visible(pending_keeper))
+	assert(not pending_sprite.sprite_frames.has_animation(&"keeper_catch"))
+	xi_game.ball.release(Vector2.RIGHT, 0.0)
+	pending_keeper.keeper_save_total = 0.58
+	pending_keeper.keeper_save_seconds = 0.25
+	xi_presenter.sync_presentation(0.0, "broadcast")
+	assert(xi_presenter._keeper_catch_r2_loaded.is_empty())
+	assert(xi_presenter._keeper_catch_r2_pending.size() == 2)
+	pending_keeper.keeper_save_seconds = 0.0
+	xi_presenter.sync_presentation(0.0, "broadcast")
+	assert(xi_presenter._keeper_catch_r2_loaded.size() == 2)
+	assert(xi_presenter._keeper_catch_r2_pending.is_empty())
 	for team_id in range(2):
-		xi_presenter._apply_verified_keeper_catch_frames(
-			verified_candidate_frames[team_id], team_id
-		)
 		var keeper: Footballer = xi_game.teams[team_id][0]
 		var sprite: AnimatedSprite3D = xi_presenter.player_sprites[keeper.get_instance_id()]
 		var toward_field := 1.0 if team_id == 0 else -1.0
