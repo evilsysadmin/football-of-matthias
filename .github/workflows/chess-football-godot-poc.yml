@@ -2209,7 +2209,8 @@ jobs:
           grep -q '^boot_splash/show_image=false$' games/chess-football-godot/project.godot
   web_runtime:
     name: Real Chromium · Godot Web boot
-    needs: validate
+    # Independent checkout, verified assets and export. Run alongside validate;
+    # required_gate joins all three jobs, and Infra admits only completed green runs.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
