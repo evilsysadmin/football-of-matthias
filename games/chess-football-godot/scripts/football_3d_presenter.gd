@@ -3693,9 +3693,17 @@ func sync_presentation(delta: float, mode: String) -> void:
 					if sprite.animation != &"keeper_catch":
 						sprite.play(&"keeper_catch")
 						sprite.pause()
-					# Follow the same visual-only grip clock as the single 3D ball.
+					# XI must sample the same elapsed time as the ball later
+					# in this sync, not the previous render tick. On a new
+					# carrier the ball path resets its clock before advancing.
+					# Keep the historical 5v5 timing unchanged.
+					var grip_elapsed := keeper_catch_elapsed
+					if match_node.match_team_size == 11:
+						if keeper_catch_carrier_id != key:
+							grip_elapsed = 0.0
+						grip_elapsed += maxf(0.0, delta)
 					var grip_ratio := clampf(
-						keeper_catch_elapsed / KEEPER_CATCH_BLEND_SECONDS, 0.0, 1.0
+						grip_elapsed / KEEPER_CATCH_BLEND_SECONDS, 0.0, 1.0
 					)
 					sprite.frame = clampi(int(floorf(grip_ratio * 7.0)), 0, 7)
 				else:
