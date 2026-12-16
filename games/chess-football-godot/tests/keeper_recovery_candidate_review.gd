@@ -95,6 +95,14 @@ func _initialize() -> void:
 			for _focus in range(4):
 				game.debug_focus_presentation()
 			presenter.sync_presentation(0.0, view)
+			# The candidate already paints its sleeves and gloves. This
+			# manually staged review must suppress the legacy 3D catch rig,
+			# just as the real presenter does for an admitted catch atlas.
+			# Never set the live loaded flag or install candidate textures.
+			var rig: Node3D = presenter.keeper_catch_rigs.get(int(keeper.get_instance_id()))
+			assert(rig != null, "Expected real XI fallback catch rig")
+			rig.hide()
+			assert(not presenter.debug_keeper_catch_hands_visible(keeper))
 			var sprite: AnimatedSprite3D = presenter.player_sprites[keeper.get_instance_id()]
 			var quad := presenter.xi_raster_meshes[keeper.get_instance_id()] as MeshInstance3D
 			assert(quad != null and quad.is_visible_in_tree() and not sprite.is_visible_in_tree())
@@ -132,6 +140,9 @@ func _initialize() -> void:
 					await RenderingServer.frame_post_draw
 					assert(game.ball.carrier == keeper and game.ball.global_position == physical_ball and keeper.global_position == centre)
 					assert(material.albedo_texture == candidate["textures"][i])
+					assert(not presenter.debug_keeper_catch_hands_visible(keeper),
+						"Legacy catch hands must not contaminate the painted candidate")
+					assert(not presenter.ball_shadow.visible)
 					assert(camera.unproject_position(presenter.ball_node.global_position).distance_to(camera.unproject_position(grip["plane"])) < 0.5)
 					var image: Image = game.get_viewport().get_texture().get_image()
 					var corner := Vector2i(anchor) - TILE / 2
