@@ -52,8 +52,10 @@ jobs:
         run: npx playwright install chromium
       - name: Verify and capture scouting cards in desktop and mobile
         run: node e2e/standalone.mjs
+      # The staging build runs the same full browser suite and retains its
+      # review PNGs on success. Keep source-build captures for diagnosis only.
       - name: Upload scouting UI screenshots
-        if: always()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:
           name: football-manager-scouting-ui
@@ -2368,28 +2370,3 @@ jobs:
           GODOT: ${{ needs.validate.result }}
           WEB: ${{ needs.web_runtime.result }}
         run: test "$MANAGER" = success && test "$GODOT" = success && test "$WEB" = success
-
-  notify_staging:
-    name: Football · wake staging after green main CI
-    needs: [required_gate]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'evilsysadmin/football-of-matthias'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    steps:
-      - name: Request immediate trusted Infra reconciliation
-        shell: bash
-        env:
-          # Dedicated fine-grained token: only Actions write on shadowops-infra.
-          # No Cloudflare / R2 credentials may be stored in this repository.
-          GH_TOKEN: ${{ secrets.SHADOWOPS_INFRA_ACTIONS_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [[ -z "$GH_TOKEN" ]]; then
-            echo "::warning::SHADOWOPS_INFRA_ACTIONS_TOKEN is absent; scheduled staging reconciliation remains active."
-            exit 0
-          fi
-          if ! gh api -X POST repos/evilsysadmin/shadowops-infra/actions/workflows/football-pages-staging.yml/dispatches -f ref=main >/dev/null; then
-            echo "::warning::Immediate staging wake-up failed; scheduled reconciliation remains active."
-            exit 0
-          fi
-          echo "FOOTBALL_STAGING_WAKEUP_REQUESTED source_sha=$GITHUB_SHA"
