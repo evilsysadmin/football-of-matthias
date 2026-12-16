@@ -1,0 +1,37 @@
+name: Install Football web dependencies
+description: Install the pinned npm workspace resolver and exact declared Chromium browser
+runs:
+  using: composite
+  steps:
+    - name: Resolve approved npm workspace resolver
+      id: resolver
+      shell: bash
+      run: echo 'version=11.6.1' >> "$GITHUB_OUTPUT"
+    # No workspace lockfile is committed. Cache downloads only, never node_modules.
+    - name: Restore shared npm downloads
+      uses: actions/cache@v4
+      with:
+        path: ~/.npm
+        key: football-manager-npm-${{ runner.os }}-${{ runner.arch }}-npm${{ steps.resolver.outputs.version }}-${{ hashFiles('package.json', 'frontend/package.json') }}
+    - name: Install with pinned npm workspace resolver
+      shell: bash
+      env:
+        NPM_VERSION: ${{ steps.resolver.outputs.version }}
+      run: npx --yes "npm@$NPM_VERSION" install --no-audit --no-fund
+    - name: Resolve installed Playwright version
+      id: playwright
+      shell: bash
+      run: |
+        set -euo pipefail
+        version="$(node -p "require('playwright/package.json').version")"
+        declared="$(node -p "require('./frontend/package.json').devDependencies.playwright")"
+        [[ "$version" == "$declared" ]] || { echo '::error::Installed Playwright differs from exact declaration'; exit 1; }
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+    - name: Restore shared Chromium browser
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: football-manager-chromium-${{ runner.os }}-${{ runner.arch }}-playwright-${{ steps.playwright.outputs.version }}
+    - name: Install exact Chromium browser
+      shell: bash
+      run: npx playwright install chromium
