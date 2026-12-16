@@ -1077,7 +1077,7 @@ jobs:
           output="$GITHUB_WORKSPACE/.artifacts/football-v5-real/dense-stance"
           godot="$GITHUB_WORKSPACE/.godot-ci/$GODOT_VERSION/godot"
           log="$RUNNER_TEMP/football-dense-stance.log"
-          timeout 150s xvfb-run -a "$godot" --windowed --resolution 1280x720 --path games/chess-football-godot --script res://scripts/review_xi_dense_stance.gd -- "$RUNNER_TEMP/football-fall-live-directions" "$RUNNER_TEMP/football-dense-v1" "$GITHUB_WORKSPACE/games/chess-football-godot/assets/players/fall_recover_v2" "$output" 2>&1 | tee "$log"
+          timeout 180s xvfb-run -a "$godot" --windowed --resolution 1280x720 --path games/chess-football-godot --script res://scripts/review_xi_dense_stance.gd -- "$RUNNER_TEMP/football-fall-live-directions" "$RUNNER_TEMP/football-dense-v1" "$GITHUB_WORKSPACE/games/chess-football-godot/assets/players/fall_recover_v2" "$output" 2>&1 | tee "$log"
           if grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|ERROR: Failed to load script' "$log"; then exit 1; fi
           grep -Fq 'FOOTBALL_DENSE_STANCE_OK clubs=2 views=10 planted=true scale_stable=true captures=8' "$log"
           test "$(find "$output" -name 'stance-*.png' | wc -l)" -eq 8
@@ -1087,6 +1087,8 @@ jobs:
           test "$(find "$output" -name 'celebration-*.png' | wc -l)" -eq 8
           grep -Fq 'FOOTBALL_DENSE_SLIDE_RECOVERY_OK clubs=2 cameras=2 real_clock=true same_kit_rise=true bridge=true captures=24' "$log"
           test "$(find "$output" -name 'slide-recovery-*.png' | wc -l)" -eq 24
+          grep -Fq 'FOOTBALL_DENSE_MOVING_SLIDE_OK runs=4 tick_hz=60 physical_motion=true ordered_rise=true captures=24' "$log"
+          test "$(find "$output" -name 'slide-moving-*.png' | wc -l)" -eq 24
       - name: Upload SHA-verified V5 real match-camera art
         if: always()
         uses: actions/upload-artifact@v7
