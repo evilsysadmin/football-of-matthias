@@ -6,7 +6,7 @@ import sys
 import io
 from pathlib import Path
 from PIL import Image
-from verify_football_keeper_dive_r2 import fetch, TEAMS
+from verify_football_keeper_dive_r2 import config, fetch, TEAMS
 
 def main():
     source = Path(__file__).resolve().parents[1] / "games/chess-football-godot/tests/keeper_recovery_candidate.json"
@@ -35,6 +35,13 @@ def main():
                     assert cell.getpixel((int(x), int(y)))[3] > 199
         verified.append((name, raw))
         print("FOOTBALL_KEEPER_RECOVERY_R2_VERIFIED", name, entry["sha256"], flush=True)
+    # Reuse the original pinned roll entries, never write back grip proposals.
+    roll_entries = [e for e in config()["entries"] if e["action"] == "land_roll"]
+    assert len(roll_entries) == 2 and {e["team"] for e in roll_entries} == set(TEAMS)
+    for entry in roll_entries:
+        name, raw = fetch(entry)
+        verified.append((name, raw))
+        print("FOOTBALL_KEEPER_ROLL_SEAM_R2_VERIFIED", name, entry["sha256"], flush=True)
     output = Path(sys.argv[1])
     output.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(source, output / "candidate-review.json")

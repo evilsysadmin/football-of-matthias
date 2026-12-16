@@ -5,6 +5,11 @@ const CELL := Vector2i(160, 144)
 const TILE := Vector2i(160, 160)
 const TEAMS := ["fc_matthias", "real_enroque"]
 const HELD_FRAMES := 5
+# Review annotations only. The shared dive manifest remains unchanged.
+const ROLL_FIRST := 3
+const ROLL_COUNT := 5
+const ROLL_SECONDS := 0.66
+const ROLL_GRIPS := [null, null, null, [143.5, 74.5], [96.5, 114.5], [78.5, 101.5], [68.5, 106.5], [96.5, 83.5]]
 
 func _initialize() -> void:
 	var input_dir := OS.get_environment("FOOTBALL_KEEPER_RECOVERY_REVIEW_DIR")
@@ -57,6 +62,18 @@ func _initialize() -> void:
 			textures.append(ImageTexture.create_from_image(cell))
 		bank[entry["team"]] = {"meta": entry, "textures": textures}
 	assert(bank.size() == 2)
+	for team_id in range(2):
+		var roll_meta := ChessFootballKeeperDiveR2.review_entry(team_id, "land_roll")
+		assert(not roll_meta.is_empty())
+		var roll_bytes := FileAccess.get_file_as_bytes(input_dir.path_join(String(roll_meta["file"])))
+		var roll_textures := ChessFootballKeeperDiveR2.frames_from_verified_bytes(roll_bytes, roll_meta)
+		assert(roll_textures.size() == 8)
+		# Retain the existing verified contact; only supplement the local
+		# review copy with the manually annotated landing/recovery grips.
+		var contact: Array = roll_meta["grip_px"][ROLL_FIRST]
+		assert(float(contact[0]) == 143.5 and float(contact[1]) == 74.5)
+		roll_meta["grip_px"] = ROLL_GRIPS.duplicate(true)
+		bank[TEAMS[team_id]]["roll"] = {"meta": roll_meta, "textures": roll_textures}
 
 	var packed := load("res://main.tscn") as PackedScene
 	assert(packed != null)
@@ -85,6 +102,7 @@ func _initialize() -> void:
 			athlete.velocity = Vector2.ZERO
 			athlete.action_lock_seconds = 0.0
 	var captures := 0
+	var roll_captures := 0
 	for team_id in range(2):
 		var keeper: Footballer = game.teams[team_id][0]
 		var original_pos := keeper.global_position
@@ -124,11 +142,44 @@ func _initialize() -> void:
 			var anchor := camera.unproject_position(quad.global_position)
 			var montage := Image.create(TILE.x * HELD_FRAMES, TILE.y * 2, false, Image.FORMAT_RGBA8)
 			var candidate: Dictionary = bank[TEAMS[team_id]]
+			var roll: Dictionary = candidate["roll"]
+			var roll_montage := Image.create(TILE.x * ROLL_COUNT, TILE.y * 2, false, Image.FORMAT_RGBA8)
 			var crop_hashes := {}
+			var roll_crop_hashes := {}
 			for direction in range(2):
 				var mirrored := direction == 1
 				material.uv1_scale = Vector3(-1.0, 1.0, 1.0) if mirrored else Vector3.ONE
 				material.uv1_offset = Vector3(1.0, 0.0, 0.0) if mirrored else Vector3.ZERO
+				# Sample the existing save-clock selector at each roll cell
+				# midpoint. This is deterministic staged visual review, not
+				# a live save simulation or a new gameplay animation clock.
+				for j in range(ROLL_COUNT):
+					var expected_frame := ROLL_FIRST + j
+					var remaining := ROLL_SECONDS * (1.0 - (float(expected_frame) + 0.5) / 8.0)
+					var pose := ChessFootballKeeperDiveR2.save_pose_for("roll", remaining, ROLL_SECONDS, -1.0 if mirrored else 1.0)
+					assert(pose.get("action") == "land_roll" and pose.get("frame") == expected_frame and pose.get("mirrored") == mirrored)
+					material.albedo_texture = roll["textures"][expected_frame]
+					var roll_grip := ChessFootballKeeperDiveR2.projected_grip(camera, quad, roll["meta"], expected_frame, mirrored, view == "tactical", presenter.XI_BALL_VISUAL_RADIUS, 0.01)
+					assert(not roll_grip.is_empty())
+					presenter.ball_node.global_position = roll_grip["ball"]
+					presenter.ball_node.show()
+					presenter.ball_shadow.hide()
+					await process_frame
+					await RenderingServer.frame_post_draw
+					assert(game.ball.carrier == keeper and game.ball.global_position == physical_ball and keeper.global_position == centre)
+					assert(material.albedo_texture == roll["textures"][expected_frame])
+					assert(not presenter.debug_keeper_catch_hands_visible(keeper) and not presenter.ball_shadow.visible)
+					assert(camera.unproject_position(presenter.ball_node.global_position).distance_to(camera.unproject_position(roll_grip["plane"])) < 0.5)
+					var roll_image: Image = game.get_viewport().get_texture().get_image()
+					var roll_corner := Vector2i(anchor) - TILE / 2
+					assert(roll_corner.x >= 0 and roll_corner.y >= 0 and roll_corner.x + TILE.x <= roll_image.get_width() and roll_corner.y + TILE.y <= roll_image.get_height())
+					var roll_crop := roll_image.get_region(Rect2i(roll_corner, TILE))
+					roll_crop.convert(Image.FORMAT_RGBA8)
+					var roll_digest := roll_crop.get_data().hex_encode().sha256_text()
+					assert(not roll_crop_hashes.has(roll_digest), "Repeated roll candidate capture")
+					roll_crop_hashes[roll_digest] = true
+					roll_montage.blit_rect(roll_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(j * TILE.x, direction * TILE.y))
+					roll_captures += 1
 				for i in range(HELD_FRAMES):
 					material.albedo_texture = candidate["textures"][i]
 					var grip := ChessFootballKeeperDiveR2.projected_grip(camera, quad, candidate["meta"], i, mirrored, view == "tactical", presenter.XI_BALL_VISUAL_RADIUS, 0.01)
@@ -155,9 +206,12 @@ func _initialize() -> void:
 					montage.blit_rect(crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(i * TILE.x, direction * TILE.y))
 					captures += 1
 			assert(montage.save_png(output_dir.path_join("keeper-recovery-%s-%s.png" % [TEAMS[team_id], view])) == OK)
+			assert(roll_montage.save_png(output_dir.path_join("keeper-roll-seam-%s-%s.png" % [TEAMS[team_id], view])) == OK)
 		game.ball.release(Vector2.RIGHT, 0.0)
 		keeper.global_position = original_pos
 		presenter.sync_presentation(0.0, "broadcast")
 	assert(captures == 40 and game.score == score_before and game.match_seconds == time_before)
+	assert(roll_captures == 40)
 	print("FOOTBALL_KEEPER_RECOVERY_REVIEW_OK captures=40 held_only=true disabled=true")
+	print("FOOTBALL_KEEPER_ROLL_SEAM_REVIEW_OK captures=40 save_clock_sampled=true provisional=true")
 	quit(0)
