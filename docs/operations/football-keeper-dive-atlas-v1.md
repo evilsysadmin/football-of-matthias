@@ -59,3 +59,7 @@ Art revision 2: eight operator-uploaded strips (both clubs, dive and three
 landing sequences) use the wider cell to retain full horizontal extension.
 The reviewed bytes and separate decoder are tracked in KeeperOps III; the
 existing 128×144 reception atlas remains unchanged.
+
+## Current hold after the timed roll review (#509)
+
+The review-only roll clock now follows the five annotated grip points over the actual save timer. The four Godot sequences pass the motion budget, but the verified reception v1 art changes character rendering and kit at the standing handoff (particularly Real Enroque's muted gray-blue roll versus bright cyan catch). This is an artistic rejection for activation, not a byte-integrity or timer failure. Keep the entire dive/landing manifest disabled. Require original same-character crouch-to-standing, standing hold and release frames for both clubs; preserve cap, face, gloves, sleeve length, shorts, boot proportions, palette and footline. Compare actual match scale in both cameras and check continuity from recovery through hold and release, not just isolated poses. Do not recolor the full sprite or reuse the incompatible reception sheet as proof of a coherent bank. Both source families retain their existing immutable hashes; replacements require separate reviewed objects and a complete-bank admission contract.
