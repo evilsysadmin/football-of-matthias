@@ -5,7 +5,32 @@ extends SceneTree
 # independent ball stays hidden in candidate pose montages; no ball rule changes.
 const TILE := Vector2i(160, 160)
 
+func _assert_complete_review_bank() -> void:
+	var config := ChessFootballKeeperDiveR2.metadata()
+	var bank := ChessFootballKeeperDiveR2.review_bank(config)
+	assert(bank.size() == 8)
+	for team_id in range(2):
+		for action in ChessFootballKeeperDiveR2.ACTIONS:
+			assert(not ChessFootballKeeperDiveR2.review_entry(team_id, action).is_empty())
+	var incomplete := config.duplicate(true)
+	incomplete["entries"].pop_back()
+	assert(ChessFootballKeeperDiveR2.review_bank(incomplete).is_empty())
+	var duplicate := config.duplicate(true)
+	duplicate["entries"][7] = duplicate["entries"][0].duplicate(true)
+	assert(ChessFootballKeeperDiveR2.review_bank(duplicate).is_empty())
+	var wrong_file := config.duplicate(true)
+	wrong_file["entries"][7]["file"] = "wrong.webp"
+	assert(ChessFootballKeeperDiveR2.review_bank(wrong_file).is_empty())
+	var bad_shape := config.duplicate(true)
+	bad_shape["entries"] = {}
+	assert(ChessFootballKeeperDiveR2.review_bank(bad_shape).is_empty())
+	var bad_digest := config.duplicate(true)
+	bad_digest["entries"][7]["sha256"] = "invalid"
+	assert(ChessFootballKeeperDiveR2.review_bank(bad_digest).is_empty())
+
+
 func _initialize() -> void:
+	_assert_complete_review_bank()
 	var pack_dir := OS.get_environment("FOOTBALL_KEEPER_DIVE_REVIEW_DIR")
 	var output_dir := OS.get_environment("FOOTBALL_KEEPER_DIVE_CAPTURE_DIR")
 	assert(not pack_dir.is_empty() and not output_dir.is_empty())
