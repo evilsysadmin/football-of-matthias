@@ -1085,8 +1085,8 @@ jobs:
           test "$(find "$output" -name 'tackle-*.png' | wc -l)" -eq 3
           grep -Fq 'FOOTBALL_DENSE_CELEBRATION_OK clubs=2 cameras=2 held_stance=true goal_timer=true captures=8' "$log"
           test "$(find "$output" -name 'celebration-*.png' | wc -l)" -eq 8
-          grep -Fq 'FOOTBALL_DENSE_SLIDE_RECOVERY_OK clubs=2 cameras=2 real_clock=true same_kit_rise=true captures=16' "$log"
-          test "$(find "$output" -name 'slide-recovery-*.png' | wc -l)" -eq 16
+          grep -Fq 'FOOTBALL_DENSE_SLIDE_RECOVERY_OK clubs=2 cameras=2 real_clock=true same_kit_rise=true bridge=true captures=24' "$log"
+          test "$(find "$output" -name 'slide-recovery-*.png' | wc -l)" -eq 24
       - name: Upload SHA-verified V5 real match-camera art
         if: always()
         uses: actions/upload-artifact@v7

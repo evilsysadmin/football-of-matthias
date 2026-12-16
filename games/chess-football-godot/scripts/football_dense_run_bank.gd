@@ -24,11 +24,13 @@ const TACKLE_REACH_POSES := 3
 # moving during recovery, and a planted pose would skate over the grass.
 const TACKLE_VISIBLE_SECONDS := 0.32
 
-# Reuse only the upright tail of the verified same-kit fall recovery.
-# A fall is NOT a slide: retain the existing contact fallback and never
-# use its prone/impact poses for a tackle. No new or mixed-generation art.
-const SLIDE_RISE_POSES := [12, 13, 14, 15]
-const SLIDE_RISE_SECONDS := 0.32
+# A fall is NOT a slide. After real contact ends and movement stops,
+# borrow two lowering poses, then the existing upright tail. Never use
+# prone/impact poses during slide contact. Same pinned art, no new assets.
+const SLIDE_RISE_POSES := [2, 3, 12, 13, 14, 15]
+const SLIDE_RISE_SECONDS := 0.40
+const SLIDE_RISE_TAIL_SECONDS := 0.32
+const SLIDE_SETTLE_COUNT := 2
 
 static func has_slide_rise(frames: SpriteFrames) -> bool:
 	if frames == null or not frames.has_animation(&"slide_rise") or not frames.has_animation(&"fall_recover"):
@@ -44,6 +46,18 @@ static func has_slide_rise(frames: SpriteFrames) -> bool:
 
 static func slide_rise_active(total: float, remaining: float, contact_active: bool) -> bool:
 	return total >= SLIDE_RISE_SECONDS and remaining > 0.0 and remaining <= SLIDE_RISE_SECONDS and not contact_active
+
+
+# Preserve the previous four rise timings exactly. The new descent only
+# fills the 80ms stopped gap before the existing 320ms recovery tail.
+static func slide_rise_phase(remaining: float) -> float:
+	if remaining > SLIDE_RISE_TAIL_SECONDS:
+		var settle := SLIDE_RISE_SECONDS - SLIDE_RISE_TAIL_SECONDS
+		var progress := clampf((SLIDE_RISE_SECONDS - remaining) / settle, 0.0, 1.0)
+		return minf(floorf(progress * SLIDE_SETTLE_COUNT), SLIDE_SETTLE_COUNT - 1)
+	var progress := clampf(1.0 - remaining / SLIDE_RISE_TAIL_SECONDS, 0.0, 1.0)
+	var count := SLIDE_RISE_POSES.size() - SLIDE_SETTLE_COUNT
+	return SLIDE_SETTLE_COUNT + minf(floorf(progress * count), count - 1)
 
 
 # True only when the tackle really is the painted sequence above, so any

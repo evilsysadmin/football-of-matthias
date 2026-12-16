@@ -4719,7 +4719,7 @@ func _sync_visible_animation(
 		_dense_live_outfield_installed and match_node.match_team_size == 11 and not is_keeper
 		and wanted == &"slide_rise" and player.xi_slide_recovery_active()
 	):
-		phase = xi_complete_action_phase(count, DenseRunBank.SLIDE_RISE_SECONDS, player.action_lock_seconds)
+		phase = DenseRunBank.slide_rise_phase(player.action_lock_seconds)
 	elif (
 		_dense_live_outfield_installed and match_node.match_team_size == 11 and not is_keeper
 		and wanted == &"slide_tackle" and player.xi_slide_recovery_active()
@@ -5286,7 +5286,7 @@ func _sync_player_secondary_motion(
 		stretch_y = 1.0
 		tilt_degrees = 0.0
 	elif animation_name == "slide_rise":
-		# The original painted rise supplies the knee and hip trajectory.
+		# The painted lowering and rise poses supply the knee and hip trajectory.
 		bob = 0.0
 		lateral_sway = 0.0
 		stretch_x = 1.0
