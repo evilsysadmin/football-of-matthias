@@ -24,6 +24,27 @@ const TACKLE_REACH_POSES := 3
 # moving during recovery, and a planted pose would skate over the grass.
 const TACKLE_VISIBLE_SECONDS := 0.32
 
+# Reuse only the upright tail of the verified same-kit fall recovery.
+# A fall is NOT a slide: retain the existing contact fallback and never
+# use its prone/impact poses for a tackle. No new or mixed-generation art.
+const SLIDE_RISE_POSES := [12, 13, 14, 15]
+const SLIDE_RISE_SECONDS := 0.32
+
+static func has_slide_rise(frames: SpriteFrames) -> bool:
+	if frames == null or not frames.has_animation(&"slide_rise") or not frames.has_animation(&"fall_recover"):
+		return false
+	if frames.get_frame_count(&"slide_rise") != SLIDE_RISE_POSES.size() or frames.get_frame_count(&"fall_recover") != 16:
+		return false
+	if frames.get_animation_loop(&"slide_rise"):
+		return false
+	for i in range(SLIDE_RISE_POSES.size()):
+		if frames.get_frame_texture(&"slide_rise", i) != frames.get_frame_texture(&"fall_recover", SLIDE_RISE_POSES[i]):
+			return false
+	return true
+
+static func slide_rise_active(total: float, remaining: float, contact_active: bool) -> bool:
+	return total >= SLIDE_RISE_SECONDS and remaining > 0.0 and remaining <= SLIDE_RISE_SECONDS and not contact_active
+
 
 # True only when the tackle really is the painted sequence above, so any
 # other bank keeps its own timing and deformation.
@@ -203,6 +224,12 @@ static func build_bank(original: SpriteFrames, rows: Dictionary, compare_v5: boo
 			for texture in falls:
 				result.add_frame(&"fall_recover", texture)
 			allowed.append(&"fall_recover")
+			# Separate animation leaves every legacy slide frame untouched.
+			result.add_animation(&"slide_rise")
+			result.set_animation_loop(&"slide_rise", false)
+			for pose in SLIDE_RISE_POSES:
+				result.add_frame(&"slide_rise", falls[pose])
+			allowed.append(&"slide_rise")
 		for view in VIEWS:
 			for base in [&"idle", &"run", &"sprint"]:
 				allowed.append(ChessFootballRunDirection.animation_for(base, view))

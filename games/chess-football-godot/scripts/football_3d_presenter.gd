@@ -3620,6 +3620,20 @@ func sync_presentation(delta: float, mode: String) -> void:
 					or (hero_name == &"hero_cut" and run_view in ["side", "front_diagonal"])
 				) and sprite.sprite_frames.has_animation(hero_name):
 					wanted_animation = hero_name
+				# Only the stopped tail of a real committed XI slide can use
+				# the same-kit painted rise. Legacy/verified R2 slides remain
+				# unchanged; a true collision still has priority below.
+				if (
+					_dense_live_outfield_installed and match_node.match_team_size == 11
+					and player.role != "keeper" and not player.sent_off
+					and wanted_animation == &"slide_tackle" and player.xi_slide_recovery_active()
+					and player.velocity.length_squared() < 1.0
+					and not _action_poses_r2_loaded.has("%d:slide_tackle" % player.team_id)
+					and DenseRunBank.has_slide_rise(sprite.sprite_frames)
+					and DenseRunBank.slide_rise_active(player.action_visual_duration_seconds,
+						player.action_lock_seconds, player.tackle_active())
+				):
+					wanted_animation = &"slide_rise"
 				# Authored fall/recovery takes precedence over locomotion and actions.
 				# Without a complete installed row, retain the historical fallback.
 				if player.xi_collision_down_seconds > 0.0 and player.role != "keeper":
@@ -4703,6 +4717,11 @@ func _sync_visible_animation(
 		)
 	elif (
 		_dense_live_outfield_installed and match_node.match_team_size == 11 and not is_keeper
+		and wanted == &"slide_rise" and player.xi_slide_recovery_active()
+	):
+		phase = xi_complete_action_phase(count, DenseRunBank.SLIDE_RISE_SECONDS, player.action_lock_seconds)
+	elif (
+		_dense_live_outfield_installed and match_node.match_team_size == 11 and not is_keeper
 		and wanted == &"slide_tackle" and player.xi_slide_recovery_active()
 		and not _action_poses_r2_loaded.has("%d:slide_tackle" % player.team_id)
 	):
@@ -5261,6 +5280,13 @@ func _sync_player_secondary_motion(
 	elif animation_name in ["dribble_cut", "dribble_burst", "hero_feint", "hero_cut"]:
 		# The eight source poses supply the actual change of direction/stride.
 		# Avoid a second procedural tilt or bounce that shifts the boots.
+		bob = 0.0
+		lateral_sway = 0.0
+		stretch_x = 1.0
+		stretch_y = 1.0
+		tilt_degrees = 0.0
+	elif animation_name == "slide_rise":
+		# The original painted rise supplies the knee and hip trajectory.
 		bob = 0.0
 		lateral_sway = 0.0
 		stretch_x = 1.0

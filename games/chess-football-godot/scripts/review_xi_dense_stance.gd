@@ -270,13 +270,17 @@ func _review_celebration(game: Node, stage: ChessFootball3DPresenter, output: St
 
 
 # Real committed slide, frozen snapshots at contact end and recovery.
-# Fallback art is deliberately unchanged; the visual clock alone is tested.
+# The contact fallback stays unchanged; only the stopped recovery tail borrows real same-kit rise poses.
 func _review_slide_recovery(game: Node, stage: ChessFootball3DPresenter, output: String) -> void:
 	var duration := Footballer.XI_SLIDE_RECOVERY_SECONDS
 	assert(is_zero_approx(stage.xi_dense_slide_recovery_weight(duration, duration)))
 	assert(is_zero_approx(stage.xi_dense_slide_recovery_weight(duration, 0.0)))
 	assert(is_equal_approx(stage.xi_dense_slide_recovery_weight(duration, 0.40), 1.0))
 	assert(stage.xi_dense_slide_recovery_weight(duration, 0.12) < 0.30)
+	assert(not Bank.slide_rise_active(duration, 0.33, false))
+	assert(not Bank.slide_rise_active(duration, 0.20, true))
+	assert(not Bank.slide_rise_active(duration, 0.0, false))
+	assert(Bank.slide_rise_active(duration, 0.32, false))
 	var captures := 0
 	game.kickoff_active = false
 	game.set_piece_active = false
@@ -298,30 +302,58 @@ func _review_slide_recovery(game: Node, stage: ChessFootball3DPresenter, output:
 		var stamina: float = athlete.stamina
 		var bank: SpriteFrames = driver.sprite_frames
 		var count := bank.get_frame_count(&"slide_tackle")
+		assert(Bank.has_slide_rise(bank))
+		var material: StandardMaterial3D = stage.xi_raster_meshes[key].material_override
+		var launch_velocity: Vector2 = athlete.velocity
 		for mode in ["broadcast", "tactical"]:
 			stage._sync_camera(10.0, mode)
 			var last_frame := -1
-			for elapsed in [0.0, 0.20, 0.41, 0.43, 0.70]:
+			var seen_rise := {}
+			for elapsed in [0.0, 0.20, 0.41, 0.43, 0.51, 0.59, 0.67, 0.75, 0.80]:
 				var remaining := duration - float(elapsed)
 				athlete.action_lock_seconds = remaining
 				athlete.tackle_recovery_seconds = remaining
 				athlete.tackle_active_seconds = maxf(0.0, Footballer.XI_SLIDE_ACTIVE_SECONDS - float(elapsed))
 				athlete.xi_slide_committed = athlete.tackle_active_seconds > 0.0
+				# The real character stops after contact; frozen snapshots
+				# emulate that state without using the renderer to move it.
+				athlete.velocity = launch_velocity if athlete.xi_slide_committed else Vector2.ZERO
+				var physical_velocity: Vector2 = athlete.velocity
 				stage.sync_presentation(0.0, mode)
-				assert(driver.animation == &"slide_tackle")
-				assert(driver.frame >= last_frame)
-				assert(driver.frame == int(stage.xi_complete_action_phase(count, duration, remaining)))
-				var expected_lean := 31.0 * stage.xi_dense_slide_recovery_weight(duration, remaining)
-				assert(is_equal_approx(absf(rad_to_deg(driver.rotation.z)), expected_lean))
-				assert(athlete.global_position == location and is_equal_approx(athlete.stamina, stamina))
+				if elapsed < 0.50:
+					assert(driver.animation == &"slide_tackle")
+					assert(driver.frame >= last_frame)
+					assert(driver.frame == int(stage.xi_complete_action_phase(count, duration, remaining)))
+					var expected_lean := 31.0 * stage.xi_dense_slide_recovery_weight(duration, remaining)
+					assert(is_equal_approx(absf(rad_to_deg(driver.rotation.z)), expected_lean))
+					last_frame = driver.frame
+				else:
+					assert(driver.animation == &"slide_rise")
+					var expected := int(stage.xi_complete_action_phase(4, Bank.SLIDE_RISE_SECONDS, remaining))
+					assert(driver.frame == expected)
+					assert(material.albedo_texture == bank.get_frame_texture(&"fall_recover", Bank.SLIDE_RISE_POSES[expected]))
+					assert(is_zero_approx(driver.rotation.z))
+					seen_rise[driver.frame] = true
+				assert(athlete.global_position == location and athlete.velocity == physical_velocity)
+				assert(is_equal_approx(athlete.stamina, stamina))
 				assert(is_equal_approx(athlete.action_lock_seconds, remaining))
-				last_frame = driver.frame
-				if elapsed in [0.43, 0.70]:
+				assert(is_equal_approx(athlete.tackle_recovery_seconds, remaining))
+				if elapsed in [0.43, 0.51, 0.67, 0.80]:
 					await process_frame
 					await RenderingServer.frame_post_draw
 					var name := "slide-recovery-%d-%s-%d.png" % [club, mode, roundi(float(elapsed) * 100)]
 					assert(game.get_viewport().get_texture().get_image().save_png(output.path_join(name)) == OK)
 					captures += 1
+			assert(seen_rise.size() == 4)
+		# Collision still wins over a slide recovery, then cancellation
+		# must discard the borrowed animation.
+		athlete.xi_collision_down_seconds = 0.10
+		athlete.xi_collision_down_total = 1.0
+		stage.sync_presentation(0.0, "broadcast")
+		assert(driver.animation == &"fall_recover")
+		athlete.xi_collision_down_seconds = 0.0
 		athlete.cancel_xi_slide()
+		stage.sync_presentation(0.0, "broadcast")
+		assert(driver.animation != &"slide_rise")
 		athlete.global_position += Vector2(0.0, -400.0)
-	print("FOOTBALL_DENSE_SLIDE_RECOVERY_OK clubs=2 cameras=2 real_clock=true unchanged_art=true captures=%d" % captures)
+	print("FOOTBALL_DENSE_SLIDE_RECOVERY_OK clubs=2 cameras=2 real_clock=true same_kit_rise=true captures=%d" % captures)
