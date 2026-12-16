@@ -253,8 +253,123 @@ func _initialize() -> void:
 		live_montage.resize(live_montage.get_width() * 3, live_montage.get_height() * 3, Image.INTERPOLATE_NEAREST)
 		assert(live_montage.save_png(output_dir.path_join("keeper-live-save-%d.png" % team_id)) == OK)
 		print("FOOTBALL_KEEPER_LIVE_SAVE_CAPTURE team=%d landing=%s frames=8" % [team_id, live_action])
+		await _review_roll_hold(game, presenter, keeper, sprite, raster, save_position, save_direction, pack_dir, output_dir)
 		keeper.global_position = old_position
 	assert(captures == 64 and game.score == score_before and game.match_seconds == time_before)
 	print("FOOTBALL_KEEPER_DIVE_GRIP_REVIEW_OK clubs=2 cameras=2 captures=4 single_ball=true review_only=true")
 	print("FOOTBALL_KEEPER_DIVE_VISUAL_OK sheets=8 poses=64 live_saves=2 fixed_ground=true review_only=true")
 	quit(0)
+
+
+# Experimental anatomical review only. The original source SHA and
+# published contact (frame 3) remain untouched. Frames 4–7 below are
+# hand-inspected hypotheses, not approved manifest landmarks.
+func _review_roll_hold(
+	game: Node, presenter: ChessFootball3DPresenter, keeper: Footballer,
+	sprite: AnimatedSprite3D, raster: MeshInstance3D, save_position: Vector2,
+	direction: float, pack_dir: String, output_dir: String
+) -> void:
+	var team_id: int = keeper.team_id
+	var roll_meta := ChessFootballKeeperDiveR2.review_entry(team_id, "land_roll")
+	assert(not roll_meta.is_empty())
+	var review_meta: Dictionary = roll_meta.duplicate(true)
+	var anchors: Array = review_meta["grip_px"]
+	# Both source sheets have the same pose geometry and matching gloves.
+	# Frame 5 and 6 have only one clearly visible glove: these are
+	# especially uncertain and must be rejected if the ball covers a face.
+	anchors[4] = [96.5, 113.5]
+	anchors[5] = [78.5, 102.5]
+	anchors[6] = [69.5, 104.5]
+	anchors[7] = [96.5, 82.5]
+	# Reuse the catch preflight's exact admitted bytes from the same
+	# runner temp directory. No extra download, workflow, or runtime asset.
+	var catch_meta := ChessFootballKeeperCatchR2.active_entry(team_id)
+	assert(not catch_meta.is_empty())
+	var catch_dir := pack_dir.get_base_dir().path_join("football-keeper-catch-r2")
+	var catch_bytes := FileAccess.get_file_as_bytes(catch_dir.path_join(String(catch_meta["file"])))
+	var catch_sheet := ChessFootballR2AtlasLoader.decode_verified_webp(
+		catch_bytes, catch_meta, ChessFootballKeeperCatchR2.public_root()
+	)
+	var catch_frames := ChessFootballKeeperCatchR2.frames_from_image(
+		catch_sheet, ChessFootballKeeperCatchR2.source_entry(team_id)
+	)
+	assert(catch_frames.size() == 8)
+	presenter._apply_verified_keeper_catch_frames(catch_frames, team_id)
+	assert(presenter._keeper_catch_r2_loaded.has(team_id))
+
+	var original_skill: int = keeper.scouting_keeping
+	keeper.scouting_keeping = 90
+	game.ball.release(Vector2.RIGHT, 0.0)
+	keeper.global_position = save_position
+	var reach: float = game.KEEPER_SAVE_RANGE * keeper.keeper_reflex_multiplier()
+	game.ball.global_position = save_position + Vector2(0.0, direction * reach * 0.85)
+	game.ball.velocity = Vector2(-650.0 if team_id == 0 else 650.0, 0.0)
+	game.ball.flight_height = 0.0
+	assert(game.debug_try_keeper_save(keeper))
+	assert(keeper.keeper_dive_landing == "roll" and game.ball.carrier == keeper)
+	var saved_at: Vector2 = game.ball.global_position
+	var saved_height: float = game.ball.flight_height
+	var material := raster.material_override as StandardMaterial3D
+	var viewport := game.get_viewport() as Viewport
+	var camera := viewport.get_camera_3d()
+	var proxy: Node3D = presenter.player_nodes[keeper.get_instance_id()]
+	for mode in ["broadcast", "tactical"]:
+		presenter.sync_presentation(8.0, mode)
+		var montage := Image.create(TILE.x * 3, TILE.y * 2, false, Image.FORMAT_RGBA8)
+		for frame_id in range(3, 8):
+			keeper.keeper_save_seconds = keeper.keeper_save_total * (1.0 - (float(frame_id) + 0.5) / 8.0)
+			presenter.sync_presentation(0.0, mode)
+			assert(sprite.animation == &"keeper_dive_land_roll" and sprite.frame == frame_id)
+			assert(sprite.flip_h == (direction < 0.0))
+			var grip := ChessFootballKeeperDiveR2.projected_grip(
+				camera, raster, review_meta, frame_id, sprite.flip_h, mode == "tactical",
+				presenter.XI_BALL_VISUAL_RADIUS, presenter.XI_KEEPER_GRIP_CLEARANCE
+			)
+			assert(not grip.is_empty())
+			var plane: Vector3 = grip["plane"]
+			var ball_at: Vector3 = grip["ball"]
+			assert(camera.unproject_position(ball_at).distance_to(camera.unproject_position(plane)) < 0.5)
+			presenter.ball_node.global_position = ball_at
+			presenter.ball_node.show()
+			material.no_depth_test = false
+			# Candidate projection is deliberately NOT fed back into the
+			# production catch clock or the physical ball.
+			await process_frame
+			await RenderingServer.frame_post_draw
+			_roll_review_tile(viewport, camera, proxy, montage, frame_id - 3)
+			assert(game.ball.carrier == keeper and game.ball.global_position == saved_at)
+			assert(game.ball.flight_height == saved_height and keeper.global_position == save_position)
+		# Actual existing catch endpoint, not a painted ball or guessed
+		# standing pose. The last roll tile and this tile expose the jump.
+		keeper.keeper_save_seconds = 0.0
+		presenter.sync_presentation(0.24, mode)
+		assert(sprite.animation == &"keeper_catch" and sprite.frame == 7)
+		await process_frame
+		await RenderingServer.frame_post_draw
+		_roll_review_tile(viewport, camera, proxy, montage, 5)
+		assert(game.ball.carrier == keeper and game.ball.global_position == saved_at)
+		montage.resize(montage.get_width() * 3, montage.get_height() * 3, Image.INTERPOLATE_NEAREST)
+		assert(montage.save_png(output_dir.path_join("keeper-roll-hold-candidate-%d-%s.png" % [team_id, mode])) == OK)
+		# Restart the isolated visual sample in the next lens; no new
+		# physical save and no changes to score or possession.
+		keeper.keeper_save_seconds = keeper.keeper_save_total
+	keeper.keeper_save_seconds = 0.0
+	keeper.scouting_keeping = original_skill
+	game.ball.release(Vector2.RIGHT, 0.0)
+	presenter.sync_presentation(0.0, "broadcast")
+	print("FOOTBALL_KEEPER_ROLL_HOLD_CANDIDATE team=%d cameras=2 samples=12 review_only=true" % team_id)
+
+
+func _roll_review_tile(
+	viewport: Viewport, camera: Camera3D, proxy: Node3D, montage: Image, slot: int
+) -> void:
+	var frame := viewport.get_texture().get_image()
+	var anchor := camera.unproject_position(proxy.global_position + Vector3(0, 0.8, 0))
+	var corner := Vector2i(anchor) - TILE / 2
+	assert(corner.x >= 0 and corner.y >= 0)
+	assert(corner.x + TILE.x <= frame.get_width() and corner.y + TILE.y <= frame.get_height())
+	var tile := frame.get_region(Rect2i(corner, TILE))
+	tile.convert(Image.FORMAT_RGBA8)
+	montage.blit_rect(tile, Rect2i(Vector2i.ZERO, TILE), Vector2i(
+		(slot % 3) * TILE.x, int(slot / 3.0) * TILE.y
+	))
