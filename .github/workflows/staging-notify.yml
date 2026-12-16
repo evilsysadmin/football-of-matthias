@@ -6,11 +6,12 @@ on:
     branches: [main]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: football-of-matthias-staging-notify-${{ github.event.workflow_run.id }}
   cancel-in-progress: false
 jobs:
   signal:
-    uses: evilsysadmin/shadowops-infra/.github/workflows/game-staging-signal.yml@448ad13abcd798ac7437c48dea9a629c5f0a9998
+    uses: evilsysadmin/shadowops-infra/.github/workflows/game-staging-signal.yml@c9bd327059158798f417a6834eae72408a11ff6b
     secrets:
       infra_actions_token: ${{ secrets.SHADOWOPS_INFRA_ACTIONS_TOKEN }}

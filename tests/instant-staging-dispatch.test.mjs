@@ -13,7 +13,7 @@ assert.equal(adapter.split('\non:\n')[1]?.split('\npermissions:')[0], [
   '    types: [completed]',
   '    branches: [main]',
 ].join('\n'), 'either required CI can complete last; no scheduled delivery')
-assert.match(adapter, /^permissions:\n  contents: read$/m)
+assert.match(adapter, /^permissions:\n  contents: read\n  actions: read$/m)
 assert.match(adapter.split('\njobs:\n')[1], /^  signal:\n    uses: evilsysadmin\/shadowops-infra\/\.github\/workflows\/game-staging-signal\.yml@[a-f0-9]{40}\n    secrets:\n      infra_actions_token: \$\{\{ secrets\.SHADOWOPS_INFRA_ACTIONS_TOKEN \}\}\s*$/)
 assert.doesNotMatch(adapter, /secrets: inherit|actions\/checkout|download-artifact/)
 assert.doesNotMatch(source, /notify_staging:|SHADOWOPS_INFRA_ACTIONS_TOKEN|FOOTBALL_STAGING_WAKEUP_REQUESTED/, 'only shared adapter can notify staging')
