@@ -100,6 +100,42 @@ static func grip_offset_px(source: Dictionary, frame: int, mirrored: bool) -> Va
 	return Vector2(-horizontal if mirrored else horizontal, float(FOOTLINE) - y)
 
 
+# Project a reviewed cell-local contact into the actual displayed XI quad.
+# No guessed anchors for unreviewed frames and no movement/possession change.
+# The same viewing ray keeps the sphere centre on the painted glove pixel
+# while moving its whole radius in front of the billboard plane.
+static func projected_grip(
+	view_camera: Camera3D, quad: MeshInstance3D, source: Dictionary,
+	frame: int, mirrored: bool, tactical: bool, radius: float, clearance: float
+) -> Dictionary:
+	var offset: Variant = grip_offset_px(source, frame, mirrored)
+	if offset == null or view_camera == null or quad == null:
+		return {}
+	var panel := quad.mesh as QuadMesh
+	if panel == null or radius <= 0.0 or clearance < 0.0:
+		return {}
+	var local: Vector2 = offset
+	var right := view_camera.global_transform.basis.x.normalized()
+	var up := view_camera.global_transform.basis.y.normalized() if tactical else Vector3.UP
+	if not tactical:
+		right.y = 0.0
+		right = right.normalized()
+	var normal := right.cross(up).normalized()
+	var plane := quad.global_position + right * (
+		local.x / float(CELL_SIZE.x) * panel.size.x * quad.scale.x
+	) + up * (
+		(local.y - (float(FOOTLINE) - float(CELL_SIZE.y) * 0.5))
+		/ float(CELL_SIZE.y) * panel.size.y * quad.scale.y
+	)
+	if view_camera.is_position_behind(plane):
+		return {}
+	var ray := view_camera.project_ray_normal(view_camera.unproject_position(plane))
+	var incidence := absf(normal.dot(ray))
+	if incidence < 0.01:
+		return {}
+	return {"plane": plane, "normal": normal, "ball": plane - ray * ((radius + clearance) / incidence)}
+
+
 # All three landing strips already contain anticipation, takeoff and recovery.
 # Select ONE complete strip, never replay the generic dive before it.
 # The authoritative save timer drives the frame; no presentation delta or
