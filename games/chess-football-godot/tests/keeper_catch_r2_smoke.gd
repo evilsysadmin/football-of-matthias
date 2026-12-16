@@ -277,7 +277,24 @@ func _initialize() -> void:
 				xi_presenter.XI_BALL_VISUAL_RADIUS, "Ball must clear the keeper plane")
 			assert(xi_game.ball.carrier == keeper)
 		xi_presenter.sync_presentation(0.0, "broadcast")
-		xi_game.ball.release(Vector2.RIGHT, 200.0)
+		# Distribution is authoritative, not an eight-frame animation timer.
+		# While the real hold lock is active, AI cannot release the ball.
+		keeper.keeper_hold_seconds = 0.10
+		xi_game._update_keeper_ai(keeper, 0.0)
+		xi_presenter.sync_presentation(0.0, "broadcast")
+		assert(xi_game.ball.carrier == keeper and sprite.animation == &"keeper_catch")
+		assert(not xi_presenter.ball_shadow.visible)
+		# Once the hold expires, force the existing decision deadline, not
+		# a fabricated release event. A legal outlet or clearance may win.
+		keeper.keeper_hold_seconds = 0.0
+		var keeper_key: int = int(keeper.get_instance_id())
+		xi_game.keeper_distribution_started_at[keeper_key] = (
+			xi_game.match_seconds - xi_game.KEEPER_DISTRIBUTION_WAIT_SECONDS - 0.01
+		)
+		xi_game._update_keeper_ai(keeper, 0.0)
+		assert(xi_game.ball.carrier == null and xi_game.ball.velocity.length() > 0.0,
+			"The real AI distribution must release in its decision tick")
+		assert(not xi_game.keeper_distribution_started_at.has(keeper_key))
 		xi_presenter.sync_presentation(0.0, "broadcast")
 		assert(sprite.animation != &"keeper_catch")
 		assert((xi_presenter.xi_raster_meshes[keeper.get_instance_id()].material_override as StandardMaterial3D).no_depth_test,
