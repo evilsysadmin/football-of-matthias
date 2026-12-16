@@ -197,6 +197,56 @@ func _initialize() -> void:
 			live_montage.blit_rect(live_image, Rect2i(live_corner, TILE), Vector2i(
 				(frame_id % 4) * TILE.x, int(frame_id / 4.0) * TILE.y
 			))
+		# Review the independently rendered ball at the one annotated
+		# contact of this real save row, in both actual match cameras.
+		# Do not install a guessed trajectory for the seven unknown points.
+		var live_meta := ChessFootballKeeperDiveR2.review_entry(team_id, live_action)
+		keeper.keeper_save_seconds = keeper.keeper_save_total * (1.0 - 3.5 / 8.0)
+		var held_at: Vector2 = game.ball.global_position
+		var held_height: float = game.ball.flight_height
+		for mode in ["broadcast", "tactical"]:
+			presenter.sync_presentation(8.0, mode)
+			presenter.sync_presentation(0.0, mode)
+			assert(sprite.animation == live_animation and sprite.frame == 3)
+			assert(sprite.flip_h == (save_direction < 0.0))
+			var grip := ChessFootballKeeperDiveR2.projected_grip(
+				camera, raster, live_meta, sprite.frame, sprite.flip_h, mode == "tactical",
+				presenter.XI_BALL_VISUAL_RADIUS, presenter.XI_KEEPER_GRIP_CLEARANCE
+			)
+			assert(not grip.is_empty())
+			assert(ChessFootballKeeperDiveR2.projected_grip(
+				camera, raster, live_meta, 2, sprite.flip_h, mode == "tactical",
+				presenter.XI_BALL_VISUAL_RADIUS, presenter.XI_KEEPER_GRIP_CLEARANCE
+			).is_empty())
+			var plane: Vector3 = grip["plane"]
+			var displayed: Vector3 = grip["ball"]
+			var normal: Vector3 = grip["normal"]
+			assert(camera.unproject_position(displayed).distance_to(camera.unproject_position(plane)) < 0.5)
+			assert(absf((displayed - plane).dot(normal)) >= presenter.XI_BALL_VISUAL_RADIUS)
+			# Review only: use the existing sphere and depth-test the body.
+			# Live selection/ball follow remain unchanged until every pose
+			# has a verified attachment and the complete trajectory is reviewed.
+			var old_ball_at: Vector3 = presenter.ball_node.global_position
+			var old_depth: bool = material.no_depth_test
+			var old_ball_visible: bool = presenter.ball_node.visible
+			presenter.ball_node.global_position = displayed
+			presenter.ball_node.show()
+			material.no_depth_test = false
+			await process_frame
+			await RenderingServer.frame_post_draw
+			var contact_image := viewport.get_texture().get_image()
+			var contact_anchor := camera.unproject_position(proxy.global_position + Vector3(0, 0.8, 0))
+			var contact_corner := Vector2i(contact_anchor) - TILE / 2
+			assert(contact_corner.x >= 0 and contact_corner.y >= 0)
+			assert(contact_corner.x + TILE.x <= contact_image.get_width() and contact_corner.y + TILE.y <= contact_image.get_height())
+			var contact_crop := contact_image.get_region(Rect2i(contact_corner, TILE))
+			contact_crop.resize(TILE.x * 4, TILE.y * 4, Image.INTERPOLATE_NEAREST)
+			assert(contact_crop.save_png(output_dir.path_join("keeper-grip-%d-%s.png" % [team_id, mode])) == OK)
+			assert(game.ball.carrier == keeper and game.ball.global_position == held_at)
+			assert(game.ball.flight_height == held_height and keeper.global_position == save_position)
+			presenter.ball_node.global_position = old_ball_at
+			presenter.ball_node.visible = old_ball_visible
+			material.no_depth_test = old_depth
 		keeper.keeper_save_seconds = 0.0
 		presenter.sync_presentation(0.0, "broadcast")
 		assert(not String(sprite.animation).begins_with("keeper_dive_"))
@@ -205,5 +255,6 @@ func _initialize() -> void:
 		print("FOOTBALL_KEEPER_LIVE_SAVE_CAPTURE team=%d landing=%s frames=8" % [team_id, live_action])
 		keeper.global_position = old_position
 	assert(captures == 64 and game.score == score_before and game.match_seconds == time_before)
+	print("FOOTBALL_KEEPER_DIVE_GRIP_REVIEW_OK clubs=2 cameras=2 captures=4 single_ball=true review_only=true")
 	print("FOOTBALL_KEEPER_DIVE_VISUAL_OK sheets=8 poses=64 live_saves=2 fixed_ground=true review_only=true")
 	quit(0)
