@@ -239,6 +239,7 @@ var _throw_follow_remaining: float = 0.0
 var _keeper_dive_r2_requested: Dictionary = {}
 # Native review injection only: empty in shipped matches. No live manifest admission.
 var _keeper_roll_review_grips: Dictionary = {}
+var _keeper_roll_review_start := Vector3.ZERO
 # A successful R2 idle replacement is atomic for its entire actor family.
 # Legacy one-frame front responses must not overwrite animated frame zero.
 var _animated_idle_r2_loaded: Dictionary = {}
@@ -4037,6 +4038,8 @@ func sync_presentation(delta: float, mode: String) -> void:
 				keeper_catch_origin = target + (
 					ball_node.position - target
 				).limit_length(KEEPER_CATCH_START_REACH)
+				if _keeper_roll_review_grips.has(current_keeper_id):
+					_keeper_roll_review_start = keeper_catch_origin
 			var dive_before_catch := xi_keeper_dive_before_catch(
 				match_node.match_team_size, true,
 				_keeper_catch_r2_loaded.has(int(holding_keeper.team_id)),
@@ -4070,7 +4073,11 @@ func sync_presentation(delta: float, mode: String) -> void:
 					)
 					if not roll_grip.is_empty():
 						var projected: Vector3 = roll_grip["ball"]
-						keeper_catch_origin = keeper_catch_origin.lerp(projected, float(roll_grip["weight"]))
+						# Absolute timer easing from the captured approach origin,
+						# rather than repeatedly lerping the prior output. This
+						# removes the short, recursive 2.5-to-3.5-cell catch-up
+						# that caused the measured tick-15 jump in both lenses.
+						keeper_catch_origin = _keeper_roll_review_start.lerp(projected, float(roll_grip["weight"]))
 				ball_at = keeper_catch_origin
 				keeper_catch_elapsed = 0.0
 				grip_progress = 0.0

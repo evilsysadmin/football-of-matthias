@@ -137,12 +137,14 @@ static func projected_grip(
 
 
 # Review trajectory: interpolate only between annotated pose midpoints.
-# No fabricated pre-contact points; the caller blends the approach.
+# Before contact, expose the first reviewed grip as a destination, not
+# as a fabricated anchor for the preceding anticipation poses. Ease from
+# the captured approach origin over the entire first 3.5 time cells.
 static func projected_roll_grip(
 	view_camera: Camera3D, quad: MeshInstance3D, source: Dictionary,
 	progress: float, mirrored: bool, tactical: bool, radius: float, clearance: float
 ) -> Dictionary:
-	if not is_finite(progress) or progress < 2.5 / 8.0 or progress > 1.0:
+	if not is_finite(progress) or progress < 0.0 or progress > 1.0:
 		return {}
 	var phase := clampf(progress * 8.0 - 0.5, 3.0, 7.0)
 	var first := floori(phase)
@@ -154,7 +156,7 @@ static func projected_roll_grip(
 	var from: Vector3 = a["ball"]
 	var to: Vector3 = b["ball"]
 	return {"ball": from.lerp(to, phase - float(first)),
-		"weight": smoothstep(0.0, 1.0, clampf(progress * 8.0 - 2.5, 0.0, 1.0))}
+		"weight": smoothstep(0.0, 1.0, clampf(progress * 8.0 / 3.5, 0.0, 1.0))}
 
 
 # All three landing strips already contain anticipation, takeoff and recovery.
