@@ -407,6 +407,9 @@ func _review_roll_clock(
 		var seen: Array[int] = []
 		var previous := Vector3.ZERO
 		var max_step := 0.0
+		var max_step_tick := -1
+		var max_screen_step := 0.0
+		var previous_screen := Vector2.ZERO
 		for tick in range(52):
 			if tick > 0:
 				keeper._process(1.0 / 60.0)
@@ -416,9 +419,15 @@ func _review_roll_clock(
 			assert(game.ball.carrier == keeper and game.ball.global_position == saved_at)
 			assert(game.ball.flight_height == saved_height and keeper.global_position == save_position)
 			assert(presenter.ball_node.visible and not presenter.ball_shadow.visible)
+			var screen := camera.unproject_position(displayed)
 			if tick > 0:
-				max_step = maxf(max_step, displayed.distance_to(previous))
+				var step := displayed.distance_to(previous)
+				if step > max_step:
+					max_step = step
+					max_step_tick = tick
+				max_screen_step = maxf(max_screen_step, screen.distance_to(previous_screen))
 			previous = displayed
+			previous_screen = screen
 			if keeper.keeper_save_active():
 				assert(sprite.animation == &"keeper_dive_land_roll")
 				if not seen.has(sprite.frame):
@@ -438,12 +447,16 @@ func _review_roll_clock(
 				await RenderingServer.frame_post_draw
 				_roll_review_tile(viewport, camera, proxy, montage, ticks.find(tick))
 		assert(seen == [0, 1, 2, 3, 4, 5, 6, 7])
-		assert(sprite.frame == 7 and max_step < 0.5,
-			"Excessive held-ball jump: %f" % max_step)
+		assert(sprite.frame == 7)
+		# Export diagnostic evidence before checking the motion budget so a
+		# failed tactical run is inspectable, not silently missing.
 		montage.resize(montage.get_width() * 3, montage.get_height() * 3, Image.INTERPOLATE_NEAREST)
 		assert(montage.save_png(output_dir.path_join("keeper-roll-clock-%d-%s.png" % [team_id, mode])) == OK)
-		print("FOOTBALL_KEEPER_ROLL_CLOCK team=%d camera=%s ticks=52 max_step=%f" % [team_id, mode, max_step])
+		print("FOOTBALL_KEEPER_ROLL_CLOCK_DIAGNOSTIC team=%d camera=%s ticks=52 max_step=%f max_step_tick=%d max_screen_step=%f" % [team_id, mode, max_step, max_step_tick, max_screen_step])
 		game.ball.release(Vector2.RIGHT, 0.0)
 		presenter.sync_presentation(0.0, mode)
 		assert(presenter.ball_shadow.visible)
+		assert(max_step < 0.5,
+			"Excessive held-ball jump: %f tick=%d camera=%s" % [max_step, max_step_tick, mode])
+		print("FOOTBALL_KEEPER_ROLL_CLOCK team=%d camera=%s ticks=52 max_step=%f" % [team_id, mode, max_step])
 	presenter._keeper_roll_review_grips.erase(key)
