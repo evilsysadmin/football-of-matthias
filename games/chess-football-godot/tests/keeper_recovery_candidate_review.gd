@@ -63,6 +63,38 @@ func _initialize() -> void:
 			textures.append(ImageTexture.create_from_image(cell))
 		bank[entry["team"]] = {"meta": entry, "textures": textures}
 	assert(bank.size() == 2)
+	var bridge_config: Variant = JSON.parse_string(FileAccess.get_file_as_string(input_dir.path_join("bridge-review.json")))
+	assert(bridge_config is Dictionary and bridge_config.get("enabled") == false and bridge_config.get("status") == "candidate_only")
+	assert(bridge_config.get("columns") == 3 and bridge_config.get("rows") == 1 and bridge_config.get("footline") == 130)
+	var bridge_entries: Variant = bridge_config.get("entries")
+	assert(bridge_entries is Array and bridge_entries.size() == 2)
+	for entry in bridge_entries:
+		assert(entry is Dictionary and entry.get("team") in TEAMS and not bank[entry["team"]].has("bridge"))
+		assert(entry["file"] == String(entry["team"]) + "_keeper_roll_bridge_candidate_v2.webp")
+		var raw := FileAccess.get_file_as_bytes(input_dir.path_join(String(entry["file"])))
+		var digest := HashingContext.new()
+		assert(raw.size() == int(entry["bytes"]))
+		assert(digest.start(HashingContext.HASH_SHA256) == OK and digest.update(raw) == OK)
+		assert(digest.finish().hex_encode() == entry["sha256"])
+		var sheet := Image.new()
+		assert(sheet.load_webp_from_buffer(raw) == OK and sheet.get_size() == Vector2i(480, 144))
+		var textures: Array[Texture2D] = []
+		assert(entry["grip_px"].size() == 3 and entry["lift_px"].size() == 3)
+		for i in range(3):
+			var cell := sheet.get_region(Rect2i(i * CELL.x, 0, CELL.x, CELL.y))
+			var bounds := cell.get_used_rect()
+			assert(bounds.position.x >= 5 and bounds.end.x <= 155 and bounds.position.y >= 4)
+			assert(bounds.end.y == 130 - int(entry["lift_px"][i]))
+			textures.append(ImageTexture.create_from_image(cell))
+		# Adapt to the existing eight-slot grip projection contract only
+		# inside this review. The actual three-cell strip stays separate.
+		var anchors: Array = entry["grip_px"].duplicate(true)
+		anchors.resize(8)
+		var bridge_meta: Dictionary = entry.duplicate(true)
+		bridge_meta["grip_px"] = anchors
+		for i in range(3):
+			assert(ChessFootballKeeperDiveR2.grip_offset_px(bridge_meta, i, false) is Vector2)
+		bank[entry["team"]]["bridge"] = {"meta": bridge_meta, "textures": textures}
 	for team_id in range(2):
 		var roll_meta := ChessFootballKeeperDiveR2.review_entry(team_id, "land_roll")
 		assert(not roll_meta.is_empty())
@@ -106,6 +138,8 @@ func _initialize() -> void:
 	var trajectory_rows: Array[Dictionary] = []
 	var captures := 0
 	var roll_captures := 0
+	var bridge_captures := 0
+	var bridge_rows: Array[Dictionary] = []
 	for team_id in range(2):
 		var keeper: Footballer = game.teams[team_id][0]
 		var original_pos := keeper.global_position
@@ -149,6 +183,9 @@ func _initialize() -> void:
 			var roll_montage := Image.create(TILE.x * ROLL_COUNT, TILE.y * 2, false, Image.FORMAT_RGBA8)
 			var crop_hashes := {}
 			var roll_crop_hashes := {}
+			var bridge: Dictionary = candidate["bridge"]
+			var bridge_montage := Image.create(TILE.x * 3, TILE.y * 2, false, Image.FORMAT_RGBA8)
+			var bridge_hashes := {}
 			for direction in range(2):
 				var mirrored := direction == 1
 				material.uv1_scale = Vector3(-1.0, 1.0, 1.0) if mirrored else Vector3.ONE
@@ -216,6 +253,39 @@ func _initialize() -> void:
 				# continuous projected trajectory to the displayed pose anchor.
 				# Report drift; do not mistake smoother motion for contact.
 				assert(points.size() == 9)
+				var bridged: Array[Vector2] = [points[0]]
+				for i in range(3):
+					material.albedo_texture = bridge["textures"][i]
+					var grip := ChessFootballKeeperDiveR2.projected_grip(camera, quad, bridge["meta"], i, mirrored, view == "tactical", presenter.XI_BALL_VISUAL_RADIUS, 0.01)
+					assert(not grip.is_empty())
+					bridged.append(camera.unproject_position(grip["ball"]))
+					presenter.ball_node.global_position = grip["ball"]
+					await process_frame
+					await RenderingServer.frame_post_draw
+					assert(game.ball.carrier == keeper and game.ball.global_position == physical_ball and keeper.global_position == centre)
+					assert(material.albedo_texture == bridge["textures"][i])
+					assert(not presenter.debug_keeper_catch_hands_visible(keeper) and not presenter.ball_shadow.visible)
+					assert(camera.unproject_position(presenter.ball_node.global_position).distance_to(camera.unproject_position(grip["plane"])) < 0.5)
+					var image: Image = game.get_viewport().get_texture().get_image()
+					var corner := Vector2i(anchor) - TILE / 2
+					assert(corner.x >= 0 and corner.y >= 0 and corner.x + TILE.x <= image.get_width() and corner.y + TILE.y <= image.get_height())
+					var crop := image.get_region(Rect2i(corner, TILE))
+					crop.convert(Image.FORMAT_RGBA8)
+					var digest := crop.get_data().hex_encode().sha256_text()
+					assert(not bridge_hashes.has(digest))
+					bridge_hashes[digest] = true
+					bridge_montage.blit_rect(crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(i * TILE.x, direction * TILE.y))
+					bridge_captures += 1
+				for i in range(1, points.size()):
+					bridged.append(points[i])
+				assert(bridged.size() == 12)
+				for fps in Trajectory.RATES:
+					for phase in Trajectory.PHASES:
+						var comparison := Trajectory.sample(bridged, fps, phase, true)
+						comparison["team"] = TEAMS[team_id]
+						comparison["view"] = view
+						comparison["mirrored"] = mirrored
+						bridge_rows.append(comparison)
 				for fps in Trajectory.RATES:
 					for phase in Trajectory.PHASES:
 						var row := Trajectory.sample(points, fps, phase)
@@ -225,16 +295,22 @@ func _initialize() -> void:
 						trajectory_rows.append(row)
 			assert(montage.save_png(output_dir.path_join("keeper-recovery-%s-%s.png" % [TEAMS[team_id], view])) == OK)
 			assert(roll_montage.save_png(output_dir.path_join("keeper-roll-seam-%s-%s.png" % [TEAMS[team_id], view])) == OK)
+			assert(bridge_montage.save_png(output_dir.path_join("keeper-bridge-%s-%s.png" % [TEAMS[team_id], view])) == OK)
 		game.ball.release(Vector2.RIGHT, 0.0)
 		keeper.global_position = original_pos
 		presenter.sync_presentation(0.0, "broadcast")
 	assert(captures == 40 and game.score == score_before and game.match_seconds == time_before)
 	assert(roll_captures == 40)
-	assert(trajectory_rows.size() == 96)
+	assert(trajectory_rows.size() == 96 and bridge_rows.size() == 96 and bridge_captures == 24)
 	var report := FileAccess.open(output_dir.path_join("keeper-trajectory-report.json"), FileAccess.WRITE)
 	assert(report != null)
 	report.store_string(JSON.stringify({"review_only": true, "variant": "B", "coordinate_space": "native screen pixels", "rows": trajectory_rows}, "\t"))
 	report.close()
+	var bridge_report := FileAccess.open(output_dir.path_join("keeper-bridge-trajectory-report.json"), FileAccess.WRITE)
+	assert(bridge_report != null)
+	bridge_report.store_string(JSON.stringify({"review_only": true, "variant": "C", "coordinate_space": "native screen pixels", "duration_seconds": Trajectory.DURATION, "rows": bridge_rows}, "\t"))
+	bridge_report.close()
+	print("FOOTBALL_KEEPER_BRIDGE_REVIEW_OK captures=24 rows=96 disabled=true")
 	print("FOOTBALL_KEEPER_TRAJECTORY_REVIEW_OK rows=96 fps=15/30/60 contact_not_approved=true")
 	print("FOOTBALL_KEEPER_RECOVERY_REVIEW_OK captures=40 held_only=true disabled=true")
 	print("FOOTBALL_KEEPER_ROLL_SEAM_REVIEW_OK captures=40 save_clock_sampled=true provisional=true")

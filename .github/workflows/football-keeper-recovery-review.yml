@@ -45,10 +45,13 @@ jobs:
           grep -q 'FOOTBALL_KEEPER_ROLL_SEAM_REVIEW_OK captures=40 save_clock_sampled=true provisional=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
           grep -q 'FOOTBALL_KEEPER_TRAJECTORY_REVIEW_OK rows=96 fps=15/30/60 contact_not_approved=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
           test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-trajectory-report.json"
+          grep -q 'FOOTBALL_KEEPER_BRIDGE_REVIEW_OK captures=24 rows=96 disabled=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-bridge-trajectory-report.json"
           for team in fc_matthias real_enroque; do
             for view in broadcast tactical; do
               test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-recovery-$team-$view.png"
               test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-roll-seam-$team-$view.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-bridge-$team-$view.png"
             done
           done
       - name: Compose equal-duration A/B sequences from native captures
