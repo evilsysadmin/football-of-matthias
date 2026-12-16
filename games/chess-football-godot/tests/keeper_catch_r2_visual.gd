@@ -141,8 +141,11 @@ func _initialize() -> void:
 		xi_presenter.sync_presentation(0.0, "broadcast")
 		assert(keeper_sprite.animation == &"keeper_catch" and keeper_sprite.frame == 0)
 		await _save_keeper(xi_match, defending_team, "save-catch-open")
-		xi_presenter.sync_presentation(0.24, "broadcast")
-		xi_presenter.sync_presentation(0.0, "broadcast")
+		# Verify the real R2 reception without an extra zero-delta
+		# presentation call masking a one-frame hand/ball clock lag.
+		xi_presenter.sync_presentation(0.10, "broadcast")
+		assert(keeper_sprite.frame == 3)
+		xi_presenter.sync_presentation(0.14, "broadcast")
 		assert(keeper_sprite.frame == 7)
 		await _save_keeper(xi_match, defending_team, "save-catch-held")
 		# The original regression was visible at match scale. Verify the

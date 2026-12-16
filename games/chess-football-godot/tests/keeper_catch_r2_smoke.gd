@@ -224,11 +224,10 @@ func _initialize() -> void:
 		assert(xi_presenter.ball_node.position.distance_to(diving_ball) < 0.01,
 			"Saved ball must not teleport when the dive becomes the catch")
 		xi_presenter.sync_presentation(0.10, "broadcast")
-		xi_presenter.sync_presentation(0.0, "broadcast")
-		assert(sprite.frame > 0 and sprite.frame < 7)
+		assert(sprite.frame == 3, "XI grip pose must advance in the same render tick as the ball")
+		assert(is_equal_approx(xi_presenter.keeper_catch_elapsed, 0.10))
 		xi_presenter.sync_presentation(0.20, "broadcast")
-		xi_presenter.sync_presentation(0.0, "broadcast")
-		assert(sprite.frame == 7)
+		assert(sprite.frame == 7, "No extra zero-delta refresh to reach the held pose")
 		assert(xi_game.ball.carrier == keeper)
 		# The final grip belongs to the actual perspective-scaled XI quad,
 		# not to a fixed player-world belly offset. Test both lenses.
@@ -262,6 +261,30 @@ func _initialize() -> void:
 		assert((xi_presenter.xi_raster_meshes[keeper.get_instance_id()].material_override as StandardMaterial3D).no_depth_test,
 			"Normal XI keeper depth behavior must resume after release")
 		assert(xi_presenter.ball_shadow.visible)
+	# Transfer the authoritative possession between keepers without an
+	# intervening presentation of a loose ball. The old held-pose clock
+	# must not leak into the receiving keeper's first render.
+	var first_keeper: Footballer = xi_game.teams[0][0]
+	var second_keeper: Footballer = xi_game.teams[1][0]
+	first_keeper.keeper_save_seconds = 0.0
+	second_keeper.keeper_save_seconds = 0.0
+	xi_game.ball.attach_to(first_keeper)
+	xi_presenter.sync_presentation(0.20, "broadcast")
+	var first_sprite: AnimatedSprite3D = xi_presenter.player_sprites[first_keeper.get_instance_id()]
+	assert(first_sprite.animation == &"keeper_catch" and first_sprite.frame == 7)
+	xi_game.ball.attach_to(second_keeper)
+	var second_sprite: AnimatedSprite3D = xi_presenter.player_sprites[second_keeper.get_instance_id()]
+	var held_position: Vector2 = xi_game.ball.global_position
+	xi_presenter.sync_presentation(0.0, "broadcast")
+	assert(second_sprite.animation == &"keeper_catch" and second_sprite.frame == 0)
+	assert(is_zero_approx(xi_presenter.keeper_catch_elapsed))
+	xi_presenter.sync_presentation(0.06, "broadcast")
+	assert(second_sprite.frame == 2 and is_equal_approx(xi_presenter.keeper_catch_elapsed, 0.06))
+	assert(xi_game.ball.carrier == second_keeper and xi_game.ball.global_position == held_position)
+	xi_game.ball.release(Vector2.RIGHT, 0.0)
+	xi_presenter.sync_presentation(0.0, "broadcast")
+	assert(second_sprite.animation != &"keeper_catch")
+	print("FOOTBALL_XI_KEEPER_CATCH_CLOCK_OK same_tick=true carrier_reset=true")
 	assert(xi_game.score == xi_score)
 	# Existing visual save fixtures were loose-ball releases, not real shots.
 	assert(xi_game.ball.shot_attempts_by_team == [0, 0])
