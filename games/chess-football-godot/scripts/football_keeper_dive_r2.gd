@@ -136,6 +136,29 @@ static func projected_grip(
 	return {"plane": plane, "normal": normal, "ball": plane - ray * ((radius + clearance) / incidence)}
 
 
+# Review trajectory: interpolate only between annotated pose midpoints.
+# Before contact, expose the first reviewed grip as a destination, not
+# as a fabricated anchor for the preceding anticipation poses. Ease from
+# the captured approach origin over the entire first 3.5 time cells.
+static func projected_roll_grip(
+	view_camera: Camera3D, quad: MeshInstance3D, source: Dictionary,
+	progress: float, mirrored: bool, tactical: bool, radius: float, clearance: float
+) -> Dictionary:
+	if not is_finite(progress) or progress < 0.0 or progress > 1.0:
+		return {}
+	var phase := clampf(progress * 8.0 - 0.5, 3.0, 7.0)
+	var first := floori(phase)
+	var second := mini(first + 1, 7)
+	var a := projected_grip(view_camera, quad, source, first, mirrored, tactical, radius, clearance)
+	var b := projected_grip(view_camera, quad, source, second, mirrored, tactical, radius, clearance)
+	if a.is_empty() or b.is_empty():
+		return {}
+	var from: Vector3 = a["ball"]
+	var to: Vector3 = b["ball"]
+	return {"ball": from.lerp(to, phase - float(first)),
+		"weight": smoothstep(0.0, 1.0, clampf(progress * 8.0 / 3.5, 0.0, 1.0))}
+
+
 # All three landing strips already contain anticipation, takeoff and recovery.
 # Select ONE complete strip, never replay the generic dive before it.
 # The authoritative save timer drives the frame; no presentation delta or

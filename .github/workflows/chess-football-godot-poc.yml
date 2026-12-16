@@ -1326,7 +1326,10 @@ jobs:
             godot="$GITHUB_WORKSPACE/.godot-ci/$GODOT_VERSION/godot"
             log="$RUNNER_TEMP/football-throw-in-real-visual.log"
             timeout 45s xvfb-run -a "$godot" --windowed --resolution 1280x720 --path games/chess-football-godot --script res://tests/throw_in_r2_visual.gd 2>&1 | tee "$log"
-            ! grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|Failed to load script' "$log"
+            if grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|Failed to load script' "$log"; then
+              echo "Godot reported a script or assertion error" >&2
+              exit 1
+            fi
             grep -q 'FOOTBALL_XI_THROW_R2_REAL_VISUAL_OK clubs=2 phases=8' "$log"
             grep -q 'FOOTBALL_XI_THROW_NEAR_BASELINE_OK clubs=2 phases=5' "$log"
             for club in fc enroque; do
@@ -1360,7 +1363,10 @@ jobs:
           godot="$GITHUB_WORKSPACE/.godot-ci/$GODOT_VERSION/godot"
           log="$RUNNER_TEMP/football-keeper-dive-decode.log"
           timeout 25s "$godot" --headless --quit-after 360 --path games/chess-football-godot --script res://tests/keeper_dive_r2_decode_smoke.gd 2>&1 | tee "$log"
-          ! grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|Failed to load script' "$log"
+          if grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|Failed to load script' "$log"; then
+            echo "Godot reported a script or assertion error" >&2
+            exit 1
+          fi
           grep -q 'FOOTBALL_KEEPER_DIVE_GODOT_DECODE_OK' "$log"
       - name: Canonical 3D roster parity smoke
         shell: bash
@@ -1933,7 +1939,10 @@ jobs:
           log="$RUNNER_TEMP/football-keeper-r2-real-visual.log"
           export FOOTBALL_KEEPER_CATCH_PREVIEW_DIR="$RUNNER_TEMP/football-keeper-catch-r2"
           timeout 55s xvfb-run -a "$godot" --windowed --resolution 1280x720 --path games/chess-football-godot --script res://tests/keeper_catch_r2_visual.gd 2>&1 | tee "$log"
-          ! grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|Failed to load script' "$log"
+          if grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|Failed to load script' "$log"; then
+            echo "Godot reported a script or assertion error" >&2
+            exit 1
+          fi
           grep -q 'FOOTBALL_KEEPER_R2_REAL_GODOT_REVIEW_OK teams=2 poses=8' "$log"
           for team in FC ENROQUE; do
             for phase in OPEN CLOSING HELD BROADCAST SAVE-DIVE SAVE-CATCH-OPEN SAVE-CATCH-HELD SAVE-CATCH-HELD-TACTICAL; do
@@ -1953,9 +1962,18 @@ jobs:
           godot="$GITHUB_WORKSPACE/.godot-ci/$GODOT_VERSION/godot"
           log="$RUNNER_TEMP/football-keeper-dive-visual.log"
           timeout 75s xvfb-run -a "$godot" --windowed --resolution 1280x720 --path games/chess-football-godot --script res://tests/keeper_dive_r2_visual.gd 2>&1 | tee "$log"
-          ! grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|Failed to load script' "$log"
+          if grep -Eq 'SCRIPT ERROR:|Assertion failed|Parse Error:|Failed to load script' "$log"; then
+            echo "Godot reported a script or assertion error" >&2
+            exit 1
+          fi
           grep -q 'FOOTBALL_KEEPER_DIVE_VISUAL_OK sheets=8 poses=64' "$log"
           test "$(find "$FOOTBALL_KEEPER_DIVE_CAPTURE_DIR" -name '*_keeper_*_v1-godot-review.png' -size +0c | wc -l)" -eq 8
+          for team in 0 1; do
+            for camera in broadcast tactical; do
+              grep -q "FOOTBALL_KEEPER_ROLL_CLOCK team=$team camera=$camera ticks=52 " "$log"
+              test -s "$FOOTBALL_KEEPER_DIVE_CAPTURE_DIR/keeper-roll-clock-$team-$camera.png"
+            done
+          done
       - name: Capture 4-3-3 stadium preview (actual Godot 1280x720)
         shell: bash
         run: |
