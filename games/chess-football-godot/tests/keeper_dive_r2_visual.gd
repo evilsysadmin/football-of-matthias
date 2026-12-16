@@ -354,9 +354,10 @@ func _review_roll_hold(
 		# physical save and no changes to score or possession.
 		keeper.keeper_save_seconds = keeper.keeper_save_total
 	keeper.keeper_save_seconds = 0.0
-	keeper.scouting_keeping = original_skill
 	game.ball.release(Vector2.RIGHT, 0.0)
 	presenter.sync_presentation(0.0, "broadcast")
+	await _review_roll_clock(game, presenter, keeper, sprite, raster, save_position, direction, review_meta, output_dir)
+	keeper.scouting_keeping = original_skill
 	print("FOOTBALL_KEEPER_ROLL_HOLD_CANDIDATE team=%d cameras=2 samples=12 review_only=true" % team_id)
 
 
@@ -373,3 +374,76 @@ func _roll_review_tile(
 	montage.blit_rect(tile, Rect2i(Vector2i.ZERO, TILE), Vector2i(
 		(slot % 3) * TILE.x, int(slot / 3.0) * TILE.y
 	))
+
+
+# Advance the actual actor timer and normal presenter at 60 Hz. No manual
+# assignment of the ball transform or save time once the legal save starts.
+func _review_roll_clock(
+	game: Node, presenter: ChessFootball3DPresenter, keeper: Footballer,
+	sprite: AnimatedSprite3D, raster: MeshInstance3D, save_position: Vector2,
+	direction: float, review_meta: Dictionary, output_dir: String
+) -> void:
+	var key := int(keeper.get_instance_id())
+	var team_id: int = keeper.team_id
+	var viewport := game.get_viewport() as Viewport
+	var camera := viewport.get_camera_3d()
+	var proxy: Node3D = presenter.player_nodes[key]
+	var material := raster.material_override as StandardMaterial3D
+	presenter._keeper_roll_review_grips[key] = review_meta
+	for mode in ["broadcast", "tactical"]:
+		game.ball.release(Vector2.RIGHT, 0.0)
+		keeper.global_position = save_position
+		var reach: float = game.KEEPER_SAVE_RANGE * keeper.keeper_reflex_multiplier()
+		game.ball.global_position = save_position + Vector2(0.0, direction * reach * 0.85)
+		presenter.sync_presentation(8.0, mode)
+		game.ball.velocity = Vector2(-650.0 if team_id == 0 else 650.0, 0.0)
+		game.ball.flight_height = 0.0
+		assert(game.debug_try_keeper_save(keeper))
+		assert(keeper.keeper_dive_landing == "roll" and game.ball.carrier == keeper)
+		var saved_at: Vector2 = game.ball.global_position
+		var saved_height: float = game.ball.flight_height
+		var montage := Image.create(TILE.x * 3, TILE.y * 2, false, Image.FORMAT_RGBA8)
+		var ticks := [0, 18, 23, 29, 39, 51]
+		var seen: Array[int] = []
+		var previous := Vector3.ZERO
+		var max_step := 0.0
+		for tick in range(52):
+			if tick > 0:
+				keeper._process(1.0 / 60.0)
+			presenter.sync_presentation(0.0 if tick == 0 else 1.0 / 60.0, mode)
+			var displayed: Vector3 = presenter.ball_node.global_position
+			assert(displayed.is_finite())
+			assert(game.ball.carrier == keeper and game.ball.global_position == saved_at)
+			assert(game.ball.flight_height == saved_height and keeper.global_position == save_position)
+			assert(presenter.ball_node.visible and not presenter.ball_shadow.visible)
+			if tick > 0:
+				max_step = maxf(max_step, displayed.distance_to(previous))
+			previous = displayed
+			if keeper.keeper_save_active():
+				assert(sprite.animation == &"keeper_dive_land_roll")
+				if not seen.has(sprite.frame):
+					seen.append(sprite.frame)
+				if 1.0 - keeper.keeper_save_ratio() >= 3.5 / 8.0:
+					var expected := ChessFootballKeeperDiveR2.projected_roll_grip(
+						camera, raster, review_meta, 1.0 - keeper.keeper_save_ratio(),
+						sprite.flip_h, mode == "tactical", presenter.XI_BALL_VISUAL_RADIUS,
+						presenter.XI_KEEPER_GRIP_CLEARANCE
+					)
+					assert(not expected.is_empty() and displayed.distance_to(expected["ball"]) < 0.001)
+					assert(not material.no_depth_test)
+			else:
+				assert(sprite.animation == &"keeper_catch")
+			if tick in ticks:
+				await process_frame
+				await RenderingServer.frame_post_draw
+				_roll_review_tile(viewport, camera, proxy, montage, ticks.find(tick))
+		assert(seen == [0, 1, 2, 3, 4, 5, 6, 7])
+		assert(sprite.frame == 7 and max_step < 0.5,
+			"Excessive held-ball jump: %f" % max_step)
+		montage.resize(montage.get_width() * 3, montage.get_height() * 3, Image.INTERPOLATE_NEAREST)
+		assert(montage.save_png(output_dir.path_join("keeper-roll-clock-%d-%s.png" % [team_id, mode])) == OK)
+		print("FOOTBALL_KEEPER_ROLL_CLOCK team=%d camera=%s ticks=52 max_step=%f" % [team_id, mode, max_step])
+		game.ball.release(Vector2.RIGHT, 0.0)
+		presenter.sync_presentation(0.0, mode)
+		assert(presenter.ball_shadow.visible)
+	presenter._keeper_roll_review_grips.erase(key)

@@ -237,6 +237,8 @@ var _throw_seen_release_serial: int = 0
 var _throw_follow_key: int = 0
 var _throw_follow_remaining: float = 0.0
 var _keeper_dive_r2_requested: Dictionary = {}
+# Native review injection only: empty in shipped matches. No live manifest admission.
+var _keeper_roll_review_grips: Dictionary = {}
 # A successful R2 idle replacement is atomic for its entire actor family.
 # Legacy one-frame front responses must not overwrite animated frame zero.
 var _animated_idle_r2_loaded: Dictionary = {}
@@ -3824,7 +3826,12 @@ func sync_presentation(delta: float, mode: String) -> void:
 					and sprite.animation == &"keeper_catch"
 					and _keeper_catch_r2_loaded.has(int(player.team_id))
 				)
-				var skip_depth: bool = not catching_ball
+				var reviewing_roll: bool = (
+					player == holding_keeper and sprite.animation == &"keeper_dive_land_roll"
+					and _keeper_roll_review_grips.has(key)
+					and 1.0 - player.keeper_save_ratio() >= 2.5 / 8.0
+				)
+				var skip_depth: bool = not (catching_ball or reviewing_roll)
 				if canvas.no_depth_test != skip_depth:
 					canvas.no_depth_test = skip_depth
 				var source_frame: Texture2D = _xi_frame_texture(player, sprite)
@@ -4051,6 +4058,19 @@ func sync_presentation(delta: float, mode: String) -> void:
 					hand_target,
 					clampf(maxf(0.0, delta) / KEEPER_CATCH_BLEND_SECONDS, 0.0, 1.0)
 				)
+				# Only the native review fixture injects the provisional roll
+				# landmarks. Normal fallback and release authority stay intact.
+				var roll_source: Dictionary = _keeper_roll_review_grips.get(current_keeper_id, {})
+				var roll_sprite: AnimatedSprite3D = player_sprites.get(current_keeper_id)
+				if not roll_source.is_empty() and roll_sprite != null and roll_sprite.animation == &"keeper_dive_land_roll":
+					var roll_grip := ChessFootballKeeperDiveR2.projected_roll_grip(
+						camera, xi_raster_meshes.get(current_keeper_id), roll_source,
+						save_phase, roll_sprite.flip_h, mode == "tactical",
+						XI_BALL_VISUAL_RADIUS, XI_KEEPER_GRIP_CLEARANCE
+					)
+					if not roll_grip.is_empty():
+						var projected: Vector3 = roll_grip["ball"]
+						keeper_catch_origin = keeper_catch_origin.lerp(projected, float(roll_grip["weight"]))
 				ball_at = keeper_catch_origin
 				keeper_catch_elapsed = 0.0
 				grip_progress = 0.0
