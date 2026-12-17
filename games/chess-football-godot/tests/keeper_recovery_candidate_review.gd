@@ -487,9 +487,25 @@ func _review_authoritative_render(
 
 func _clock_render_crop(viewport: Viewport, camera: Camera3D, proxy: Node3D) -> Image:
 	var image := viewport.get_texture().get_image()
-	var anchor := camera.unproject_position(proxy.global_position + Vector3(0, 0.8, 0))
-	var corner := Vector2i(anchor) - TILE / 2
-	assert(corner.x >= 0 and corner.y >= 0 and corner.x + TILE.x <= image.get_width() and corner.y + TILE.y <= image.get_height())
-	var crop := image.get_region(Rect2i(corner, TILE))
-	crop.convert(Image.FORMAT_RGBA8)
+	var world_anchor := proxy.global_position + Vector3(0, 0.8, 0)
+	assert(not camera.is_position_behind(world_anchor))
+	var anchor := camera.unproject_position(world_anchor)
+	var screen := Rect2i(Vector2i.ZERO, image.get_size())
+	# The tactical camera frames the whole pitch; a keeper near either
+	# goal can be visible even when the 160px diagnostic tile exceeds
+	# the viewport. Keep the tile centered, padding only unseen margins.
+	# Require a visible central 48px region rather than hiding a clipped
+	# actor or moving the actual camera to satisfy the screenshot helper.
+	assert(screen.encloses(Rect2i(Vector2i(anchor) - Vector2i(24, 24), Vector2i(48, 48))),
+		"Keeper too close to viewport edge for native review: %s screen=%s" % [anchor, screen])
+	var requested := Rect2i(Vector2i(anchor) - TILE / 2, TILE)
+	var visible := requested.intersection(screen)
+	assert(visible.has_area())
+	var crop := Image.create(TILE.x, TILE.y, false, Image.FORMAT_RGBA8)
+	crop.fill(Color(0.08, 0.08, 0.08, 1.0))
+	var region := image.get_region(visible)
+	region.convert(Image.FORMAT_RGBA8)
+	crop.blit_rect(region, Rect2i(Vector2i.ZERO, visible.size), visible.position - requested.position)
+	if visible != requested:
+		print("FOOTBALL_KEEPER_CLOCK_CROP_PAD anchor=", anchor, " visible=", visible)
 	return crop
