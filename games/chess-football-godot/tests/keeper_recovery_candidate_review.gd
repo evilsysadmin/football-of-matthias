@@ -641,8 +641,8 @@ func _review_foot_followthrough(
 	var viewport := game.get_viewport() as Viewport
 	var camera := viewport.get_camera_3d()
 	var mirrored: bool = game.ball.velocity.x < 0.0
-	var expected: Array[int] = [0, 2, 3] if kind == "ground" else [0, 1, 2, 3]
-	var samples: Array[int] = [0, 6, 14] if kind == "ground" else [0, 6, 12, 20]
+	var expected := PackedInt32Array([0, 2, 3]) if kind == "ground" else PackedInt32Array([0, 1, 2, 3])
+	var samples := PackedInt32Array([0, 6, 14]) if kind == "ground" else PackedInt32Array([0, 6, 12, 20])
 	var sheet := Image.create(TILE.x * (expected.size() + 2), TILE.y, false, Image.FORMAT_RGBA8)
 	sheet.blit_rect(held_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i.ZERO)
 	sheet.blit_rect(legacy_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(TILE.x, 0))
