@@ -59,6 +59,7 @@ jobs:
           test "$(grep -c '^FOOTBALL_KEEPER_PREPARATION_WINDOW_OK ' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 2
           grep -q 'FOOTBALL_KEEPER_PREPARATION_LIVE_NATIVE_OK sequences=8 no_delay=true cancellation=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
           test "$(grep -c 'FOOTBALL_KEEPER_LIVE_APPROACH_OK team=' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 4
+          test "$(grep -c 'FOOTBALL_KEEPER_STANDING_GRIP_OK team=' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 4
           grep -q 'FOOTBALL_KEEPER_RECOVERY_LIVE_NATIVE_OK clubs=2 cameras=2 poses=15' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
           grep -q 'FOOTBALL_KEEPER_NATIVE_FOOT_RENDERER_OK sequences=8 paired=true no_manual_texture=true native_only=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
           test "$(grep -c '^FOOTBALL_KEEPER_FOOT_TRANSITION {' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 8

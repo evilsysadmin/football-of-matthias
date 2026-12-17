@@ -1761,9 +1761,16 @@ func _keeper_recovery_pose(keeper: Footballer) -> Dictionary:
 	if _keeper_recovery_actor_id != key or _keeper_recovery_action_serial != keeper.action_visual_serial:
 		return {}
 	if not keeper.keeper_save_active() and not keeper.keeper_hold_active():
-		# Do not leave a moving keeper frozen in a standing recovery pose.
-		_keeper_recovery_actor_id = 0
-		return {}
+		# The ball is already caught. Keep the final standing grip while
+		# waiting for an outlet, instead of replaying the eight reception
+		# poses (open hands -> closed hands) and moving the ball again.
+		# A real movement or new action ends this presentation latch;
+		# stopping again must not resurrect the old recovery.
+		if keeper.velocity.length_squared() > 1.0:
+			_keeper_recovery_actor_id = 0
+			_keeper_recovery_action_serial = -1
+			return {}
+		return {"bank": "recovery", "frame": 4}
 	return KeeperRecoveryClock.select_pose(keeper.keeper_save_seconds, keeper.keeper_save_total,
 		keeper.keeper_hold_seconds, keeper.keeper_hold_total, keeper.keeper_dive_landing, true)
 
