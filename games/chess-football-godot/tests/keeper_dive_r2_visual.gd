@@ -64,6 +64,26 @@ func _initialize() -> void:
 			player._sync_locomotion(false)
 	game.ball.release(Vector2.RIGHT, 0.0)
 	game.ball.global_position = centre
+	# Native fixture exercises the exact Web callback/paired admission path.
+	assert(ChessFootballKeeperDiveR2.metadata().get("enabled") == true)
+	for team_id in range(2):
+		for action in ChessFootballKeeperDiveR2.ACTIONS:
+			var source := ChessFootballKeeperDiveR2.review_entry(team_id, action)
+			var raw := FileAccess.get_file_as_bytes(pack_dir.path_join(String(source["file"])))
+			assert(raw.size() == int(source["bytes"]))
+			var image := ChessFootballR2AtlasLoader.decode_verified_webp(raw, source, ChessFootballKeeperDiveR2.ROOT)
+			assert(image != null)
+			presenter._on_keeper_dive_atlas_ready(image, team_id, action, source)
+			if team_id == 0:
+				presenter._flush_pending_keeper_dive_atlases()
+				assert(not presenter._keeper_dive_r2_installed)
+	game.ball.attach_to(game.teams[0][0])
+	presenter._flush_pending_keeper_dive_atlases()
+	assert(not presenter._keeper_dive_r2_installed)
+	game.ball.release(Vector2.RIGHT, 0.0)
+	game.ball.global_position = centre
+	presenter._flush_pending_keeper_dive_atlases()
+	assert(presenter._keeper_dive_r2_installed and presenter._keeper_dive_r2_pending.is_empty())
 	var captures := 0
 	for team_id in range(2):
 		var keeper: Footballer = game.teams[team_id][0]
@@ -107,19 +127,22 @@ func _initialize() -> void:
 			assert(frames.size() == 8)
 			var animation := ChessFootballKeeperDiveR2.animation_name(action)
 			var bank := sprite.sprite_frames
-			assert(not bank.has_animation(animation))
+			assert(bank.has_animation(animation))
+			var isolated := SpriteFrames.new()
 			var incomplete: Array[Texture2D] = frames.duplicate()
 			incomplete.pop_back()
-			assert(not ChessFootballKeeperDiveR2.install_verified_row(bank, action, incomplete))
-			assert(not bank.has_animation(animation))
+			assert(not ChessFootballKeeperDiveR2.install_verified_row(isolated, action, incomplete))
+			assert(not isolated.has_animation(animation))
 			var wrong_size: Array[Texture2D] = frames.duplicate()
 			wrong_size[0] = ordinary_texture
-			assert(not ChessFootballKeeperDiveR2.install_verified_row(bank, action, wrong_size))
-			assert(not bank.has_animation(animation))
-			assert(not ChessFootballKeeperDiveR2.install_verified_row(bank, "unknown", frames))
+			assert(not ChessFootballKeeperDiveR2.install_verified_row(isolated, action, wrong_size))
+			assert(not isolated.has_animation(animation))
+			assert(not ChessFootballKeeperDiveR2.install_verified_row(isolated, "unknown", frames))
 			assert(not presenter._install_verified_keeper_dive_row(-1, action, frames))
-			assert(presenter._install_verified_keeper_dive_row(team_id, action, frames))
 			assert(not presenter._install_verified_keeper_dive_row(team_id, action, frames))
+			# Match texture bytes rather than independent decoder object IDs.
+			for frame_id in range(8):
+				assert(bank.get_frame_texture(animation, frame_id).get_image().get_data() == frames[frame_id].get_image().get_data())
 			for club in range(2):
 				for athlete: Footballer in game.teams[club]:
 					if athlete.role == "keeper":
@@ -150,7 +173,7 @@ func _initialize() -> void:
 			for frame_id in range(8):
 				sprite.frame = frame_id
 				var candidate: Texture2D = sprite.sprite_frames.get_frame_texture(animation, frame_id)
-				assert(candidate == frames[frame_id])
+				assert(candidate.get_image().get_data() == frames[frame_id].get_image().get_data())
 				panel.size = Vector2(candidate.get_width(), candidate.get_height()) * sprite.pixel_size
 				material.albedo_texture = candidate
 				await process_frame

@@ -1094,6 +1094,21 @@ try {
       throw new Error('Actual XI Web keeper foot bank was not installed');
     }
     console.log('FOOTBALL_XI_WEB_KEEPER_FOOT_INSTALLED_OK clubs=2');
+    const keeperDiveFiles = new Set(messages.flatMap(message => {
+      const match = message.match(/FOOTBALL_KEEPER_DIVE_PCK_VERIFIED file=([a-z0-9_]+\.webp)/);
+      return match ? [match[1]] : [];
+    }));
+    for (const team of ['fc_matthias', 'real_enroque']) {
+      for (const action of ['dive', 'land_belly', 'land_side', 'land_roll']) {
+        if (!keeperDiveFiles.has(team + '_keeper_' + action + '_v1.webp')) {
+          throw new Error('Missing keeper dive PCK verification for ' + team + ':' + action);
+        }
+      }
+    }
+    if (!messages.some(message => message.includes('FOOTBALL_KEEPER_DIVE_LIVE_INSTALLED clubs=2 rows=8'))) {
+      throw new Error('Actual XI Web keeper dive bank was not installed');
+    }
+    console.log('FOOTBALL_XI_WEB_KEEPER_DIVE_INSTALLED_OK clubs=2 rows=8');
   }
   // Only AFTER the gameplay gate: an optional ReadPixels screenshot must
   // never block or invalidate the real input assertions.

@@ -245,6 +245,9 @@ var _throw_seen_release_serial: int = 0
 var _throw_follow_key: int = 0
 var _throw_follow_remaining: float = 0.0
 var _keeper_dive_r2_requested: Dictionary = {}
+var _keeper_dive_r2_pending: Dictionary = {}
+var _keeper_dive_r2_failed := false
+var _keeper_dive_r2_installed := false
 # Native review injection only: empty in shipped matches. No live manifest admission.
 var _keeper_roll_review_grips: Dictionary = {}
 var _keeper_roll_review_start := Vector3.ZERO
@@ -1587,8 +1590,8 @@ func keeper_distribution_art_pose(player: Footballer) -> Dictionary:
 	return KeeperDistributionArt.followthrough_pose(kind, player.action_lock_seconds, player.action_visual_duration_seconds)
 
 
-# Optional XI-only dive admission. This does not select a live pose yet.
-# The current manifest deliberately keeps network activation disabled.
+# XI live landing art: stage the complete verified pair before changing
+# either keeper. The existing authoritative save clock selects the pose.
 func _request_keeper_dive_atlases_from_r2() -> void:
 	if not OS.has_feature("web") or match_node.match_team_size != 11:
 		return
@@ -1603,16 +1606,76 @@ func _request_keeper_dive_atlases_from_r2() -> void:
 			if meta.is_empty():
 				continue
 			_keeper_dive_r2_requested[key] = true
-			var loader := ChessFootballR2AtlasLoader.new()
-			loader.name = "OptionalKeeperDive_%d_%s" % [team_id, action]
-			add_child(loader)
-			loader.atlas_ready.connect(_on_keeper_dive_atlas_ready.bind(team_id, action, meta))
-			loader.start(meta, ChessFootballKeeperDiveR2.ROOT)
+			var path := ChessFootballR2AtlasLoader.BUNDLED_ATLAS_DIR + String(meta["file"]) + ".bin"
+			if not FileAccess.file_exists(path):
+				_on_keeper_dive_atlas_failed("missing_bundle", team_id, action)
+				return
+			var bytes := FileAccess.get_file_as_bytes(path)
+			if bytes.size() != int(meta["bytes"]):
+				_on_keeper_dive_atlas_failed("invalid_size", team_id, action)
+				return
+			var image := ChessFootballR2AtlasLoader.decode_verified_webp(bytes, meta, ChessFootballKeeperDiveR2.ROOT)
+			_on_keeper_dive_atlas_ready(image, team_id, action, meta)
+			if _keeper_dive_r2_failed:
+				return
+			print("FOOTBALL_KEEPER_DIVE_PCK_VERIFIED file=%s" % String(meta["file"]))
 
 
 func _on_keeper_dive_atlas_ready(image: Image, team_id: int, action: String, meta: Dictionary) -> void:
+	if _keeper_dive_r2_failed or _keeper_dive_r2_installed:
+		return
 	var frames := ChessFootballKeeperDiveR2.frames_from_verified_image(image, meta)
-	_install_verified_keeper_dive_row(team_id, action, frames)
+	if frames.size() != 8:
+		_on_keeper_dive_atlas_failed("invalid_geometry", team_id, action)
+		return
+	_keeper_dive_r2_pending["%d:%s" % [team_id, action]] = frames
+
+
+func _on_keeper_dive_atlas_failed(reason: String, team_id: int, action: String) -> void:
+	_keeper_dive_r2_failed = true
+	_keeper_dive_r2_pending.clear()
+	print("FOOTBALL_KEEPER_DIVE_FALLBACK team=%d action=%s reason=%s" % [team_id, action, reason])
+
+
+func _flush_pending_keeper_dive_atlases() -> void:
+	if _keeper_dive_r2_failed or _keeper_dive_r2_installed or not is_instance_valid(match_node) or match_node.match_team_size != 11:
+		return
+	if _keeper_dive_r2_pending.size() != 2 * ChessFootballKeeperDiveR2.ACTIONS.size() or match_node.teams.size() != 2:
+		return
+	var carrier: Footballer = match_node.ball.carrier
+	if carrier != null and carrier.role == "keeper":
+		return
+	var banks: Array[SpriteFrames] = []
+	for team_id in range(2):
+		var target: AnimatedSprite3D = null
+		for player: Footballer in match_node.teams[team_id]:
+			if player.role != "keeper":
+				continue
+			if target != null or player.keeper_save_active() or player.keeper_hold_active() or player.action_lock_seconds > 0.0:
+				return
+			target = player_sprites.get(player.get_instance_id()) as AnimatedSprite3D
+			if target == null:
+				return
+		if target == null or target.sprite_frames == null or banks.has(target.sprite_frames):
+			return
+		for action in ChessFootballKeeperDiveR2.ACTIONS:
+			var frames: Variant = _keeper_dive_r2_pending.get("%d:%s" % [team_id, action])
+			if not frames is Array or frames.size() != 8 or target.sprite_frames.has_animation(ChessFootballKeeperDiveR2.animation_name(action)):
+				return
+			for texture in frames:
+				if not texture is Texture2D or texture.get_size() != Vector2(160, 144):
+					return
+		banks.append(target.sprite_frames)
+	# Every row has been preflighted; the existing installer is infallible
+	# for these exact inputs, and there is no await between bank mutations.
+	for team_id in range(2):
+		for action in ChessFootballKeeperDiveR2.ACTIONS:
+			var frames: Array[Texture2D] = _keeper_dive_r2_pending["%d:%s" % [team_id, action]]
+			ChessFootballKeeperDiveR2.install_verified_row(banks[team_id], action, frames)
+			_tonal_view_gain_for(banks[team_id], ChessFootballKeeperDiveR2.animation_name(action))
+	_keeper_dive_r2_installed = true
+	_keeper_dive_r2_pending.clear()
+	print("FOOTBALL_KEEPER_DIVE_LIVE_INSTALLED clubs=2 rows=8")
 
 
 func _install_verified_keeper_dive_row(team_id: int, action: String, frames: Array[Texture2D]) -> bool:
@@ -3682,6 +3745,8 @@ func sync_presentation(delta: float, mode: String) -> void:
 		_flush_pending_keeper_catch_atlases()
 	if not _keeper_foot_r2_pending.is_empty():
 		_flush_pending_keeper_foot_atlases()
+	if not _keeper_dive_r2_pending.is_empty():
+		_flush_pending_keeper_dive_atlases()
 	for team in match_node.teams:
 		for player in team:
 			var key: int = int(player.get_instance_id())
