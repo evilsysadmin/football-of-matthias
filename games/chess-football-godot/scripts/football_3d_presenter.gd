@@ -3811,7 +3811,7 @@ func sync_presentation(delta: float, mode: String) -> void:
 				var foot_review_pose: Dictionary = {}
 				if _keeper_foot_review_installed and player.role == "keeper" and sprite.sprite_frames.has_animation(KEEPER_FOOT_REVIEW_ANIMATION):
 					foot_review_pose = keeper_distribution_art_pose(player)
-				var authored_foot := foot_review_pose.get("bank") == "foot"
+				var authored_foot: bool = foot_review_pose.get("bank") == "foot"
 				if authored_foot:
 					if sprite.animation != KEEPER_FOOT_REVIEW_ANIMATION:
 						sprite.play(KEEPER_FOOT_REVIEW_ANIMATION)
