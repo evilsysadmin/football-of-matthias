@@ -51,6 +51,7 @@ jobs:
           grep -q 'FOOTBALL_KEEPER_NATIVE_CLOCK_RENDER_OK captures=128 legal_saves=8 release_ai=true review_only=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
           grep -q 'FOOTBALL_KEEPER_HUMAN_DISTRIBUTION_OK ground=1 lifted=1 stale_action_rejected=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
           test "$(grep -c '^FOOTBALL_KEEPER_PREPARATION_WINDOW_OK ' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 2
+          grep -q 'FOOTBALL_KEEPER_NATIVE_FOOT_RENDERER_OK sequences=8 paired=true no_manual_texture=true native_only=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
           test "$(grep -c '^FOOTBALL_KEEPER_FOOT_TRANSITION {' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 8
           test "$(grep -c '^FOOTBALL_KEEPER_FOOT_FOLLOWTHROUGH ' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 8
           test "$(grep -c '^FOOTBALL_KEEPER_DISTRIBUTION_SEAM {' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 8
@@ -69,6 +70,9 @@ jobs:
               test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-foot-followthrough-$team-$view-ground.png"
               test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-foot-transition-$team-$view.png"
               test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-foot-transition-$team-$view-ground.png"
+              for kind in ground lifted; do
+                test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-foot-native-renderer-$team-$view-$kind.png"
+              done
             done
           done
       - name: Compose equal-duration A/B sequences from native captures

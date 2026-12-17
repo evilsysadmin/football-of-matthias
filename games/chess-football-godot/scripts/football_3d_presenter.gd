@@ -3,6 +3,8 @@ extends Node3D
 
 const DenseRunBank = preload("res://scripts/football_dense_run_bank.gd")
 const KeeperDistributionArt = preload("res://scripts/football_keeper_distribution_art.gd")
+const KEEPER_FOOT_REVIEW_ANIMATION := &"keeper_foot_review"
+var _keeper_foot_review_installed := false
 const WORLD_SCALE := ChessFootballMath.PITCH_WORLD_SCALE
 const GOAL_POST_HEIGHT := 1.50
 # Presentation-only grass runoff beyond the near sideline. The camera now
@@ -1461,8 +1463,53 @@ func _apply_verified_tackle_frames(
 
 
 
+# Native review opt-in only. The caller supplies SHA-verified crops from
+# the existing paired review manifests. No runtime network activation.
+# Preflight both isolated driver banks before mutating either one.
+func install_keeper_foot_review_bank(rows: Dictionary) -> bool:
+	if OS.has_feature("web") or _keeper_foot_review_installed or not is_instance_valid(match_node) or match_node.match_team_size != 11:
+		return false
+	if rows.size() != 2 or match_node.teams.size() != 2 or match_node.ball == null:
+		return false
+	var carrier: Footballer = match_node.ball.carrier
+	if carrier != null and carrier.role == "keeper":
+		return false
+	var banks: Array[SpriteFrames] = []
+	for team_id in range(2):
+		var frames: Variant = rows.get(team_id)
+		if not frames is Array or frames.size() != 4:
+			return false
+		for texture in frames:
+			if not texture is Texture2D or texture.get_size() != Vector2(160, 144):
+				return false
+		var target: AnimatedSprite3D = null
+		for player: Footballer in match_node.teams[team_id]:
+			if player.role != "keeper":
+				continue
+			if target != null or player.keeper_save_active() or player.keeper_hold_active() or player.action_lock_seconds > 0.0:
+				return false
+			target = player_sprites.get(player.get_instance_id()) as AnimatedSprite3D
+			if target == null:
+				return false
+		if target == null or target.sprite_frames == null:
+			return false
+		if banks.has(target.sprite_frames) or target.sprite_frames.has_animation(KEEPER_FOOT_REVIEW_ANIMATION):
+			return false
+		banks.append(target.sprite_frames)
+	for team_id in range(2):
+		var bank := banks[team_id]
+		bank.add_animation(KEEPER_FOOT_REVIEW_ANIMATION)
+		bank.set_animation_loop(KEEPER_FOOT_REVIEW_ANIMATION, false)
+		for texture in rows[team_id]:
+			bank.add_frame(KEEPER_FOOT_REVIEW_ANIMATION, texture)
+		_tonal_view_gain_for(bank, KEEPER_FOOT_REVIEW_ANIMATION)
+	_keeper_foot_review_installed = true
+	return true
+
+
 # Read-only candidate pose lookup. The live renderer deliberately does
-# not consume this until the complete candidate bank is admitted.
+# not consume preparation poses yet. Native review can opt into a complete
+# paired post-contact bank, independently of unfinished held-ball art.
 func keeper_distribution_art_pose(player: Footballer) -> Dictionary:
 	if not is_instance_valid(match_node) or not is_instance_valid(player) or match_node.match_team_size != 11:
 		return {}
@@ -3761,7 +3808,16 @@ func sync_presentation(delta: float, mode: String) -> void:
 				if key == _throw_follow_key and _throw_follow_remaining > 0.0 and player.velocity.length_squared() < 1.0 and player.action_lock_seconds <= 0.0:
 					throw_frame = 6 if _throw_follow_remaining > 0.09 else 7
 				var authored_throw := throw_frame >= 0 and sprite.sprite_frames.has_animation(ChessFootballThrowInR2.ANIMATION)
-				if authored_throw:
+				var foot_review_pose: Dictionary = {}
+				if _keeper_foot_review_installed and player.role == "keeper" and sprite.sprite_frames.has_animation(KEEPER_FOOT_REVIEW_ANIMATION):
+					foot_review_pose = keeper_distribution_art_pose(player)
+				var authored_foot := foot_review_pose.get("bank") == "foot"
+				if authored_foot:
+					if sprite.animation != KEEPER_FOOT_REVIEW_ANIMATION:
+						sprite.play(KEEPER_FOOT_REVIEW_ANIMATION)
+						sprite.pause()
+					sprite.frame = int(foot_review_pose["frame"])
+				elif authored_throw:
 					if sprite.animation != ChessFootballThrowInR2.ANIMATION:
 						sprite.play(ChessFootballThrowInR2.ANIMATION)
 						sprite.pause()
@@ -3811,6 +3867,10 @@ func sync_presentation(delta: float, mode: String) -> void:
 					sprite.flip_h = player.visual.flip_h != alternate_leg
 					if not keeper_dive_pose.is_empty():
 						sprite.flip_h = bool(keeper_dive_pose["mirrored"])
+					if authored_foot:
+						# spin_direction is latched at actual ball.release, not
+						# current velocity after a bounce or deflection.
+						sprite.flip_h = match_node.ball.spin_direction < 0.0
 				else:
 					# The feint has two opposed boot plants. The R2 lateral
 					# pose used for front/diagonal XI turns previously showed
@@ -3907,7 +3967,7 @@ func sync_presentation(delta: float, mode: String) -> void:
 					and _keeper_roll_review_grips.has(key)
 					and 1.0 - player.keeper_save_ratio() >= 2.5 / 8.0
 				)
-				var skip_depth: bool = not (catching_ball or reviewing_roll)
+				var skip_depth: bool = not (catching_ball or reviewing_roll or sprite.animation == KEEPER_FOOT_REVIEW_ANIMATION)
 				if canvas.no_depth_test != skip_depth:
 					canvas.no_depth_test = skip_depth
 				var source_frame: Texture2D = _xi_frame_texture(player, sprite)
@@ -5380,7 +5440,7 @@ func _sync_player_secondary_motion(
 		stretch_x = 1.00
 		stretch_y = 1.01
 		tilt_degrees = -facing_sign * 12.0
-	elif animation_name in ["shoot_ground", "shoot_power", "shoot_chip", "shoot_finesse"]:
+	elif animation_name in ["shoot_ground", "shoot_power", "shoot_chip", "shoot_finesse", String(KEEPER_FOOT_REVIEW_ANIMATION)]:
 		# A reviewed kick row supplies the body lean and planted foot.
 		bob = 0.0
 		lateral_sway = 0.0
