@@ -393,9 +393,11 @@ func _review_authoritative_render(
 		keeper.global_position = save_position
 		var reach: float = game.KEEPER_SAVE_RANGE * keeper.keeper_reflex_multiplier()
 		game.ball.global_position = save_position + Vector2(0.0, direction * reach * 0.85)
+		# debug_focus_presentation uses game.camera_mode, NOT the mode
+		# passed to sync_presentation. Calling it here silently switched
+		# the tactical fixture back to broadcast before its first capture.
+		# Settle the requested camera directly; no mixed-mode samples.
 		presenter.sync_presentation(8.0, mode)
-		for _focus in range(4):
-			game.debug_focus_presentation()
 		presenter.sync_presentation(0.0, mode)
 		var ordinary := sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame)
 		var body_scale: float = sprite.scale.y
@@ -412,21 +414,14 @@ func _review_authoritative_render(
 		var montage := Image.create(TILE.x * 4, TILE.y * 4, false, Image.FORMAT_RGBA8)
 		var seen: Array[String] = []
 		var crop_hashes := {}
-		var tactical_review_fov := 0.0
 		for tick in range(52):
 			if tick > 0:
 				keeper._process(1.0 / 60.0)
 			presenter.sync_presentation(0.0 if tick == 0 else 1.0 / 60.0, mode)
-			# The production tactical camera currently crops both goal ends
-			# at 1280x720. Widen only this isolated diagnostic lens, keeping
-			# camera position, angle and every authoritative clock untouched.
-			# Never describe these tiles as the unmodified tactical framing.
-			if mode == "tactical":
-				if tick == 0:
-					var native_anchor := camera.unproject_position(proxy.global_position + Vector3(0, 0.8, 0))
-					tactical_review_fov = maxf(camera.fov, 58.0)
-					print("FOOTBALL_KEEPER_TACTICAL_REVIEW_LENS team=", team_id, " native_fov=", camera.fov, " native_anchor=", native_anchor, " review_fov=", tactical_review_fov)
-				camera.fov = tactical_review_fov
+			if tick == 0 and mode == "tactical":
+				assert(absf(camera.fov - 43.0) < 0.01, "Expected settled XI tactical lens")
+				print("FOOTBALL_KEEPER_TACTICAL_NATIVE_LENS team=", team_id, " fov=", camera.fov,
+					" anchor=", camera.unproject_position(proxy.global_position + Vector3(0, 0.8, 0)))
 			var pose := CandidateClock.select_pose(keeper.keeper_save_seconds, save_total,
 				keeper.keeper_hold_seconds, hold_total, keeper.keeper_dive_landing,
 				game.ball.carrier == keeper)
@@ -483,8 +478,6 @@ func _review_authoritative_render(
 		assert(CandidateClock.select_pose(keeper.keeper_save_seconds, save_total,
 			keeper.keeper_hold_seconds, hold_total, keeper.keeper_dive_landing, false).is_empty())
 		presenter.sync_presentation(0.0, mode)
-		if mode == "tactical":
-			camera.fov = tactical_review_fov
 		assert(presenter.ball_shadow.visible and presenter.ball_node.cast_shadow == original_cast)
 		assert(material.albedo_texture == sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame))
 		await process_frame
@@ -494,9 +487,6 @@ func _review_authoritative_render(
 		captures += 1
 		assert(montage.save_png(output_dir.path_join("keeper-native-clock-%s-%s.png" % [TEAMS[team_id], mode])) == OK)
 		print("FOOTBALL_KEEPER_NATIVE_CLOCK_RENDER ", TEAMS[team_id], " ", mode, " poses=15 release=1")
-		# Restore the normal camera immediately after the diagnostic tiles.
-		if mode == "tactical":
-			presenter.sync_presentation(8.0, mode)
 	keeper.scouting_keeping = original_skill
 	return captures
 
