@@ -47,7 +47,7 @@ static func active_family(path: String, suffix: String, columns: int) -> Diction
 static func frames_from_verified_image(image: Image, source: Dictionary) -> Array[Texture2D]:
 	var frames: Array[Texture2D] = []
 	var columns := int(source.get("columns", 0))
-	if columns not in [3, 4, 8] or image == null or image.get_size() != Vector2i(160 * columns, 144):
+	if columns not in [2, 3, 4, 8] or image == null or image.get_size() != Vector2i(160 * columns, 144):
 		return frames
 	var bounds: Variant = source.get("frame_bounds")
 	if not bounds is Array or bounds.size() != columns:

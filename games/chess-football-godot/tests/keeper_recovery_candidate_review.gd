@@ -383,6 +383,7 @@ func _initialize() -> void:
 		presenter.sync_presentation(0.0, "broadcast")
 	await _review_native_foot_renderer(game, presenter, bank, output_dir)
 	_review_live_recovery_bank(game, presenter, bank)
+	_review_live_preparation_bank(game, presenter)
 	assert(captures == 40 and game.score == score_before and game.match_seconds == time_before)
 	assert(roll_captures == 40)
 	assert(clock_captures == 128)
@@ -588,6 +589,102 @@ func _review_live_recovery_bank(game: Node, presenter: ChessFootball3DPresenter,
 	if previous != null:
 		game._select_player(previous)
 	print("FOOTBALL_KEEPER_RECOVERY_LIVE_NATIVE_OK clubs=2 cameras=2 poses=15")
+
+
+# Test actual advisory renderer, ground deposit, immediate committed release
+# and cancellation without modifying authoritative ball position or time.
+func _review_live_preparation_bank(game: Node, presenter: ChessFootball3DPresenter) -> void:
+	game.ball.release(Vector2.RIGHT, 0.0)
+	var positions := {}
+	for club in game.teams:
+		for athlete: Footballer in club:
+			positions[athlete] = athlete.global_position
+	for team_id in range(2):
+		var keeper: Footballer = game.teams[team_id][0]
+		keeper.advance_action_clock(keeper.action_lock_seconds + 1.0)
+		keeper.begin_keeper_hold(0.0)
+	assert(presenter._load_keeper_preparation_bank(OS.get_environment("FOOTBALL_KEEPER_RECOVERY_REVIEW_DIR"), false))
+	presenter._flush_keeper_preparation_bank()
+	assert(presenter._keeper_preparation_installed)
+	var previous: Footballer = game.controlled
+	var saved_time: float = game.match_seconds
+	game._select_player(game.teams[0][1])
+	var sequences := 0
+	for team_id in range(2):
+		var keeper: Footballer = game.teams[team_id][0]
+		var outlet: Footballer = game.teams[team_id][1]
+		var key := int(keeper.get_instance_id())
+		var direction := 1.0 if team_id == 0 else -1.0
+		var position: Vector2 = ChessFootballMath.goal_center(1 - team_id, game.match_pitch) + Vector2(direction * 250.0, 0.0)
+		var sprite: AnimatedSprite3D = presenter.player_sprites[key]
+		var quad: MeshInstance3D = presenter.xi_raster_meshes[key]
+		var material := quad.material_override as StandardMaterial3D
+		for mode in ["broadcast", "tactical"]:
+			for kind in ["ground", "lifted"]:
+				game.ball.release(Vector2.RIGHT, 0.0)
+				game.match_seconds = saved_time
+				for athlete: Footballer in positions:
+					athlete.global_position = game.match_pitch.get_center() + Vector2(
+						(1.0 if athlete.team_id == 0 else -1.0) * (40.0 + 24.0 * float(athlete.squad_index)),
+						(float(athlete.squad_index) - 5.0) * 55.0)
+				keeper.global_position = position
+				keeper.advance_action_clock(keeper.action_lock_seconds + 1.0)
+				keeper.begin_keeper_hold(0.0)
+				game.ball.attach_to(keeper)
+				if kind == "ground":
+					outlet.global_position = position + Vector2(direction * 250.0, 100.0)
+				else:
+					game.keeper_distribution_started_at[key] = saved_time
+				var physical: Vector2 = game.ball.global_position
+				var serial: int = keeper.action_visual_serial
+				for slot in range(4):
+					var remaining := (1.0 - (float(slot) + 0.5) / 4.0) * game.XI_KEEPER_PREPARATION_SECONDS
+					if kind == "ground":
+						keeper.begin_keeper_hold(remaining)
+					else:
+						game.match_seconds = saved_time + game.KEEPER_DISTRIBUTION_WAIT_SECONDS - remaining
+					var advisory := presenter.keeper_distribution_art_pose(keeper)
+					assert(advisory.get("kind") == kind)
+					presenter.sync_presentation(8.0 if slot == 0 else 0.0, mode)
+					var animation := presenter.KEEPER_RECOVERY_ANIMATION if slot < 2 else presenter.KEEPER_TRANSITION_ANIMATION
+					assert(sprite.animation == animation and sprite.frame == int(advisory["frame"]))
+					assert(sprite.flip_h == (direction < 0.0))
+					assert(material.albedo_texture == sprite.sprite_frames.get_frame_texture(animation, sprite.frame))
+					assert(game.ball.carrier == keeper and game.ball.global_position == physical and keeper.action_visual_serial == serial)
+					assert(presenter.ball_shadow.visible == (slot == 3))
+					if slot == 3:
+						var origin := presenter.world_to_stage(physical, presenter.XI_BALL_VISUAL_RADIUS + presenter.BALL_VISUAL_GROUND_CLEARANCE)
+						assert(presenter.ball_node.position.distance_to(origin) < 0.001)
+				# The existing AI releases without waiting for any new art timer.
+				keeper.begin_keeper_hold(0.0)
+				if kind == "lifted":
+					game.match_seconds = saved_time + game.KEEPER_DISTRIBUTION_WAIT_SECONDS + 0.01
+				game._update_keeper_ai(keeper, 0.0)
+				assert(game.ball.carrier == null and game.ball.keeper_distribution_for(keeper) == kind and game.ball.global_position == physical)
+				presenter.sync_presentation(0.0, mode)
+				assert(sprite.animation == presenter.KEEPER_FOOT_REVIEW_ANIMATION and sprite.frame == 0)
+				assert(presenter.ball_shadow.visible and presenter.ball_node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+				sequences += 1
+		# Cancel a predicted short release: no outlet, no ready pose or ground shadow.
+		game.ball.attach_to(keeper)
+		outlet.global_position = position + Vector2(direction * 250.0, 100.0)
+		keeper.advance_action_clock(keeper.action_lock_seconds + 1.0)
+		keeper.begin_keeper_hold(0.01)
+		presenter.sync_presentation(0.0, "broadcast")
+		assert(sprite.animation == presenter.KEEPER_TRANSITION_ANIMATION)
+		outlet.global_position = game.match_pitch.get_center()
+		presenter.sync_presentation(0.0, "broadcast")
+		assert(sprite.animation != presenter.KEEPER_TRANSITION_ANIMATION and not presenter.ball_shadow.visible and game.ball.carrier == keeper)
+		keeper.begin_keeper_hold(0.0)
+		game.ball.release(Vector2.RIGHT, 0.0)
+		game.keeper_distribution_started_at.erase(key)
+	for athlete: Footballer in positions:
+		athlete.global_position = positions[athlete]
+	game.match_seconds = saved_time
+	if previous != null:
+		game._select_player(previous)
+	assert(sequences == 8)
+	print("FOOTBALL_KEEPER_PREPARATION_LIVE_NATIVE_OK sequences=8 no_delay=true cancellation=true")
 
 # Advance the real actor countdowns, then draw the selected verified candidate
 # on the existing XI raster. Never install it in the runtime SpriteFrames.
