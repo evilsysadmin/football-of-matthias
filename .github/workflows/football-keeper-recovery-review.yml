@@ -49,13 +49,16 @@ jobs:
           test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-bridge-trajectory-report.json"
           grep -q 'FOOTBALL_KEEPER_SHADOW_REVIEW_OK pairs=4 body_contact_preserved=true mesh_cast_restored=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
           grep -q 'FOOTBALL_KEEPER_NATIVE_CLOCK_RENDER_OK captures=64 legal_saves=4 release_ai=true review_only=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          test "$(grep -c '^FOOTBALL_KEEPER_DISTRIBUTION_SEAM {' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 4
           for team in fc_matthias real_enroque; do
+            test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-distribution-seam-$team.json"
             for view in broadcast tactical; do
               test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-recovery-$team-$view.png"
               test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-roll-seam-$team-$view.png"
               test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-bridge-$team-$view.png"
               test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-ball-shadow-ab-$team-$view.png"
               test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-native-clock-$team-$view.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-distribution-seam-$team-$view.png"
             done
           done
       - name: Compose equal-duration A/B sequences from native captures
