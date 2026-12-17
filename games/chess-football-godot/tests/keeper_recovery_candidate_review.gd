@@ -385,6 +385,7 @@ func _review_authoritative_render(
 	assert(panel != null and material != null and body_shadow != null and camera != null)
 	keeper.scouting_keeping = 90
 	var captures := 0
+	var release_rows: Array[Dictionary] = []
 	var expected := ["roll:0", "roll:1", "roll:2", "roll:3",
 		"bridge:0", "bridge:1", "bridge:2", "roll:4", "roll:5",
 		"roll:6", "roll:7", "recovery:1", "recovery:2", "recovery:3", "recovery:4"]
@@ -469,12 +470,26 @@ func _review_authoritative_render(
 				montage.blit_rect(crop, Rect2i(Vector2i.ZERO, TILE), Vector2i((slot % 4) * TILE.x, int(slot / 4.0) * TILE.y))
 				captures += 1
 		assert(seen == expected and not keeper.keeper_hold_active())
+		# Measure the last held pose at the actual release boundary, not
+		# the earlier first occurrence of recovery:4 in the montage.
+		var held_world: Vector3 = presenter.ball_node.global_position
+		var held_screen := camera.unproject_position(held_world)
+		var held_physical: Vector2 = game.ball.global_position
+		var held_height: float = game.ball.flight_height
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var held_crop := _clock_render_crop(viewport, camera, proxy)
+		assert(game.ball.carrier == keeper and game.ball.global_position == held_physical)
 		# Use the actual AI distribution decision, with its normal deadline
 		# reached. No fabricated physical release or candidate wind-up.
 		presenter.ball_node.cast_shadow = original_cast
 		game.keeper_distribution_started_at[key] = game.match_seconds - game.KEEPER_DISTRIBUTION_WAIT_SECONDS - 0.01
 		game._update_keeper_ai(keeper, 0.0)
 		assert(game.ball.carrier == null and game.ball.velocity.length() > 0.0)
+		assert(game.ball.global_position == held_physical and game.ball.flight_height == held_height)
+		var release_velocity: Vector2 = game.ball.velocity
+		var release_lift: float = game.ball.vertical_velocity
+		var release_kind := "lifted" if release_lift > 0.0 else "ground"
 		assert(CandidateClock.select_pose(keeper.keeper_save_seconds, save_total,
 			keeper.keeper_hold_seconds, hold_total, keeper.keeper_dive_landing, false).is_empty())
 		presenter.sync_presentation(0.0, mode)
@@ -483,10 +498,37 @@ func _review_authoritative_render(
 		await process_frame
 		await RenderingServer.frame_post_draw
 		var release_crop := _clock_render_crop(viewport, camera, proxy)
+		var free_world: Vector3 = presenter.ball_node.global_position
+		var free_screen := camera.unproject_position(free_world)
+		# Project both world positions through the SAME post-release camera
+		# to isolate the seam from any camera transform or FOV change.
+		var held_same_camera := camera.unproject_position(held_world)
+		assert(held_world.is_finite() and free_world.is_finite() and held_same_camera.is_finite() and free_screen.is_finite())
+		var row := {"team": TEAMS[team_id], "camera": mode, "kind": release_kind,
+			"held_world": [held_world.x, held_world.y, held_world.z],
+			"free_world": [free_world.x, free_world.y, free_world.z],
+			"physical_origin": [held_physical.x, held_physical.y],
+			"launch_velocity": [release_velocity.x, release_velocity.y], "launch_lift": release_lift,
+			"world_jump": held_world.distance_to(free_world),
+			"screen_jump_px": held_same_camera.distance_to(free_screen),
+			"camera_contribution_px": held_screen.distance_to(held_same_camera),
+			"ball_radius_world": presenter.XI_BALL_VISUAL_RADIUS,
+			"physical_origin_unchanged": true}
+		release_rows.append(row)
+		var pair := Image.create(TILE.x * 2, TILE.y, false, Image.FORMAT_RGBA8)
+		pair.blit_rect(held_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i.ZERO)
+		pair.blit_rect(release_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(TILE.x, 0))
+		assert(pair.save_png(output_dir.path_join("keeper-distribution-seam-%s-%s.png" % [TEAMS[team_id], mode])) == OK)
+		print("FOOTBALL_KEEPER_DISTRIBUTION_SEAM ", JSON.stringify(row))
 		montage.blit_rect(release_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(TILE.x * 3, TILE.y * 3))
 		captures += 1
 		assert(montage.save_png(output_dir.path_join("keeper-native-clock-%s-%s.png" % [TEAMS[team_id], mode])) == OK)
 		print("FOOTBALL_KEEPER_NATIVE_CLOCK_RENDER ", TEAMS[team_id], " ", mode, " poses=15 release=1")
+	assert(release_rows.size() == 2)
+	var report := FileAccess.open(output_dir.path_join("keeper-distribution-seam-%s.json" % TEAMS[team_id]), FileAccess.WRITE)
+	assert(report != null)
+	report.store_string(JSON.stringify({"review_only": true, "same_camera_projection": true, "rows": release_rows}, "\t"))
+	report.close()
 	keeper.scouting_keeping = original_skill
 	return captures
 
