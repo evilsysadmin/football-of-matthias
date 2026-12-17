@@ -1484,14 +1484,23 @@ func _request_keeper_foot_atlases_from_r2() -> void:
 	var bank := KeeperFootR2.active_bank()
 	if bank.size() != 2:
 		return
+	# The exported PCK contains the exact R2 bytes verified at build time.
+	# Avoid browser cross-origin fetches entirely, including CI localhost.
 	for team_id in range(2):
 		var source: Dictionary = bank[team_id]
-		var loader := ChessFootballR2AtlasLoader.new()
-		loader.name = "KeeperFoot_%d" % team_id
-		add_child(loader)
-		loader.atlas_ready.connect(_on_keeper_foot_atlas_ready.bind(team_id, source))
-		loader.atlas_failed.connect(_on_keeper_foot_atlas_failed.bind(team_id))
-		loader.start(source, KeeperFootR2.ROOT)
+		var path := ChessFootballR2AtlasLoader.BUNDLED_ATLAS_DIR + String(source["file"]) + ".bin"
+		if not FileAccess.file_exists(path):
+			_on_keeper_foot_atlas_failed("missing_bundle", team_id)
+			return
+		var bytes := FileAccess.get_file_as_bytes(path)
+		if bytes.size() != int(source["bytes"]):
+			_on_keeper_foot_atlas_failed("invalid_size", team_id)
+			return
+		var image := ChessFootballR2AtlasLoader.decode_verified_webp(bytes, source, KeeperFootR2.ROOT)
+		_on_keeper_foot_atlas_ready(image, team_id, source)
+		if _keeper_foot_r2_failed:
+			return
+		print("FOOTBALL_KEEPER_FOOT_PCK_VERIFIED file=%s" % String(source["file"]))
 
 
 func _on_keeper_foot_atlas_failed(reason: String, team_id: int) -> void:
@@ -1597,12 +1606,19 @@ func _request_keeper_dive_atlases_from_r2() -> void:
 			if meta.is_empty():
 				continue
 			_keeper_dive_r2_requested[key] = true
-			var loader := ChessFootballR2AtlasLoader.new()
-			loader.name = "OptionalKeeperDive_%d_%s" % [team_id, action]
-			add_child(loader)
-			loader.atlas_ready.connect(_on_keeper_dive_atlas_ready.bind(team_id, action, meta))
-			loader.atlas_failed.connect(_on_keeper_dive_atlas_failed.bind(team_id, action))
-			loader.start(meta, ChessFootballKeeperDiveR2.ROOT)
+			var path := ChessFootballR2AtlasLoader.BUNDLED_ATLAS_DIR + String(meta["file"]) + ".bin"
+			if not FileAccess.file_exists(path):
+				_on_keeper_dive_atlas_failed("missing_bundle", team_id, action)
+				return
+			var bytes := FileAccess.get_file_as_bytes(path)
+			if bytes.size() != int(meta["bytes"]):
+				_on_keeper_dive_atlas_failed("invalid_size", team_id, action)
+				return
+			var image := ChessFootballR2AtlasLoader.decode_verified_webp(bytes, meta, ChessFootballKeeperDiveR2.ROOT)
+			_on_keeper_dive_atlas_ready(image, team_id, action, meta)
+			if _keeper_dive_r2_failed:
+				return
+			print("FOOTBALL_KEEPER_DIVE_PCK_VERIFIED file=%s" % String(meta["file"]))
 
 
 func _on_keeper_dive_atlas_ready(image: Image, team_id: int, action: String, meta: Dictionary) -> void:
