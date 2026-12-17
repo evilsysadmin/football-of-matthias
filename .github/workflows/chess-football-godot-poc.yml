@@ -2223,6 +2223,7 @@ jobs:
             cp "$source" "$dest/$(basename "$source").bin"
           done
           test "$(find "$dest" -maxdepth 1 -type f -name '*.bin' | wc -l)" -eq 20
+          python3 scripts/package_football_keeper_runtime.py
       - name: Export actual Godot Web build before publish
         shell: bash
         run: |
@@ -2241,6 +2242,7 @@ jobs:
           from check_football_dense_v1_r2 import EXPECTED as dense
           from verify_football_dense_direction_r2 import EXPECTED as directions
           from verify_football_fall_bundle import EXPECTED as falls
+          from package_football_keeper_runtime import active_entries
           path = Path("games/chess-football-godot/build/web/index.pck")
           if not 0 < path.stat().st_size <= MAX_PCK:
               raise ValueError("PCK size outside offline review bound")
@@ -2253,6 +2255,12 @@ jobs:
           for name in sorted(found):
               print("FOOTBALL_DENSE_PCK_VERIFIED", name, len(found[name]))
           print("FOOTBALL_DENSE_PCK_COMPLETE sheets=12 falls=2 activation=true")
+          keeper_pins = {digest: (name, dimensions) for name, (_, digest, dimensions) in active_entries().items()}
+          if keeper_pins:
+              found = find_pinned_webps(path.read_bytes(), keeper_pins)
+              for name in sorted(found):
+                  print("FOOTBALL_KEEPER_PCK_ATTESTED", name, len(found[name]))
+              print("FOOTBALL_KEEPER_PCK_COMPLETE sheets=" + str(len(found)))
           PY
       - uses: actions/setup-node@v4
         with:
