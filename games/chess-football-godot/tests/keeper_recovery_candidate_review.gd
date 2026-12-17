@@ -648,7 +648,7 @@ func _review_foot_followthrough(
 	sheet.blit_rect(legacy_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(TILE.x, 0))
 	var slot := 0
 	var serial := keeper.action_visual_serial
-	for tick in range(samples.back() + 1):
+	for tick in range(samples[samples.size() - 1] + 1):
 		if tick > 0:
 			keeper.advance_action_clock(1.0 / 60.0)
 			game.ball.tick_ball(1.0 / 60.0)
