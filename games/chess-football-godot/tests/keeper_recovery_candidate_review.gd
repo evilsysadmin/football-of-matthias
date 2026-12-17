@@ -407,7 +407,21 @@ func _initialize() -> void:
 # The normal presenter now consumes the actual selector after opt-in.
 # Unlike the earlier strips this does not change any quad or material by hand.
 func _review_native_foot_renderer(game: Node, presenter: ChessFootball3DPresenter, bank: Dictionary, output_dir: String) -> void:
-	var rows := {0: bank[TEAMS[0]]["foot"], 1: bank[TEAMS[1]]["foot"]}
+	# Verify the shipped manifest and decoder, not a second hand-built row.
+	var loader = preload("res://scripts/football_keeper_foot_r2.gd")
+	var active: Dictionary = loader.active_bank()
+	assert(active.size() == 2)
+	var rows := {}
+	for team_id in range(2):
+		var source: Dictionary = active[team_id]
+		var raw := FileAccess.get_file_as_bytes(OS.get_environment("FOOTBALL_KEEPER_RECOVERY_REVIEW_DIR").path_join(String(source["file"])))
+		assert(raw.size() == int(source["bytes"]))
+		var image := ChessFootballR2AtlasLoader.decode_verified_webp(raw, source, loader.ROOT)
+		var frames: Array[Texture2D] = loader.frames_from_verified_image(image, source)
+		assert(frames.size() == 4)
+		for index in range(4):
+			assert(frames[index].get_image().get_data() == bank[TEAMS[team_id]]["foot"][index].get_image().get_data())
+		rows[team_id] = frames
 	var viewport := game.get_viewport() as Viewport
 	var camera := viewport.get_camera_3d()
 	var previous: Footballer = game.controlled

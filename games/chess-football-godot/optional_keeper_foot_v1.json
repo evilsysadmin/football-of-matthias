@@ -1,0 +1,93 @@
+{
+  "status": "active",
+  "enabled": true,
+  "cell": {
+    "width": 160,
+    "height": 144
+  },
+  "columns": 4,
+  "rows": 1,
+  "footline": 130,
+  "ball_baked": false,
+  "shadow_baked": false,
+  "notes": "XI post-contact foot distribution, paired admission. No preparation or physical ball override.",
+  "sequences": {
+    "ground": [
+      0,
+      2,
+      3
+    ],
+    "lifted": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "entries": [
+    {
+      "team": "fc_matthias",
+      "file": "fc_matthias_keeper_foot_distribution_candidate_v1.webp",
+      "bytes": 37062,
+      "sha256": "a34a1efcffd8ea729fd544c1821d76b14783ac96e79efec6848b528d73b9b769",
+      "frame_bounds": [
+        [
+          33,
+          22,
+          138,
+          130
+        ],
+        [
+          26,
+          19,
+          136,
+          130
+        ],
+        [
+          34,
+          21,
+          121,
+          130
+        ],
+        [
+          52,
+          19,
+          108,
+          130
+        ]
+      ]
+    },
+    {
+      "team": "real_enroque",
+      "file": "real_enroque_keeper_foot_distribution_candidate_v1.webp",
+      "bytes": 35984,
+      "sha256": "b3a5d6e3e796cc7763b47e0621c8e8aa405a9bfbca86e311a3e8b3a199f5e520",
+      "frame_bounds": [
+        [
+          33,
+          21,
+          138,
+          130
+        ],
+        [
+          26,
+          20,
+          136,
+          130
+        ],
+        [
+          34,
+          21,
+          121,
+          130
+        ],
+        [
+          52,
+          17,
+          108,
+          130
+        ]
+      ]
+    }
+  ]
+}

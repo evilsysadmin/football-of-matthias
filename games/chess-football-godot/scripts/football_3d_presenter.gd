@@ -3,8 +3,12 @@ extends Node3D
 
 const DenseRunBank = preload("res://scripts/football_dense_run_bank.gd")
 const KeeperDistributionArt = preload("res://scripts/football_keeper_distribution_art.gd")
+const KeeperFootR2 = preload("res://scripts/football_keeper_foot_r2.gd")
 const KEEPER_FOOT_REVIEW_ANIMATION := &"keeper_foot_review"
 var _keeper_foot_review_installed := false
+var _keeper_foot_r2_requested := false
+var _keeper_foot_r2_failed := false
+var _keeper_foot_r2_pending: Dictionary = {}
 const WORLD_SCALE := ChessFootballMath.PITCH_WORLD_SCALE
 const GOAL_POST_HEIGHT := 1.50
 # Presentation-only grass runoff beyond the near sideline. The camera now
@@ -1463,11 +1467,57 @@ func _apply_verified_tackle_frames(
 
 
 
-# Native review opt-in only. The caller supplies SHA-verified crops from
-# the existing paired review manifests. No runtime network activation.
-# Preflight both isolated driver banks before mutating either one.
+# Native fixtures use the same paired installer as the verified Web loader.
 func install_keeper_foot_review_bank(rows: Dictionary) -> bool:
-	if OS.has_feature("web") or _keeper_foot_review_installed or not is_instance_valid(match_node) or match_node.match_team_size != 11:
+	if OS.has_feature("web"):
+		return false
+	return _install_keeper_foot_bank(rows)
+
+
+func _request_keeper_foot_atlases_from_r2() -> void:
+	if not OS.has_feature("web") or match_node.match_team_size != 11 or _keeper_foot_r2_requested:
+		return
+	_keeper_foot_r2_requested = true
+	var bank := KeeperFootR2.active_bank()
+	if bank.size() != 2:
+		return
+	for team_id in range(2):
+		var source: Dictionary = bank[team_id]
+		var loader := ChessFootballR2AtlasLoader.new()
+		loader.name = "KeeperFoot_%d" % team_id
+		add_child(loader)
+		loader.atlas_ready.connect(_on_keeper_foot_atlas_ready.bind(team_id, source))
+		loader.atlas_failed.connect(_on_keeper_foot_atlas_failed.bind(team_id))
+		loader.start(source, KeeperFootR2.ROOT)
+
+
+func _on_keeper_foot_atlas_failed(reason: String, team_id: int) -> void:
+	_keeper_foot_r2_failed = true
+	_keeper_foot_r2_pending.clear()
+	print("FOOTBALL_KEEPER_FOOT_FALLBACK team=%d reason=%s" % [team_id, reason])
+
+
+func _on_keeper_foot_atlas_ready(image: Image, team_id: int, source: Dictionary) -> void:
+	if _keeper_foot_r2_failed or _keeper_foot_review_installed:
+		return
+	var rows := KeeperFootR2.frames_from_verified_image(image, source)
+	if rows.size() != 4:
+		_on_keeper_foot_atlas_failed("invalid_geometry", team_id)
+		return
+	_keeper_foot_r2_pending[team_id] = rows
+
+
+func _flush_pending_keeper_foot_atlases() -> void:
+	if _keeper_foot_r2_failed or _keeper_foot_r2_pending.size() != 2:
+		return
+	if _install_keeper_foot_bank(_keeper_foot_r2_pending):
+		_keeper_foot_r2_pending.clear()
+		print("FOOTBALL_KEEPER_FOOT_LIVE_INSTALLED clubs=2 frames=4")
+
+
+# Preflight both isolated driver banks before mutating either one.
+func _install_keeper_foot_bank(rows: Dictionary) -> bool:
+	if _keeper_foot_review_installed or not is_instance_valid(match_node) or match_node.match_team_size != 11:
 		return false
 	if rows.size() != 2 or match_node.teams.size() != 2 or match_node.ball == null:
 		return false
@@ -1507,9 +1557,8 @@ func install_keeper_foot_review_bank(rows: Dictionary) -> bool:
 	return true
 
 
-# Read-only candidate pose lookup. The live renderer deliberately does
-# not consume preparation poses yet. Native review can opt into a complete
-# paired post-contact bank, independently of unfinished held-ball art.
+# The paired post-contact bank consumes this selector in Web and native.
+# Preparation remains separate; never modify held-ball position here.
 func keeper_distribution_art_pose(player: Footballer) -> Dictionary:
 	if not is_instance_valid(match_node) or not is_instance_valid(player) or match_node.match_team_size != 11:
 		return {}
@@ -1851,6 +1900,7 @@ func setup(p_match: Node) -> void:
 	sync_presentation(1.0, "broadcast")
 	# Render approved XI atlases as real textured 3D meshes.
 	_build_xi_quad_bodies()
+	_request_keeper_foot_atlases_from_r2()
 	# Real exported XI game: verify and install both clubs before the
 	# first rendered frame. The explicit localhost legacy preview is
 	# retained for its existing regression tests, not public users.
@@ -3621,6 +3671,8 @@ func sync_presentation(delta: float, mode: String) -> void:
 		_flush_pending_throw_in_atlases()
 	if not _keeper_catch_r2_pending.is_empty():
 		_flush_pending_keeper_catch_atlases()
+	if not _keeper_foot_r2_pending.is_empty():
+		_flush_pending_keeper_foot_atlases()
 	for team in match_node.teams:
 		for player in team:
 			var key: int = int(player.get_instance_id())

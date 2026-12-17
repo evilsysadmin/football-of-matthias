@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'games/chess-football-godot/tests/keeper_recovery_candidate*'
+      - 'games/chess-football-godot/scripts/football_keeper_foot_r2.gd'
+      - 'games/chess-football-godot/optional_keeper_foot_v1.json'
       - 'scripts/verify_football_keeper_recovery_r2.py'
       - 'scripts/compose_football_keeper_recovery_review.py'
       - '.github/workflows/football-keeper-recovery-review.yml'
