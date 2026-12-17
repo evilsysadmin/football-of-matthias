@@ -3,6 +3,12 @@ extends Node3D
 
 const DenseRunBank = preload("res://scripts/football_dense_run_bank.gd")
 const KeeperDistributionArt = preload("res://scripts/football_keeper_distribution_art.gd")
+const KeeperFootR2 = preload("res://scripts/football_keeper_foot_r2.gd")
+const KEEPER_FOOT_REVIEW_ANIMATION := &"keeper_foot_review"
+var _keeper_foot_review_installed := false
+var _keeper_foot_r2_requested := false
+var _keeper_foot_r2_failed := false
+var _keeper_foot_r2_pending: Dictionary = {}
 const WORLD_SCALE := ChessFootballMath.PITCH_WORLD_SCALE
 const GOAL_POST_HEIGHT := 1.50
 # Presentation-only grass runoff beyond the near sideline. The camera now
@@ -1461,8 +1467,107 @@ func _apply_verified_tackle_frames(
 
 
 
-# Read-only candidate pose lookup. The live renderer deliberately does
-# not consume this until the complete candidate bank is admitted.
+# Native fixtures use the same paired installer as the verified Web loader.
+func install_keeper_foot_review_bank(rows: Dictionary) -> bool:
+	if OS.has_feature("web"):
+		return false
+	return _install_keeper_foot_bank(rows)
+
+
+func _request_keeper_foot_atlases_from_r2() -> void:
+	if not OS.has_feature("web") or match_node.match_team_size != 11 or _keeper_foot_r2_requested:
+		return
+	_keeper_foot_r2_requested = true
+	var bank := KeeperFootR2.active_bank()
+	if bank.size() != 2:
+		return
+	# The exported PCK contains the exact R2 bytes verified at build time.
+	# Avoid browser cross-origin fetches entirely, including CI localhost.
+	for team_id in range(2):
+		var source: Dictionary = bank[team_id]
+		var path := ChessFootballR2AtlasLoader.BUNDLED_ATLAS_DIR + String(source["file"]) + ".bin"
+		if not FileAccess.file_exists(path):
+			_on_keeper_foot_atlas_failed("missing_bundle", team_id)
+			return
+		var bytes := FileAccess.get_file_as_bytes(path)
+		if bytes.size() != int(source["bytes"]):
+			_on_keeper_foot_atlas_failed("invalid_size", team_id)
+			return
+		var image := ChessFootballR2AtlasLoader.decode_verified_webp(bytes, source, KeeperFootR2.ROOT)
+		_on_keeper_foot_atlas_ready(image, team_id, source)
+		if _keeper_foot_r2_failed:
+			return
+		print("FOOTBALL_KEEPER_FOOT_PCK_VERIFIED file=%s" % String(source["file"]))
+
+
+func _on_keeper_foot_atlas_failed(reason: String, team_id: int) -> void:
+	_keeper_foot_r2_failed = true
+	_keeper_foot_r2_pending.clear()
+	print("FOOTBALL_KEEPER_FOOT_FALLBACK team=%d reason=%s" % [team_id, reason])
+
+
+func _on_keeper_foot_atlas_ready(image: Image, team_id: int, source: Dictionary) -> void:
+	if _keeper_foot_r2_failed or _keeper_foot_review_installed:
+		return
+	var rows := KeeperFootR2.frames_from_verified_image(image, source)
+	if rows.size() != 4:
+		_on_keeper_foot_atlas_failed("invalid_geometry", team_id)
+		return
+	_keeper_foot_r2_pending[team_id] = rows
+
+
+func _flush_pending_keeper_foot_atlases() -> void:
+	if _keeper_foot_r2_failed or _keeper_foot_r2_pending.size() != 2:
+		return
+	if _install_keeper_foot_bank(_keeper_foot_r2_pending):
+		_keeper_foot_r2_pending.clear()
+		print("FOOTBALL_KEEPER_FOOT_LIVE_INSTALLED clubs=2 frames=4")
+
+
+# Preflight both isolated driver banks before mutating either one.
+func _install_keeper_foot_bank(rows: Dictionary) -> bool:
+	if _keeper_foot_review_installed or not is_instance_valid(match_node) or match_node.match_team_size != 11:
+		return false
+	if rows.size() != 2 or match_node.teams.size() != 2 or match_node.ball == null:
+		return false
+	var carrier: Footballer = match_node.ball.carrier
+	if carrier != null and carrier.role == "keeper":
+		return false
+	var banks: Array[SpriteFrames] = []
+	for team_id in range(2):
+		var frames: Variant = rows.get(team_id)
+		if not frames is Array or frames.size() != 4:
+			return false
+		for texture in frames:
+			if not texture is Texture2D or texture.get_size() != Vector2(160, 144):
+				return false
+		var target: AnimatedSprite3D = null
+		for player: Footballer in match_node.teams[team_id]:
+			if player.role != "keeper":
+				continue
+			if target != null or player.keeper_save_active() or player.keeper_hold_active() or player.action_lock_seconds > 0.0:
+				return false
+			target = player_sprites.get(player.get_instance_id()) as AnimatedSprite3D
+			if target == null:
+				return false
+		if target == null or target.sprite_frames == null:
+			return false
+		if banks.has(target.sprite_frames) or target.sprite_frames.has_animation(KEEPER_FOOT_REVIEW_ANIMATION):
+			return false
+		banks.append(target.sprite_frames)
+	for team_id in range(2):
+		var bank := banks[team_id]
+		bank.add_animation(KEEPER_FOOT_REVIEW_ANIMATION)
+		bank.set_animation_loop(KEEPER_FOOT_REVIEW_ANIMATION, false)
+		for texture in rows[team_id]:
+			bank.add_frame(KEEPER_FOOT_REVIEW_ANIMATION, texture)
+		_tonal_view_gain_for(bank, KEEPER_FOOT_REVIEW_ANIMATION)
+	_keeper_foot_review_installed = true
+	return true
+
+
+# The paired post-contact bank consumes this selector in Web and native.
+# Preparation remains separate; never modify held-ball position here.
 func keeper_distribution_art_pose(player: Footballer) -> Dictionary:
 	if not is_instance_valid(match_node) or not is_instance_valid(player) or match_node.match_team_size != 11:
 		return {}
@@ -1804,6 +1909,7 @@ func setup(p_match: Node) -> void:
 	sync_presentation(1.0, "broadcast")
 	# Render approved XI atlases as real textured 3D meshes.
 	_build_xi_quad_bodies()
+	_request_keeper_foot_atlases_from_r2()
 	# Real exported XI game: verify and install both clubs before the
 	# first rendered frame. The explicit localhost legacy preview is
 	# retained for its existing regression tests, not public users.
@@ -3574,6 +3680,8 @@ func sync_presentation(delta: float, mode: String) -> void:
 		_flush_pending_throw_in_atlases()
 	if not _keeper_catch_r2_pending.is_empty():
 		_flush_pending_keeper_catch_atlases()
+	if not _keeper_foot_r2_pending.is_empty():
+		_flush_pending_keeper_foot_atlases()
 	for team in match_node.teams:
 		for player in team:
 			var key: int = int(player.get_instance_id())
@@ -3761,7 +3869,16 @@ func sync_presentation(delta: float, mode: String) -> void:
 				if key == _throw_follow_key and _throw_follow_remaining > 0.0 and player.velocity.length_squared() < 1.0 and player.action_lock_seconds <= 0.0:
 					throw_frame = 6 if _throw_follow_remaining > 0.09 else 7
 				var authored_throw := throw_frame >= 0 and sprite.sprite_frames.has_animation(ChessFootballThrowInR2.ANIMATION)
-				if authored_throw:
+				var foot_review_pose: Dictionary = {}
+				if _keeper_foot_review_installed and player.role == "keeper" and sprite.sprite_frames.has_animation(KEEPER_FOOT_REVIEW_ANIMATION):
+					foot_review_pose = keeper_distribution_art_pose(player)
+				var authored_foot: bool = foot_review_pose.get("bank") == "foot"
+				if authored_foot:
+					if sprite.animation != KEEPER_FOOT_REVIEW_ANIMATION:
+						sprite.play(KEEPER_FOOT_REVIEW_ANIMATION)
+						sprite.pause()
+					sprite.frame = int(foot_review_pose["frame"])
+				elif authored_throw:
 					if sprite.animation != ChessFootballThrowInR2.ANIMATION:
 						sprite.play(ChessFootballThrowInR2.ANIMATION)
 						sprite.pause()
@@ -3811,6 +3928,10 @@ func sync_presentation(delta: float, mode: String) -> void:
 					sprite.flip_h = player.visual.flip_h != alternate_leg
 					if not keeper_dive_pose.is_empty():
 						sprite.flip_h = bool(keeper_dive_pose["mirrored"])
+					if authored_foot:
+						# spin_direction is latched at actual ball.release, not
+						# current velocity after a bounce or deflection.
+						sprite.flip_h = match_node.ball.spin_direction < 0.0
 				else:
 					# The feint has two opposed boot plants. The R2 lateral
 					# pose used for front/diagonal XI turns previously showed
@@ -3907,7 +4028,7 @@ func sync_presentation(delta: float, mode: String) -> void:
 					and _keeper_roll_review_grips.has(key)
 					and 1.0 - player.keeper_save_ratio() >= 2.5 / 8.0
 				)
-				var skip_depth: bool = not (catching_ball or reviewing_roll)
+				var skip_depth: bool = not (catching_ball or reviewing_roll or sprite.animation == KEEPER_FOOT_REVIEW_ANIMATION)
 				if canvas.no_depth_test != skip_depth:
 					canvas.no_depth_test = skip_depth
 				var source_frame: Texture2D = _xi_frame_texture(player, sprite)
@@ -5380,7 +5501,7 @@ func _sync_player_secondary_motion(
 		stretch_x = 1.00
 		stretch_y = 1.01
 		tilt_degrees = -facing_sign * 12.0
-	elif animation_name in ["shoot_ground", "shoot_power", "shoot_chip", "shoot_finesse"]:
+	elif animation_name in ["shoot_ground", "shoot_power", "shoot_chip", "shoot_finesse", String(KEEPER_FOOT_REVIEW_ANIMATION)]:
 		# A reviewed kick row supplies the body lean and planted foot.
 		bob = 0.0
 		lateral_sway = 0.0

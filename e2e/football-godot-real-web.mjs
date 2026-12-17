@@ -1080,6 +1080,21 @@ try {
     throw new Error('Expected ten SHA-verified bundled V5/dense sheets and zero runtime failures: ' + JSON.stringify([...bundled]) + ' ' + failures.slice(0, 8).join('; '));
   }
   console.log('FOOTBALL_XI_BUNDLED_ATLASES_OK sheets=' + bundled.size);
+  const keeperFootFiles = new Set(messages.flatMap(message => {
+    const match = message.match(/FOOTBALL_KEEPER_FOOT_PCK_VERIFIED file=([a-z0-9_]+\.webp)/);
+    return match ? [match[1]] : [];
+  }));
+  if (process.env.FOOTBALL_CI_KEEPER_R2_BRIDGE === '1') {
+    for (const team of ['fc_matthias', 'real_enroque']) {
+      if (!keeperFootFiles.has(team + '_keeper_foot_distribution_candidate_v1.webp')) {
+        throw new Error('Missing keeper foot PCK verification for ' + team);
+      }
+    }
+    if (!messages.some(message => message.includes('FOOTBALL_KEEPER_FOOT_LIVE_INSTALLED clubs=2 frames=4'))) {
+      throw new Error('Actual XI Web keeper foot bank was not installed');
+    }
+    console.log('FOOTBALL_XI_WEB_KEEPER_FOOT_INSTALLED_OK clubs=2');
+  }
   // Only AFTER the gameplay gate: an optional ReadPixels screenshot must
   // never block or invalidate the real input assertions.
   await page.screenshot({ path: resolve(output, 'real-web-xi-kickoff.png'), timeout: 4000 })

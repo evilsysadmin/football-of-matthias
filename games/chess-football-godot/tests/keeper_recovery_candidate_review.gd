@@ -381,6 +381,7 @@ func _initialize() -> void:
 		clock_captures += await _review_authoritative_render(game, presenter, keeper, bank[TEAMS[team_id]], output_dir)
 		keeper.global_position = original_pos
 		presenter.sync_presentation(0.0, "broadcast")
+	await _review_native_foot_renderer(game, presenter, bank, output_dir)
 	assert(captures == 40 and game.score == score_before and game.match_seconds == time_before)
 	assert(roll_captures == 40)
 	assert(clock_captures == 128)
@@ -401,6 +402,122 @@ func _initialize() -> void:
 	print("FOOTBALL_KEEPER_RECOVERY_REVIEW_OK captures=40 held_only=true disabled=true")
 	print("FOOTBALL_KEEPER_ROLL_SEAM_REVIEW_OK captures=40 save_clock_sampled=true provisional=true")
 	quit(0)
+
+
+# The normal presenter now consumes the actual selector after opt-in.
+# Unlike the earlier strips this does not change any quad or material by hand.
+func _review_native_foot_renderer(game: Node, presenter: ChessFootball3DPresenter, bank: Dictionary, output_dir: String) -> void:
+	# Verify the shipped manifest and decoder, not a second hand-built row.
+	var loader = preload("res://scripts/football_keeper_foot_r2.gd")
+	var active: Dictionary = loader.active_bank()
+	assert(active.size() == 2)
+	var rows := {}
+	for team_id in range(2):
+		var source: Dictionary = active[team_id]
+		var raw := FileAccess.get_file_as_bytes(OS.get_environment("FOOTBALL_KEEPER_RECOVERY_REVIEW_DIR").path_join(String(source["file"])))
+		assert(raw.size() == int(source["bytes"]))
+		var image := ChessFootballR2AtlasLoader.decode_verified_webp(raw, source, loader.ROOT)
+		var frames: Array[Texture2D] = loader.frames_from_verified_image(image, source)
+		assert(frames.size() == 4)
+		for index in range(4):
+			assert(frames[index].get_image().get_data() == bank[TEAMS[team_id]]["foot"][index].get_image().get_data())
+		rows[team_id] = frames
+	var viewport := game.get_viewport() as Viewport
+	var camera := viewport.get_camera_3d()
+	var previous: Footballer = game.controlled
+	var saved_positions := {}
+	for club in game.teams:
+		for athlete: Footballer in club:
+			saved_positions[athlete] = athlete.global_position
+	for team_id in range(2):
+		var keeper: Footballer = game.teams[team_id][0]
+		keeper.advance_action_clock(keeper.action_lock_seconds + 1.0)
+		keeper.begin_keeper_hold(0.0)
+	game.ball.release(Vector2.RIGHT, 0.0)
+	assert(not presenter.install_keeper_foot_review_bank({0: rows[0]}))
+	assert(not presenter.install_keeper_foot_review_bank({0: rows[0], 1: []}))
+	for team_id in range(2):
+		var keeper: Footballer = game.teams[team_id][0]
+		var sprite: AnimatedSprite3D = presenter.player_sprites[keeper.get_instance_id()]
+		assert(not sprite.sprite_frames.has_animation(presenter.KEEPER_FOOT_REVIEW_ANIMATION))
+	game.ball.attach_to(game.teams[0][0])
+	assert(not presenter.install_keeper_foot_review_bank(rows))
+	game.ball.release(Vector2.RIGHT, 0.0)
+	assert(presenter.install_keeper_foot_review_bank(rows))
+	assert(not presenter.install_keeper_foot_review_bank(rows))
+	game._select_player(game.teams[0][1])
+	var sequences := 0
+	for team_id in range(2):
+		var keeper: Footballer = game.teams[team_id][0]
+		var direction := 1.0 if team_id == 0 else -1.0
+		var goal := ChessFootballMath.goal_center(1 - team_id, game.match_pitch)
+		var save_position := goal + Vector2(direction * 250.0, 0.0)
+		var outlet: Footballer = game.teams[team_id][1]
+		var key := int(keeper.get_instance_id())
+		var sprite: AnimatedSprite3D = presenter.player_sprites[key]
+		var quad: MeshInstance3D = presenter.xi_raster_meshes[key]
+		var material := quad.material_override as StandardMaterial3D
+		var proxy: Node3D = presenter.player_nodes[key]
+		for mode in ["broadcast", "tactical"]:
+			for kind in ["ground", "lifted"]:
+				game.ball.release(Vector2.RIGHT, 0.0)
+				for athlete: Footballer in saved_positions:
+					athlete.global_position = game.match_pitch.get_center() + Vector2(
+						(1.0 if athlete.team_id == 0 else -1.0) * (40.0 + 24.0 * float(athlete.squad_index)),
+						(float(athlete.squad_index) - 5.0) * 55.0)
+				keeper.global_position = save_position
+				keeper.advance_action_clock(keeper.action_lock_seconds + 1.0)
+				keeper.begin_keeper_hold(0.0)
+				if kind == "ground":
+					outlet.global_position = save_position + Vector2(direction * 250.0, 100.0)
+				game.ball.attach_to(keeper)
+				presenter.sync_presentation(8.0, mode)
+				assert(sprite.animation != presenter.KEEPER_FOOT_REVIEW_ANIMATION)
+				var physical: Vector2 = game.ball.global_position
+				var age: float = 0.0 if kind == "ground" else game.KEEPER_DISTRIBUTION_WAIT_SECONDS + 0.01
+				game.keeper_distribution_started_at[key] = game.match_seconds - age
+				game._update_keeper_ai(keeper, 0.0)
+				assert(game.ball.carrier == null and game.ball.global_position == physical and game.ball.keeper_distribution_for(keeper) == kind)
+				var samples := PackedInt32Array([0, 6, 14]) if kind == "ground" else PackedInt32Array([0, 6, 12, 20])
+				var expected := PackedInt32Array([0, 2, 3]) if kind == "ground" else PackedInt32Array([0, 1, 2, 3])
+				var sheet := Image.create(TILE.x * expected.size(), TILE.y, false, Image.FORMAT_RGBA8)
+				var slot := 0
+				for tick in range(samples[samples.size() - 1] + 1):
+					if tick > 0:
+						keeper.advance_action_clock(1.0 / 60.0)
+						game.ball.tick_ball(1.0 / 60.0)
+					var origin: Vector2 = game.ball.global_position
+					var height: float = game.ball.flight_height
+					var velocity: Vector2 = game.ball.velocity
+					presenter.sync_presentation(0.0 if tick == 0 else 1.0 / 60.0, mode)
+					assert(game.ball.carrier == null and game.ball.global_position == origin and game.ball.flight_height == height and game.ball.velocity == velocity)
+					assert(sprite.animation == presenter.KEEPER_FOOT_REVIEW_ANIMATION)
+					assert(sprite.flip_h == (direction < 0.0))
+					var selected := presenter.keeper_distribution_art_pose(keeper)
+					assert(sprite.frame == int(selected["frame"]) and material.albedo_texture == rows[team_id][sprite.frame])
+					assert(presenter.ball_shadow.visible and presenter.ball_node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+					assert(not material.no_depth_test)
+					if tick == samples[slot]:
+						assert(sprite.frame == expected[slot])
+						await process_frame
+						await RenderingServer.frame_post_draw
+						sheet.blit_rect(_clock_render_crop(viewport, camera, proxy), Rect2i(Vector2i.ZERO, TILE), Vector2i(slot * TILE.x, 0))
+						slot += 1
+						if slot == expected.size():
+							break
+				assert(slot == expected.size())
+				assert(sheet.save_png(output_dir.path_join("keeper-foot-native-renderer-%s-%s-%s.png" % [TEAMS[team_id], mode, kind])) == OK)
+				keeper.advance_action_clock(keeper.action_lock_seconds + 0.01)
+				presenter.sync_presentation(0.0, mode)
+				assert(sprite.animation != presenter.KEEPER_FOOT_REVIEW_ANIMATION)
+				sequences += 1
+	game.ball.release(Vector2.RIGHT, 0.0)
+	for athlete: Footballer in saved_positions:
+		athlete.global_position = saved_positions[athlete]
+	if previous != null:
+		game._select_player(previous)
+	assert(sequences == 8)
+	print("FOOTBALL_KEEPER_NATIVE_FOOT_RENDERER_OK sequences=8 paired=true no_manual_texture=true native_only=true")
 
 # Advance the real actor countdowns, then draw the selected verified candidate
 # on the existing XI raster. Never install it in the runtime SpriteFrames.
