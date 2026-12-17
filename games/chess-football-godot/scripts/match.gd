@@ -2296,7 +2296,7 @@ func _release_charged_pass() -> bool:
 	passer.play_action("pass", lerpf(0.58, 0.80, ratio))
 	if audio_fx != null:
 		audio_fx.play_pass()
-	ball.release(release_direction, power * passer.pass_power_multiplier())
+	ball.release(release_direction, power * passer.pass_power_multiplier(), 0.0, false, 0.0, not set_piece_active and not kickoff_active and not goal_restart_active)
 	var is_cutback_pass: bool = (
 		valid_target and match_team_size == 11 and directional
 		and passer.team_id == 0
@@ -2440,7 +2440,7 @@ func _release_charged_shot() -> void:
 	if style == "finesse":
 		curve = _xi_finesse_curve(controlled, target)
 		launch = _xi_finesse_launch_direction(origin, target, minf(power, ball.max_speed), lift, curve)
-	ball.release(launch, power, lift, true, curve)
+	ball.release(launch, power, lift, true, curve, not set_piece_active and not kickoff_active and not goal_restart_active)
 	_show_action_feedback(feedback)
 
 func _update_ai(delta: float) -> void:
@@ -4173,6 +4173,7 @@ func _update_keeper_ai(player: Footballer, delta: float) -> void:
 				ball.release(
 					outlet.global_position - player.global_position,
 					KEEPER_SHORT_PASS_POWER * player.pass_power_multiplier(),
+					0.0, false, 0.0, true,
 				)
 		else:
 			ball.release(
@@ -4181,7 +4182,7 @@ func _update_keeper_ai(player: Footballer, delta: float) -> void:
 					float(plan.get("clear_y", 0.0)),
 				),
 				KEEPER_CLEAR_POWER,
-				KEEPER_CLEAR_LIFT,
+				KEEPER_CLEAR_LIFT, false, 0.0, true,
 			)
 		keeper_distribution_started_at.erase(keeper_key)
 		return
@@ -4868,9 +4869,9 @@ func _pass_from(player: Footballer, input_direction: Vector2) -> void:
 	var target := _best_pass_target(player, input_direction)
 	if target == null:
 		var fallback := input_direction if input_direction.length_squared() > 0.001 else Vector2.RIGHT
-		ball.release(fallback, 470.0 * player.pass_power_multiplier())
+		ball.release(fallback, 470.0 * player.pass_power_multiplier(), 0.0, false, 0.0, not set_piece_active and not kickoff_active and not goal_restart_active)
 		return
-	ball.release(target.global_position - player.global_position, 540.0 * player.pass_power_multiplier())
+	ball.release(target.global_position - player.global_position, 540.0 * player.pass_power_multiplier(), 0.0, false, 0.0, not set_piece_active and not kickoff_active and not goal_restart_active)
 
 func _human_pass_aim_point(passer: Footballer, receiver: Footballer, power: float) -> Vector2:
 	var destination: Vector2 = receiver.global_position

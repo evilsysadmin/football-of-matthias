@@ -7,6 +7,11 @@ var carrier: Footballer = null
 # same footballer. The CPU uses it to avoid instant passing chains in XI.
 var possession_seconds: float = 0.0
 var last_touch_team_id: int = -1
+# Presentation provenance only: explicit committed XI keeper distribution.
+# Never infer a hand throw from lift or treat a tackle/loose-ball release
+# as a keeper action. Cleared by every subsequent release or possession.
+var keeper_distribution_kind: String = ""
+var keeper_distribution_actor_id: int = 0
 # Transient provenance for stadium reactions only. Gameplay ignores these.
 # Any possession or non-shot release clears it, so passes and rebounds cannot
 # masquerade as a close shot at the other goal line.
@@ -48,6 +53,8 @@ var contact_reclaim_block_player: Footballer = null
 var contact_reclaim_block_seconds: float = 0.0
 
 func attach_to(player: Footballer, preserve_contact: bool = false) -> void:
+	keeper_distribution_kind = ""
+	keeper_distribution_actor_id = 0
 	shot_curve_rate = 0.0
 	last_counted_shot_team = -1
 	last_release_was_shot = false
@@ -76,7 +83,9 @@ func attach_to(player: Footballer, preserve_contact: bool = false) -> void:
 		and player.role != "keeper"):
 		global_position = player.global_position + player.ball_anchor()
 
-func release(direction: Vector2, power: float, lift_velocity: float = 0.0, is_shot: bool = false, curve_rate: float = 0.0) -> void:
+func release(direction: Vector2, power: float, lift_velocity: float = 0.0, is_shot: bool = false, curve_rate: float = 0.0, keeper_distribution: bool = false) -> void:
+	keeper_distribution_kind = ""
+	keeper_distribution_actor_id = 0
 	# Tracking is sound-only and resets on every release, not just touches.
 	last_release_was_shot = is_shot
 	shot_flight_seconds = 0.0
@@ -108,6 +117,24 @@ func release(direction: Vector2, power: float, lift_velocity: float = 0.0, is_sh
 	velocity = dir * minf(power, max_speed)
 	flight_height = 0.0
 	vertical_velocity = maxf(0.0, lift_velocity)
+	if (
+		keeper_distribution and previous_carrier != null
+		and previous_carrier.role == "keeper"
+		and previous_carrier.match_pitch == FootballMatchFormation.ELEVEN_PITCH_RECT
+		and velocity.is_finite() and velocity.length_squared() > 0.0
+		and is_finite(vertical_velocity)
+	):
+		keeper_distribution_actor_id = int(previous_carrier.get_instance_id())
+		keeper_distribution_kind = "lifted" if vertical_velocity > 0.0 else "ground"
+
+# Read-only query for presentation. The action clock, rather than an
+# independent provenance timer, bounds any future release animation.
+func keeper_distribution_for(player: Footballer) -> String:
+	if player == null or carrier != null or keeper_distribution_actor_id != int(player.get_instance_id()):
+		return ""
+	if player.action_lock_seconds <= 0.0 or player.sent_off:
+		return ""
+	return keeper_distribution_kind
 
 # Called only by the match after a legal keeper-save geometry check.
 # A caught cross/pass or teammate's ball is not an opposition shot stop.
