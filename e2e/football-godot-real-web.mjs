@@ -1109,6 +1109,10 @@ try {
       throw new Error('Actual XI Web keeper dive bank was not installed');
     }
     console.log('FOOTBALL_XI_WEB_KEEPER_DIVE_INSTALLED_OK clubs=2 rows=8');
+    if (!messages.some(message => message.includes('FOOTBALL_KEEPER_RECOVERY_LIVE_INSTALLED clubs=2 rows=4'))) {
+      throw new Error('Actual XI Web keeper bridge and recovery bank was not installed');
+    }
+    console.log('FOOTBALL_XI_WEB_KEEPER_RECOVERY_INSTALLED_OK clubs=2 rows=4');
   }
   // Only AFTER the gameplay gate: an optional ReadPixels screenshot must
   // never block or invalidate the real input assertions.

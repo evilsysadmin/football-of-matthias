@@ -15,14 +15,17 @@ DEST = ROOT / "assets/players/runtime_atlases"
 
 def active_entries():
     result = {}
-    for family, columns in (("foot", 4), ("dive", 8)):
+    for family, columns in (("foot", 4), ("dive", 8), ("recovery", 8), ("bridge", 3)):
         meta = json.loads((ROOT / f"optional_keeper_{family}_v1.json").read_text())
         if meta["enabled"] is False:
             continue
         if meta["enabled"] is not True:
             raise ValueError("Invalid activation flag")
-        expected = ({f"{team}_keeper_foot_distribution_candidate_v1.webp" for team in TEAMS}
-                    if family == "foot" else
+        suffixes = {"foot": "_keeper_foot_distribution_candidate_v1.webp",
+                    "recovery": "_keeper_recovery_candidate_v1.webp",
+                    "bridge": "_keeper_roll_bridge_candidate_v2.webp"}
+        expected = ({f"{team}{suffixes[family]}" for team in TEAMS}
+                    if family in suffixes else
                     {f"{team}_keeper_{action}_v1.webp" for team in TEAMS for action in ACTIONS})
         entries = meta["entries"]
         if len(entries) != len(expected) or {e["file"] for e in entries} != expected:

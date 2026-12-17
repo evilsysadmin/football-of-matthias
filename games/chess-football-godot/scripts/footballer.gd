@@ -154,6 +154,7 @@ var xi_collision_guard_seconds: float = 0.0
 var xi_collision_push_direction: Vector2 = Vector2.ZERO
 var contact_sway_sign: float = 1.0
 var keeper_hold_seconds: float = 0.0
+var keeper_hold_total: float = 0.0 # Read-only presentation snapshot of the actual hold.
 var keeper_save_seconds: float = 0.0
 var keeper_save_total: float = 0.0
 var keeper_save_direction: float = 1.0
@@ -1026,6 +1027,7 @@ func contact_stun_ratio() -> float:
 
 func begin_keeper_hold(duration: float = 0.72) -> void:
 	keeper_hold_seconds = maxf(duration, 0.0)
+	keeper_hold_total = keeper_hold_seconds
 
 # Deterministic landing quality: high technique converts a demanding save
 # into a faster controlled recovery. No RNG or extra save range here.
