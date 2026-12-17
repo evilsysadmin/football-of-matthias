@@ -26,3 +26,9 @@ assert.ok(web.includes('node e2e/standalone.mjs'), 'actual staging build browser
 assert.match(manager, /name: Upload scouting UI screenshots\n        if: failure\(\) \|\| cancelled\(\)\n[\s\S]*?name: football-manager-scouting-ui/)
 assert.match(web, /if: always\(\)\n        with:\n          name: football-standalone-ui\n          path: \.artifacts\/standalone\//)
 console.log('football shared main CI staging notification and visual retention contracts: OK')
+
+// Verification jobs need checkout contents, not a persisted GitHub token.
+assert.equal((source.match(/persist-credentials: false/g) || []).length, 3)
+assert.equal((endurance.match(/persist-credentials: false/g) || []).length, 1)
+assert.match(manager, /timeout-minutes: 10\n/)
+assert.match(source.split('\n  required_gate:\n')[1], /timeout-minutes: 2\n/)
