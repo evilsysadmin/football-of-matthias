@@ -27,33 +27,6 @@ jobs:
           node-version: '22'
       - name: Install shared workspace and Chromium dependencies
         uses: ./.github/actions/install-web-dependencies
-      # Temporary draft-only bootstrap; remove before merging.
-      - name: Capture actual npm workspace lockfile
-        if: github.event_name == 'pull_request'
-        run: |
-          node --input-type=module <<'JS'
-          import fs from 'node:fs';
-          import assert from 'node:assert/strict';
-          const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'));
-          assert.equal(lock.lockfileVersion, 3);
-          assert.deepEqual(lock.packages[''].workspaces, ['frontend']);
-          for (const [name, entry] of Object.entries(lock.packages)) {
-            if (!name || name === 'frontend') continue;
-            if (entry.link) {
-              assert.equal(entry.resolved, 'frontend');
-              continue;
-            }
-            const url = new URL(entry.resolved);
-            assert.equal(url.origin, 'https://registry.npmjs.org');
-            assert.ok(!url.username && !url.password && !url.search && !url.hash);
-            assert.match(entry.integrity, /^sha512-/);
-          }
-          const data = JSON.stringify(lock);
-          const parts = Math.ceil(data.length / 1500);
-          for (let i = 0; i < parts; i++) {
-            console.log('FOOTBALL_LOCK_PART=' + (i + 1) + '/' + parts + ' ' + data.slice(i * 1500, (i + 1) * 1500));
-          }
-          JS
       - run: npm --prefix frontend test
       - name: Build manager frontend
         run: npm --prefix frontend run build

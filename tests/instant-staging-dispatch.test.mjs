@@ -32,3 +32,36 @@ assert.equal((source.match(/persist-credentials: false/g) || []).length, 3)
 assert.equal((endurance.match(/persist-credentials: false/g) || []).length, 1)
 assert.match(manager, /timeout-minutes: 10\n/)
 assert.match(source.split('\n  required_gate:\n')[1], /timeout-minutes: 2\n/)
+
+ // Both web jobs must consume the same committed workspace graph.
+const readRepo = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8')
+const lock = JSON.parse(readRepo('package-lock.json'))
+const root = JSON.parse(readRepo('package.json'))
+const frontend = JSON.parse(readRepo('frontend/package.json'))
+assert.equal(lock.lockfileVersion, 3)
+assert.equal(lock.name, root.name)
+assert.deepEqual(lock.packages[''].workspaces, root.workspaces)
+assert.equal(lock.packages.frontend.name, frontend.name)
+assert.equal(lock.packages.frontend.version, frontend.version)
+assert.deepEqual(lock.packages.frontend.dependencies, frontend.dependencies)
+assert.deepEqual(lock.packages.frontend.devDependencies, frontend.devDependencies)
+for (const [name, entry] of Object.entries(lock.packages)) {
+  if (!name || name === 'frontend') continue
+  if (entry.link) {
+    assert.equal(name, 'node_modules/' + frontend.name)
+    assert.equal(entry.resolved, 'frontend')
+    continue
+  }
+  const url = new URL(entry.resolved)
+  assert.equal(url.origin, 'https://registry.npmjs.org')
+  assert.ok(!url.username && !url.password && !url.search && !url.hash)
+  assert.match(entry.integrity, /^sha512-[A-Za-z0-9+/]+={0,2}$/)
+}
+const installer = readRepo('.github/actions/install-web-dependencies/action.yml')
+assert.ok(installer.includes('run: npx --yes "npm@$NPM_VERSION" ci --no-audit --no-fund'))
+assert.ok(installer.includes("hashFiles('package-lock.json')"))
+assert.ok(installer.includes("version=11.6.1"))
+assert.doesNotMatch(installer, /npm@\$NPM_VERSION" install/)
+assert.doesNotMatch(source, /FOOTBALL_LOCK_PART=/)
+assert.ok(manager.includes('uses: ./.github/actions/install-web-dependencies'))
+assert.ok(web.includes('uses: ./.github/actions/install-web-dependencies'))
