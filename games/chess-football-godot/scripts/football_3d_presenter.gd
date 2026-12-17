@@ -16,6 +16,9 @@ var _keeper_recovery_pending: Dictionary = {}
 var _keeper_recovery_installed := false
 var _keeper_recovery_actor_id := 0
 var _keeper_recovery_action_serial := -1
+var _keeper_roll_approach_actor_id := 0
+var _keeper_roll_approach_serial := -1
+var _keeper_roll_approach_start := Vector3.ZERO
 var _keeper_recovery_cast_suppressed := false
 const KEEPER_FOOT_REVIEW_ANIMATION := &"keeper_foot_review"
 var _keeper_foot_review_installed := false
@@ -3937,6 +3940,11 @@ func sync_presentation(delta: float, mode: String) -> void:
 			held_roll_pose = advisory
 			preparing_distribution = true
 	var preparing_ground: bool = preparing_distribution and held_roll_pose.get("ball_mode") == "ground"
+	var live_roll_approach: bool = holding_keeper != null and not preparing_distribution and held_roll_pose.get("bank") == "roll" and holding_keeper.keeper_save_active() and int(held_roll_pose.get("frame", 8)) < 3
+	var live_roll_save: bool = holding_keeper != null and not preparing_distribution and not held_roll_pose.is_empty() and holding_keeper.keeper_save_active()
+	if not live_roll_save:
+		_keeper_roll_approach_actor_id = 0
+		_keeper_roll_approach_serial = -1
 	for team in match_node.teams:
 		for player in team:
 			var key: int = int(player.get_instance_id())
@@ -4507,6 +4515,12 @@ func sync_presentation(delta: float, mode: String) -> void:
 				).limit_length(KEEPER_CATCH_START_REACH)
 				if _keeper_roll_review_grips.has(current_keeper_id):
 					_keeper_roll_review_start = keeper_catch_origin
+			if live_roll_save and (_keeper_roll_approach_actor_id != current_keeper_id or _keeper_roll_approach_serial != holding_keeper.action_visual_serial):
+				_keeper_roll_approach_actor_id = current_keeper_id
+				_keeper_roll_approach_serial = holding_keeper.action_visual_serial
+				# Keep the existing bounded starting reach, even if a save
+				# follows another possession without an intervening render.
+				_keeper_roll_approach_start = target + (ball_node.position - target).limit_length(KEEPER_CATCH_START_REACH)
 			var dive_before_catch := xi_keeper_dive_before_catch(
 				match_node.match_team_size, true,
 				_keeper_catch_r2_loaded.has(int(holding_keeper.team_id)),
@@ -4567,10 +4581,13 @@ func sync_presentation(delta: float, mode: String) -> void:
 			elif not held_roll_pose.is_empty():
 				var driver: AnimatedSprite3D = player_sprites.get(current_keeper_id)
 				var source: Dictionary = _keeper_recovery_sources[holding_keeper.team_id][String(held_roll_pose["bank"])]
+				var grip_frame := 3 if live_roll_approach else int(held_roll_pose["frame"])
 				var grip := ChessFootballKeeperDiveR2.projected_grip(camera, xi_raster_meshes.get(current_keeper_id),
-					source, int(held_roll_pose["frame"]), driver.flip_h, mode == "tactical", XI_BALL_VISUAL_RADIUS, XI_KEEPER_GRIP_CLEARANCE)
+					source, grip_frame, driver.flip_h, mode == "tactical", XI_BALL_VISUAL_RADIUS, XI_KEEPER_GRIP_CLEARANCE)
 				if not grip.is_empty():
-					ball_at = grip["ball"]
+					var contact: Vector3 = grip["ball"]
+					ball_at = _keeper_roll_approach_start.lerp(contact, KeeperRecoveryClock.approach_weight(
+						holding_keeper.keeper_save_seconds, holding_keeper.keeper_save_total)) if live_roll_approach else contact
 					keeper_catch_origin = ball_at
 					keeper_catch_elapsed = 0.0
 		else:

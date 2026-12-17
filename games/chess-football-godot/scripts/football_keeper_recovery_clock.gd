@@ -28,3 +28,12 @@ static func select_pose(save_left: float, save_total: float, hold_left: float,
 	var progress := clampf(1.0 - hold_left / budget, 0.0, 1.0)
 	return {"bank": "recovery", "frame": 1 + clampi(floori(progress * 4.0), 0, 3)}
 
+
+
+# The first annotated grip starts at cell 3, not its midpoint. Ease
+# from a single captured approach origin before then; exact grip from
+# the first contact frame onward. No render-delta accumulation.
+static func approach_weight(remaining: float, total: float) -> float:
+	if not is_finite(remaining) or not is_finite(total) or total <= 0.0 or remaining < 0.0 or remaining > total:
+		return 0.0
+	return smoothstep(0.0, 1.0, clampf((1.0 - remaining / total) * 8.0 / 3.0, 0.0, 1.0))

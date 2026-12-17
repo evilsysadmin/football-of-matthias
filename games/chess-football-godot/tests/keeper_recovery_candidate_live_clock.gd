@@ -10,6 +10,13 @@ static func select_pose(save_left: float, save_total: float, hold_left: float,
 static func self_test() -> void:
 	var total := 0.66
 	var hold := 0.80
+	var clock = preload("res://scripts/football_keeper_recovery_clock.gd")
+	assert(is_zero_approx(clock.approach_weight(total, total)))
+	assert(is_equal_approx(clock.approach_weight(total * (1.0 - 1.5 / 8.0), total), 0.5))
+	assert(is_equal_approx(clock.approach_weight(total * (1.0 - 3.0 / 8.0), total), 1.0))
+	assert(is_equal_approx(clock.approach_weight(0.0, total), 1.0))
+	assert(is_zero_approx(clock.approach_weight(-1.0, total)))
+	assert(is_zero_approx(clock.approach_weight(0.0, 0.0)))
 	assert(select_pose(total, total, hold, hold, "roll", true) == {"bank": "roll", "frame": 0})
 	for slot in range(5):
 		var cell := 3.0 + (float(slot) + 0.5) * 2.0 / 5.0
