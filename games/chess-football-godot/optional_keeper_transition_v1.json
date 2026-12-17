@@ -1,0 +1,77 @@
+{
+  "status": "active",
+  "enabled": true,
+  "cell": {
+    "width": 160,
+    "height": 144
+  },
+  "columns": 2,
+  "rows": 1,
+  "footline": 130,
+  "ball_baked": false,
+  "shadow_baked": false,
+  "grip_px": [
+    [
+      109.5,
+      118.5
+    ],
+    null
+  ],
+  "notes": "Advisory presentation only during existing 140ms CPU hold/deadline. Never delay actual release. No baked ball or shadow.",
+  "entries": [
+    {
+      "team": "fc_matthias",
+      "file": "fc_matthias_keeper_foot_transition_candidate_v1.webp",
+      "bytes": 18558,
+      "sha256": "0f8c6ea61c334c35996cc099681598eb661f2440af0673ef5bdcc7299b85fd9b",
+      "frame_bounds": [
+        [
+          57,
+          51,
+          122,
+          130
+        ],
+        [
+          23,
+          36,
+          110,
+          130
+        ]
+      ],
+      "grip_px": [
+        [
+          109.5,
+          118.5
+        ],
+        null
+      ]
+    },
+    {
+      "team": "real_enroque",
+      "file": "real_enroque_keeper_foot_transition_candidate_v1.webp",
+      "bytes": 17612,
+      "sha256": "62596cfcbfc5ff3f18c7101232a77538ebcc0718a5cc23b68700eb8d78691d35",
+      "frame_bounds": [
+        [
+          57,
+          51,
+          122,
+          130
+        ],
+        [
+          23,
+          36,
+          110,
+          130
+        ]
+      ],
+      "grip_px": [
+        [
+          109.5,
+          118.5
+        ],
+        null
+      ]
+    }
+  ]
+}

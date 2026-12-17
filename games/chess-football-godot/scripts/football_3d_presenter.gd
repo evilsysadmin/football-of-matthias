@@ -7,6 +7,10 @@ const KeeperFootR2 = preload("res://scripts/football_keeper_foot_r2.gd")
 const KeeperRecoveryClock = preload("res://scripts/football_keeper_recovery_clock.gd")
 const KEEPER_BRIDGE_ANIMATION := &"keeper_dive_bridge"
 const KEEPER_RECOVERY_ANIMATION := &"keeper_dive_recovery"
+const KEEPER_TRANSITION_ANIMATION := &"keeper_dive_transition"
+var _keeper_preparation_pending: Dictionary = {}
+var _keeper_preparation_sources: Dictionary = {}
+var _keeper_preparation_installed := false
 var _keeper_recovery_sources: Dictionary = {}
 var _keeper_recovery_pending: Dictionary = {}
 var _keeper_recovery_installed := false
@@ -1682,6 +1686,66 @@ func _flush_keeper_recovery_bank() -> void:
 	print("FOOTBALL_KEEPER_RECOVERY_LIVE_INSTALLED clubs=2 rows=4")
 
 
+# Optional paired lowering/ready bank. Its failure leaves the already
+# working recovery and post-contact art intact.
+func _load_keeper_preparation_bank(directory: String, bundled: bool) -> bool:
+	if _keeper_preparation_installed or not _keeper_preparation_pending.is_empty():
+		return false
+	var active := KeeperFootR2.active_family("res://optional_keeper_transition_v1.json", "_keeper_foot_transition_candidate_v1.webp", 2)
+	if active.size() != 2:
+		return false
+	var pending := {}
+	for team_id in range(2):
+		var source: Dictionary = active[team_id]
+		var path := directory.path_join(String(source["file"]) + (".bin" if bundled else ""))
+		if not FileAccess.file_exists(path):
+			return false
+		var raw := FileAccess.get_file_as_bytes(path)
+		if raw.size() != int(source["bytes"]):
+			return false
+		var image := ChessFootballR2AtlasLoader.decode_verified_webp(raw, source, KeeperFootR2.ROOT)
+		var frames := KeeperFootR2.frames_from_verified_image(image, source)
+		if frames.size() != 2:
+			return false
+		var anchors: Array = source["grip_px"]
+		anchors.resize(8)
+		pending[team_id] = frames
+		print("FOOTBALL_KEEPER_PREPARATION_BYTES_VERIFIED file=%s" % String(source["file"]))
+	_keeper_preparation_pending = pending
+	_keeper_preparation_sources = active
+	return true
+
+
+func _flush_keeper_preparation_bank() -> void:
+	if not _keeper_recovery_installed or not _keeper_foot_review_installed or _keeper_preparation_installed or _keeper_preparation_pending.size() != 2:
+		return
+	if match_node.ball.carrier != null and match_node.ball.carrier.role == "keeper":
+		return
+	var banks: Array[SpriteFrames] = []
+	for team_id in range(2):
+		var target: AnimatedSprite3D = null
+		for player: Footballer in match_node.teams[team_id]:
+			if player.role != "keeper":
+				continue
+			if target != null or player.keeper_save_active() or player.keeper_hold_active() or player.action_lock_seconds > 0.0:
+				return
+			target = player_sprites.get(player.get_instance_id()) as AnimatedSprite3D
+		if target == null or target.sprite_frames == null or banks.has(target.sprite_frames) or target.sprite_frames.has_animation(KEEPER_TRANSITION_ANIMATION):
+			return
+		banks.append(target.sprite_frames)
+	for team_id in range(2):
+		var bank := banks[team_id]
+		bank.add_animation(KEEPER_TRANSITION_ANIMATION)
+		bank.set_animation_loop(KEEPER_TRANSITION_ANIMATION, false)
+		for texture in _keeper_preparation_pending[team_id]:
+			bank.add_frame(KEEPER_TRANSITION_ANIMATION, texture)
+		_tonal_view_gain_for(bank, KEEPER_TRANSITION_ANIMATION)
+		_keeper_recovery_sources[team_id]["transition"] = _keeper_preparation_sources[team_id]
+	_keeper_preparation_installed = true
+	_keeper_preparation_pending.clear()
+	print("FOOTBALL_KEEPER_PREPARATION_LIVE_INSTALLED clubs=2 rows=2")
+
+
 func _keeper_recovery_pose(keeper: Footballer) -> Dictionary:
 	if not _keeper_recovery_installed or keeper == null or keeper.sent_off or keeper.xi_collision_down_seconds > 0.0 or match_node.set_piece_active or match_node.kickoff_active or match_node.goal_restart_active:
 		_keeper_recovery_actor_id = 0
@@ -2086,6 +2150,7 @@ func setup(p_match: Node) -> void:
 	_request_keeper_foot_atlases_from_r2()
 	if OS.has_feature("web") and match_node.match_team_size == 11:
 		_load_keeper_recovery_bank(ChessFootballR2AtlasLoader.BUNDLED_ATLAS_DIR, true)
+		_load_keeper_preparation_bank(ChessFootballR2AtlasLoader.BUNDLED_ATLAS_DIR, true)
 	# Real exported XI game: verify and install both clubs before the
 	# first rendered frame. The explicit localhost legacy preview is
 	# retained for its existing regression tests, not public users.
@@ -3862,7 +3927,16 @@ func sync_presentation(delta: float, mode: String) -> void:
 		_flush_pending_keeper_dive_atlases()
 	if not _keeper_recovery_pending.is_empty():
 		_flush_keeper_recovery_bank()
+	if not _keeper_preparation_pending.is_empty():
+		_flush_keeper_preparation_bank()
 	var held_roll_pose := _keeper_recovery_pose(holding_keeper)
+	var preparing_distribution := false
+	if _keeper_preparation_installed and holding_keeper != null:
+		var advisory := keeper_distribution_art_pose(holding_keeper)
+		if advisory.get("bank") in ["recovery", "transition"]:
+			held_roll_pose = advisory
+			preparing_distribution = true
+	var preparing_ground: bool = preparing_distribution and held_roll_pose.get("ball_mode") == "ground"
 	for team in match_node.teams:
 		for player in team:
 			var key: int = int(player.get_instance_id())
@@ -4062,6 +4136,8 @@ func sync_presentation(delta: float, mode: String) -> void:
 						animation = KEEPER_BRIDGE_ANIMATION
 					elif family == "recovery":
 						animation = KEEPER_RECOVERY_ANIMATION
+					elif family == "transition":
+						animation = KEEPER_TRANSITION_ANIMATION
 					if sprite.animation != animation:
 						sprite.play(animation)
 						sprite.pause()
@@ -4122,7 +4198,7 @@ func sync_presentation(delta: float, mode: String) -> void:
 					if not keeper_dive_pose.is_empty():
 						sprite.flip_h = bool(keeper_dive_pose["mirrored"])
 					if authored_recovery:
-						sprite.flip_h = player.keeper_save_direction < 0.0
+						sprite.flip_h = player.team_id == 1 if preparing_distribution else player.keeper_save_direction < 0.0
 					if authored_foot:
 						# spin_direction is latched at actual ball.release, not
 						# current velocity after a bounce or deflection.
@@ -4482,7 +4558,13 @@ func sync_presentation(delta: float, mode: String) -> void:
 				)
 				ball_at = keeper_catch_origin.lerp(target, progress)
 				grip_progress = progress
-			if not held_roll_pose.is_empty():
+			if preparing_ground:
+				# This is only the visual deposit. The ball remains possessed
+				# until the existing AI releases it, and starts at its real origin.
+				ball_at = world_to_stage(match_node.ball.global_position, ground_center_y)
+				keeper_catch_origin = ball_at
+				keeper_catch_elapsed = 0.0
+			elif not held_roll_pose.is_empty():
 				var driver: AnimatedSprite3D = player_sprites.get(current_keeper_id)
 				var source: Dictionary = _keeper_recovery_sources[holding_keeper.team_id][String(held_roll_pose["bank"])]
 				var grip := ChessFootballKeeperDiveR2.projected_grip(camera, xi_raster_meshes.get(current_keeper_id),
@@ -4563,7 +4645,7 @@ func sync_presentation(delta: float, mode: String) -> void:
 		ball_node.position = ball_at + dribble_ball_offset
 		_sync_ball_visual_roll(delta)
 		_sync_keeper_catch_hands(holding_keeper if held_roll_pose.is_empty() else null, ball_at, grip_progress)
-		if not held_roll_pose.is_empty():
+		if not held_roll_pose.is_empty() and not preparing_ground:
 			ball_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_keeper_recovery_cast_suppressed = true
 		elif _keeper_recovery_cast_suppressed:
@@ -4571,7 +4653,7 @@ func sync_presentation(delta: float, mode: String) -> void:
 			_keeper_recovery_cast_suppressed = false
 	if ball_shadow != null:
 		# The carried ball is not simultaneously painted at the keeper's boots.
-		ball_shadow.visible = holding_keeper == null and not throw_ball_baked
+		ball_shadow.visible = (holding_keeper == null or preparing_ground) and not throw_ball_baked
 		if ball_shadow.visible:
 			ball_shadow.position = world_to_stage(match_node.ball.global_position, 0.010) + dribble_ball_offset
 			var shadow_scale: float = lerpf(1.0, 0.62, clampf(float(match_node.ball.flight_height) / 90.0, 0.0, 1.0))
@@ -5672,7 +5754,7 @@ func _sync_player_secondary_motion(
 	var tilt_degrees := sin(phase) * 0.7
 	var facing_sign := -1.0 if sprite.flip_h else 1.0
 	var slide_scrape_weight := 0.0
-	var authored_keeper_dive := player.role == "keeper" and animation_name.begins_with("keeper_dive_") and (player.keeper_dive_recovery_active() or sprite.animation == KEEPER_RECOVERY_ANIMATION)
+	var authored_keeper_dive := player.role == "keeper" and animation_name.begins_with("keeper_dive_") and (player.keeper_dive_recovery_active() or sprite.animation in [KEEPER_RECOVERY_ANIMATION, KEEPER_TRANSITION_ANIMATION])
 	if authored_keeper_dive:
 		# The row itself paints takeoff, flight and landing; keep that anatomy.
 		bob = 0.0
