@@ -339,8 +339,8 @@ func _initialize() -> void:
 		presenter.sync_presentation(0.0, "broadcast")
 	assert(captures == 40 and game.score == score_before and game.match_seconds == time_before)
 	assert(roll_captures == 40)
-	assert(clock_captures == 64)
-	print("FOOTBALL_KEEPER_NATIVE_CLOCK_RENDER_OK captures=64 legal_saves=4 release_ai=true review_only=true")
+	assert(clock_captures == 128)
+	print("FOOTBALL_KEEPER_NATIVE_CLOCK_RENDER_OK captures=128 legal_saves=8 release_ai=true review_only=true")
 	assert(shadow_pairs == 4 and presenter.ball_node.cast_shadow == original_ball_cast)
 	print("FOOTBALL_KEEPER_SHADOW_REVIEW_OK pairs=4 body_contact_preserved=true mesh_cast_restored=true")
 	assert(trajectory_rows.size() == 96 and bridge_rows.size() == 96 and bridge_captures == 24)
@@ -389,9 +389,34 @@ func _review_authoritative_render(
 	var expected := ["roll:0", "roll:1", "roll:2", "roll:3",
 		"bridge:0", "bridge:1", "bridge:2", "roll:4", "roll:5",
 		"roll:6", "roll:7", "recovery:1", "recovery:2", "recovery:3", "recovery:4"]
-	for mode in ["broadcast", "tactical"]:
+	# Explicitly arrange legal outlet geometry instead of relying on the
+	# original fixture accidentally choosing a clearance in every case.
+	# Preserve all actor positions for the surrounding review.
+	var saved_positions := {}
+	for club in game.teams:
+		for athlete: Footballer in club:
+			if athlete != keeper:
+				saved_positions[athlete] = athlete.global_position
+	var outlet: Footballer = game.teams[team_id][1]
+	assert(outlet.role != "keeper" and not outlet.sent_off and outlet.xi_collision_down_seconds <= 0.0)
+	for scenario in ["broadcast:lifted", "tactical:lifted", "broadcast:ground", "tactical:ground"]:
+		var parts: PackedStringArray = scenario.split(":")
+		var mode := parts[0]
+		var intended_kind := parts[1]
+		var suffix := mode if intended_kind == "lifted" else mode + "-ground"
 		game.ball.release(Vector2.RIGHT, 0.0)
 		keeper.global_position = save_position
+		for athlete: Footballer in saved_positions:
+			athlete.global_position = game.match_pitch.get_center() + Vector2(
+				(1.0 if athlete.team_id == 0 else -1.0) * (40.0 + 24.0 * float(athlete.squad_index)),
+				(float(athlete.squad_index) - 5.0) * 55.0)
+		if intended_kind == "ground":
+			outlet.global_position = save_position + Vector2(direction * 250.0, 100.0)
+		var initial_plan: Dictionary = game._keeper_distribution_plan(keeper, 0.0)
+		if intended_kind == "ground":
+			assert(initial_plan.get("kind") == "short" and initial_plan.get("target") == outlet)
+		else:
+			assert(initial_plan.get("kind") == "hold")
 		var reach: float = game.KEEPER_SAVE_RANGE * keeper.keeper_reflex_multiplier()
 		game.ball.global_position = save_position + Vector2(0.0, direction * reach * 0.85)
 		# debug_focus_presentation uses game.camera_mode, NOT the mode
@@ -483,13 +508,24 @@ func _review_authoritative_render(
 		# Use the actual AI distribution decision, with its normal deadline
 		# reached. No fabricated physical release or candidate wind-up.
 		presenter.ball_node.cast_shadow = original_cast
-		game.keeper_distribution_started_at[key] = game.match_seconds - game.KEEPER_DISTRIBUTION_WAIT_SECONDS - 0.01
+		var distribution_age: float = game.KEEPER_DISTRIBUTION_WAIT_SECONDS + 0.01 if intended_kind == "lifted" else 0.0
+		var release_plan: Dictionary = game._keeper_distribution_plan(keeper, distribution_age)
+		assert(release_plan.get("kind") == ("short" if intended_kind == "ground" else "clear"))
+		if intended_kind == "ground":
+			assert(release_plan.get("target") == outlet)
+		game.keeper_distribution_started_at[key] = game.match_seconds - distribution_age
 		game._update_keeper_ai(keeper, 0.0)
 		assert(game.ball.carrier == null and game.ball.velocity.length() > 0.0)
 		assert(game.ball.global_position == held_physical and game.ball.flight_height == held_height)
 		var release_velocity: Vector2 = game.ball.velocity
 		var release_lift: float = game.ball.vertical_velocity
 		var release_kind := "lifted" if release_lift > 0.0 else "ground"
+		assert(release_kind == intended_kind)
+		if release_kind == "ground":
+			assert(release_velocity.normalized().dot((outlet.global_position - save_position).normalized()) > 0.999)
+			assert(absf(release_velocity.length() - game.KEEPER_SHORT_PASS_POWER * keeper.pass_power_multiplier()) < 0.01)
+		else:
+			assert(absf(release_lift - game.KEEPER_CLEAR_LIFT) < 0.01)
 		assert(CandidateClock.select_pose(keeper.keeper_save_seconds, save_total,
 			keeper.keeper_hold_seconds, hold_total, keeper.keeper_dive_landing, false).is_empty())
 		presenter.sync_presentation(0.0, mode)
@@ -518,13 +554,15 @@ func _review_authoritative_render(
 		var pair := Image.create(TILE.x * 2, TILE.y, false, Image.FORMAT_RGBA8)
 		pair.blit_rect(held_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i.ZERO)
 		pair.blit_rect(release_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(TILE.x, 0))
-		assert(pair.save_png(output_dir.path_join("keeper-distribution-seam-%s-%s.png" % [TEAMS[team_id], mode])) == OK)
+		assert(pair.save_png(output_dir.path_join("keeper-distribution-seam-%s-%s.png" % [TEAMS[team_id], suffix])) == OK)
 		print("FOOTBALL_KEEPER_DISTRIBUTION_SEAM ", JSON.stringify(row))
 		montage.blit_rect(release_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(TILE.x * 3, TILE.y * 3))
 		captures += 1
-		assert(montage.save_png(output_dir.path_join("keeper-native-clock-%s-%s.png" % [TEAMS[team_id], mode])) == OK)
+		assert(montage.save_png(output_dir.path_join("keeper-native-clock-%s-%s.png" % [TEAMS[team_id], suffix])) == OK)
 		print("FOOTBALL_KEEPER_NATIVE_CLOCK_RENDER ", TEAMS[team_id], " ", mode, " poses=15 release=1")
-	assert(release_rows.size() == 2)
+	assert(release_rows.size() == 4)
+	for athlete: Footballer in saved_positions:
+		athlete.global_position = saved_positions[athlete]
 	var report := FileAccess.open(output_dir.path_join("keeper-distribution-seam-%s.json" % TEAMS[team_id]), FileAccess.WRITE)
 	assert(report != null)
 	report.store_string(JSON.stringify({"review_only": true, "same_camera_projection": true, "rows": release_rows}, "\t"))
