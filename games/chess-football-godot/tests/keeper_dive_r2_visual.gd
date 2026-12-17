@@ -4,6 +4,7 @@ extends SceneTree
 # then select frames during a legal save through the actual presenter. The
 # independent ball stays hidden in candidate pose montages; no ball rule changes.
 const TILE := Vector2i(160, 160)
+const CandidateClock = preload("res://tests/keeper_recovery_candidate_live_clock.gd")
 
 func _assert_complete_review_bank() -> void:
 	var config := ChessFootballKeeperDiveR2.metadata()
@@ -31,6 +32,7 @@ func _assert_complete_review_bank() -> void:
 
 func _initialize() -> void:
 	_assert_complete_review_bank()
+	CandidateClock.self_test()
 	var pack_dir := OS.get_environment("FOOTBALL_KEEPER_DIVE_REVIEW_DIR")
 	var output_dir := OS.get_environment("FOOTBALL_KEEPER_DIVE_CAPTURE_DIR")
 	assert(not pack_dir.is_empty() and not output_dir.is_empty())
@@ -428,6 +430,12 @@ func _review_roll_clock(
 		var saved_at: Vector2 = game.ball.global_position
 		var saved_height: float = game.ball.flight_height
 		var montage := Image.create(TILE.x * 3, TILE.y * 2, false, Image.FORMAT_RGBA8)
+		# Snapshot the actual legal save's clocks once. The proposed 180 ms
+		# recovery from the staged comparison must fit the real hold margin.
+		var save_total: float = keeper.keeper_save_total
+		var hold_total: float = keeper.keeper_hold_seconds
+		assert(absf(hold_total - save_total - 0.14) < 0.001)
+		var candidate_seen: Array[String] = []
 		var ticks := [0, 18, 23, 29, 39, 51]
 		var seen: Array[int] = []
 		var previous := Vector3.ZERO
@@ -439,6 +447,14 @@ func _review_roll_clock(
 			if tick > 0:
 				keeper._process(1.0 / 60.0)
 			presenter.sync_presentation(0.0 if tick == 0 else 1.0 / 60.0, mode)
+			var proposed := CandidateClock.select_pose(
+				keeper.keeper_save_seconds, save_total, keeper.keeper_hold_seconds,
+				hold_total, keeper.keeper_dive_landing, game.ball.carrier == keeper
+			)
+			assert(not proposed.is_empty())
+			var pose_key := "%s:%d" % [proposed["bank"], proposed["frame"]]
+			if candidate_seen.is_empty() or candidate_seen.back() != pose_key:
+				candidate_seen.append(pose_key)
 			var displayed: Vector3 = presenter.ball_node.global_position
 			assert(displayed.is_finite())
 			assert(game.ball.carrier == keeper and game.ball.global_position == saved_at)
@@ -472,6 +488,11 @@ func _review_roll_clock(
 				await RenderingServer.frame_post_draw
 				_roll_review_tile(viewport, camera, proxy, montage, ticks.find(tick))
 		assert(seen == [0, 1, 2, 3, 4, 5, 6, 7])
+		assert(candidate_seen == ["roll:0", "roll:1", "roll:2", "roll:3",
+			"bridge:0", "bridge:1", "bridge:2", "roll:4", "roll:5",
+			"roll:6", "roll:7", "recovery:1", "recovery:2", "recovery:3", "recovery:4"])
+		assert(not keeper.keeper_hold_active())
+		print("FOOTBALL_KEEPER_CANDIDATE_CLOCK team=%d camera=%s hold_margin=%f poses=%d review_only=true" % [team_id, mode, hold_total - save_total, candidate_seen.size()])
 		assert(sprite.frame == 7)
 		# Export diagnostic evidence before checking the motion budget so a
 		# failed tactical run is inspectable, not silently missing.
@@ -481,6 +502,7 @@ func _review_roll_clock(
 		game.ball.release(Vector2.RIGHT, 0.0)
 		presenter.sync_presentation(0.0, mode)
 		assert(presenter.ball_shadow.visible)
+		assert(CandidateClock.select_pose(keeper.keeper_save_seconds, save_total, keeper.keeper_hold_seconds, hold_total, keeper.keeper_dive_landing, game.ball.carrier == keeper).is_empty())
 		assert(max_step < 0.5,
 			"Excessive held-ball jump: %f tick=%d camera=%s" % [max_step, max_step_tick, mode])
 		print("FOOTBALL_KEEPER_ROLL_CLOCK team=%d camera=%s ticks=52 max_step=%f" % [team_id, mode, max_step])
