@@ -104,6 +104,8 @@ var visual_crossfade_total: float = 0.0
 ## Shared physical plant and Dense presenter recovery window for XI passes.
 const XI_PASS_PLANT_SECONDS := 0.25
 var action_lock_seconds: float = 0.0
+# Monotonic identity for committed visual actions; not a gameplay clock.
+var action_visual_serial: int = 0
 # Visual duration is the original action's requested lock. The 11v11
 # presenter needs it to display every *authored* pass/shot pose even when
 # a quick kick releases before 8 frames at 10 FPS would naturally finish.
@@ -612,6 +614,7 @@ func play_action(animation_name: String, duration: float = 0.78, shot_style: Str
 		_begin_visual_crossfade(ACTION_CROSSFADE_SECONDS)
 	else:
 		_cancel_visual_crossfade()
+	action_visual_serial += 1
 	action_lock_seconds = maxf(duration, 0.05)
 	action_visual_duration_seconds = action_lock_seconds
 	visual.speed_scale = 1.0
