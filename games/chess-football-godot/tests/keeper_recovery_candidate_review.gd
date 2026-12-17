@@ -551,7 +551,16 @@ func _review_authoritative_render(
 					baseline_points.append(camera.unproject_position(original_ball))
 					transition_ticks.append(tick)
 					transition_sheet.blit_rect(crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(col * TILE.x, 0))
-					if index >= 3:
+					if index == 2:
+						# Stay low after roll recovery instead of rising to
+						# recovery:2 only to immediately bend again. Reuse
+						# the existing deep-crouch texture and its grip.
+						material.albedo_texture = candidate["textures"][0]
+						var crouched := ChessFootballKeeperDiveR2.projected_grip(camera, quad, candidate["meta"], 0, mirrored,
+							mode == "tactical", presenter.XI_BALL_VISUAL_RADIUS, 0.01)
+						assert(not crouched.is_empty())
+						presenter.ball_node.global_position = crouched["ball"]
+					elif index >= 3:
 						var transition: Dictionary = candidate["transition"]
 						material.albedo_texture = transition["textures"][index - 3]
 						if index == 3:
@@ -686,6 +695,7 @@ func _review_authoritative_render(
 			"baseline_steps_px": base_steps, "candidate_steps_px": candidate_steps,
 			"baseline_max_px": base_max, "candidate_max_px": candidate_max,
 			"candidate_deposit_step_px": candidate_steps[2], "candidate_release_step_px": candidate_steps[3],
+			"candidate_sequence": ["recovery:1", "recovery:0", "transition:0", "transition:1"],
 			"review_only": true, "held_ground_target_is_visual_only": true}))
 		montage.blit_rect(release_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(TILE.x * 3, TILE.y * 3))
 		captures += 1
