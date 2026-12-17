@@ -612,14 +612,32 @@ func _review_live_recovery_bank(game: Node, presenter: ChessFootball3DPresenter,
 				assert(presenter.ball_node.position.distance_to(final_contact) < 0.001)
 				assert(game.ball.carrier == keeper and game.ball.global_position == physical and keeper.action_visual_serial == serial)
 				assert(not presenter.ball_shadow.visible and presenter.ball_node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
-			# Moving must leave the standing pose, even with no new action.
+			# Movement is allowed even with time left in the existing hold.
+			# Exercise real body displacement, not just a changed velocity.
+			keeper.begin_keeper_hold(0.10)
 			keeper.velocity = Vector2(direction * 50.0, 0.0)
+			var origin_before_move := presenter.keeper_catch_origin
+			var actor_before := presenter.world_to_stage(keeper.global_position)
+			keeper.global_position += Vector2(direction * 8.0, 3.0)
+			game.ball.tick_ball(0.0)
+			var moved_physical: Vector2 = game.ball.global_position
+			var displacement := presenter.world_to_stage(keeper.global_position) - actor_before
 			presenter.sync_presentation(0.0, mode)
 			assert(sprite.animation != presenter.KEEPER_RECOVERY_ANIMATION)
+			assert(presenter.keeper_catch_origin.distance_to(origin_before_move + displacement) < 0.001)
+			assert(presenter.ball_node.position.distance_to(final_contact + displacement) < 0.001)
+			assert(keeper.keeper_hold_active())
+			presenter.sync_presentation(0.0, mode)
+			assert(presenter.keeper_catch_origin.distance_to(origin_before_move + displacement) < 0.001)
+			assert(game.ball.carrier == keeper and game.ball.global_position == moved_physical)
 			keeper.velocity = Vector2.ZERO
+			keeper.global_position = position
+			game.ball.tick_ball(0.0)
 			presenter.sync_presentation(0.0, mode)
 			assert(sprite.animation != presenter.KEEPER_RECOVERY_ANIMATION)
 			assert(game.ball.carrier == keeper and game.ball.global_position == physical)
+			assert(presenter.keeper_catch_origin.distance_to(origin_before_move) < 0.001)
+			print("FOOTBALL_KEEPER_CARRY_ORIGIN_OK team=", team_id, " camera=", mode)
 			print("FOOTBALL_KEEPER_STANDING_GRIP_OK team=", team_id, " camera=", mode)
 			game.ball.release(Vector2(direction, 0.0), 300.0)
 			presenter.sync_presentation(0.0, mode)

@@ -303,6 +303,7 @@ var _action_poses_r2_loaded: Dictionary = {}
 var _contact_shadow_material: ShaderMaterial
 var keeper_catch_carrier_id: int = 0
 var keeper_catch_origin: Vector3 = Vector3.ZERO
+var _keeper_catch_actor_stage := Vector3.ZERO
 var keeper_catch_elapsed: float = 0.0
 var penalty_aim_marker: MeshInstance3D
 var field_width: float
@@ -1760,16 +1761,14 @@ func _keeper_recovery_pose(keeper: Footballer) -> Dictionary:
 		_keeper_recovery_action_serial = keeper.action_visual_serial
 	if _keeper_recovery_actor_id != key or _keeper_recovery_action_serial != keeper.action_visual_serial:
 		return {}
+	# Human movement is legal as soon as the save ends, even if the
+	# CPU-oriented hold clock still has time left. Yield to it immediately.
+	if not keeper.keeper_save_active() and keeper.velocity.length_squared() > 1.0:
+		_keeper_recovery_actor_id = 0
+		_keeper_recovery_action_serial = -1
+		return {}
 	if not keeper.keeper_save_active() and not keeper.keeper_hold_active():
-		# The ball is already caught. Keep the final standing grip while
-		# waiting for an outlet, instead of replaying the eight reception
-		# poses (open hands -> closed hands) and moving the ball again.
-		# A real movement or new action ends this presentation latch;
-		# stopping again must not resurrect the old recovery.
-		if keeper.velocity.length_squared() > 1.0:
-			_keeper_recovery_actor_id = 0
-			_keeper_recovery_action_serial = -1
-			return {}
+		# Keep the already closed grip while stationary and awaiting an outlet.
 		return {"bank": "recovery", "frame": 4}
 	return KeeperRecoveryClock.select_pose(keeper.keeper_save_seconds, keeper.keeper_save_total,
 		keeper.keeper_hold_seconds, keeper.keeper_hold_total, keeper.keeper_dive_landing, true)
@@ -4511,6 +4510,14 @@ func sync_presentation(delta: float, mode: String) -> void:
 			)
 			if match_node.match_team_size == 11 and _keeper_catch_r2_loaded.has(int(holding_keeper.team_id)):
 				target = _xi_authored_keeper_grip_target(holding_keeper, target, mode)
+			var actor_stage := world_to_stage(holding_keeper.global_position)
+			# The saved blend origin belongs to the keeper, not a patch of
+			# grass. Translate it by the actual actor displacement exactly
+			# once per sync, including zero-delta camera/debug samples.
+			# Leave the active save approach and legacy 5v5 untouched.
+			if match_node.match_team_size == 11 and keeper_catch_carrier_id == current_keeper_id and not holding_keeper.keeper_save_active():
+				keeper_catch_origin += actor_stage - _keeper_catch_actor_stage
+			_keeper_catch_actor_stage = actor_stage
 			if keeper_catch_carrier_id != current_keeper_id:
 				keeper_catch_carrier_id = current_keeper_id
 				keeper_catch_elapsed = 0.0
@@ -4600,6 +4607,7 @@ func sync_presentation(delta: float, mode: String) -> void:
 		else:
 			keeper_catch_carrier_id = 0
 			keeper_catch_elapsed = 0.0
+			_keeper_catch_actor_stage = Vector3.ZERO
 		# A real frontal/diagonal XI R2 plant should touch the SINGLE
 		# displayed ball, not leave it stranded at the far diagonal
 		# possession anchor. Keep the physical 2D ball unchanged; keep
