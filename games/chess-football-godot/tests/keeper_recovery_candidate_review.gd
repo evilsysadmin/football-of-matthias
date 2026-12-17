@@ -139,6 +139,9 @@ func _initialize() -> void:
 	var captures := 0
 	var roll_captures := 0
 	var bridge_captures := 0
+	var shadow_pairs := 0
+	var original_ball_cast := presenter.ball_node.cast_shadow
+	assert(original_ball_cast == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
 	var bridge_rows: Array[Dictionary] = []
 	for team_id in range(2):
 		var keeper: Footballer = game.teams[team_id][0]
@@ -176,6 +179,14 @@ func _initialize() -> void:
 			panel.size = Vector2(CELL) * sprite.pixel_size
 			material.no_depth_test = false
 			material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED if view == "tactical" else BaseMaterial3D.BILLBOARD_FIXED_Y
+			# The mesh can cast a real directional-light shadow even when
+			# the separate auxiliary ball_shadow node is hidden. Keep the
+			# real keeper's ground decal untouched throughout this review.
+			var proxy: Node3D = presenter.player_nodes[keeper.get_instance_id()]
+			var contact_shadow := proxy.get_node_or_null("ContactShadow") as MeshInstance3D
+			assert(contact_shadow != null and contact_shadow.visible)
+			var contact_transform := contact_shadow.global_transform
+			presenter.ball_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			var anchor := camera.unproject_position(quad.global_position)
 			var montage := Image.create(TILE.x * HELD_FRAMES, TILE.y * 2, false, Image.FORMAT_RGBA8)
 			var candidate: Dictionary = bank[TEAMS[team_id]]
@@ -221,6 +232,8 @@ func _initialize() -> void:
 					assert(not roll_crop_hashes.has(roll_digest), "Repeated roll candidate capture")
 					roll_crop_hashes[roll_digest] = true
 					roll_montage.blit_rect(roll_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(j * TILE.x, direction * TILE.y))
+					assert(presenter.ball_node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+					assert(contact_shadow.visible and contact_shadow.global_transform.is_equal_approx(contact_transform))
 					roll_captures += 1
 				for i in range(HELD_FRAMES):
 					material.albedo_texture = candidate["textures"][i]
@@ -248,6 +261,8 @@ func _initialize() -> void:
 					assert(not crop_hashes.has(digest), "Repeated candidate capture")
 					crop_hashes[digest] = true
 					montage.blit_rect(crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(i * TILE.x, direction * TILE.y))
+					assert(presenter.ball_node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+					assert(contact_shadow.visible and contact_shadow.global_transform.is_equal_approx(contact_transform))
 					captures += 1
 				# Variant B: roll 3..7 then recovery 1..4. Compare a
 				# continuous projected trajectory to the displayed pose anchor.
@@ -275,7 +290,26 @@ func _initialize() -> void:
 					assert(not bridge_hashes.has(digest))
 					bridge_hashes[digest] = true
 					bridge_montage.blit_rect(crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(i * TILE.x, direction * TILE.y))
+					assert(presenter.ball_node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+					assert(contact_shadow.visible and contact_shadow.global_transform.is_equal_approx(contact_transform))
 					bridge_captures += 1
+					if direction == 0 and i == 0:
+						# Same pose, camera, ball and contact decal; toggle
+						# only the ball mesh's native shadow for evidence.
+						presenter.ball_node.cast_shadow = original_ball_cast
+						await process_frame
+						await RenderingServer.frame_post_draw
+						var before: Image = game.get_viewport().get_texture().get_image().get_region(Rect2i(corner, TILE))
+						before.convert(Image.FORMAT_RGBA8)
+						var pair := Image.create(TILE.x * 2, TILE.y, false, Image.FORMAT_RGBA8)
+						pair.blit_rect(before, Rect2i(Vector2i.ZERO, TILE), Vector2i.ZERO)
+						pair.blit_rect(crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(TILE.x, 0))
+						assert(pair.save_png(output_dir.path_join("keeper-ball-shadow-ab-%s-%s.png" % [TEAMS[team_id], view])) == OK)
+						assert(contact_shadow.visible and contact_shadow.global_transform.is_equal_approx(contact_transform))
+						assert(not presenter.ball_shadow.visible and game.ball.global_position == physical_ball and game.ball.carrier == keeper)
+						print("FOOTBALL_KEEPER_SHADOW_PAIR ", TEAMS[team_id], " ", view, " pixels_changed=", before.get_data() != crop.get_data())
+						presenter.ball_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						shadow_pairs += 1
 				for i in range(1, points.size()):
 					bridged.append(points[i])
 				assert(bridged.size() == 12)
@@ -296,11 +330,14 @@ func _initialize() -> void:
 			assert(montage.save_png(output_dir.path_join("keeper-recovery-%s-%s.png" % [TEAMS[team_id], view])) == OK)
 			assert(roll_montage.save_png(output_dir.path_join("keeper-roll-seam-%s-%s.png" % [TEAMS[team_id], view])) == OK)
 			assert(bridge_montage.save_png(output_dir.path_join("keeper-bridge-%s-%s.png" % [TEAMS[team_id], view])) == OK)
+		presenter.ball_node.cast_shadow = original_ball_cast
 		game.ball.release(Vector2.RIGHT, 0.0)
 		keeper.global_position = original_pos
 		presenter.sync_presentation(0.0, "broadcast")
 	assert(captures == 40 and game.score == score_before and game.match_seconds == time_before)
 	assert(roll_captures == 40)
+	assert(shadow_pairs == 4 and presenter.ball_node.cast_shadow == original_ball_cast)
+	print("FOOTBALL_KEEPER_SHADOW_REVIEW_OK pairs=4 body_contact_preserved=true mesh_cast_restored=true")
 	assert(trajectory_rows.size() == 96 and bridge_rows.size() == 96 and bridge_captures == 24)
 	var report := FileAccess.open(output_dir.path_join("keeper-trajectory-report.json"), FileAccess.WRITE)
 	assert(report != null)
