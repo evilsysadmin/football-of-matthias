@@ -724,6 +724,7 @@ func _review_authoritative_render(
 	assert(game.ball.keeper_distribution_actor_id == 0)
 	if team_id == 0:
 		_review_human_distribution(game, keeper, outlet)
+	_review_preparation_window(game, keeper, outlet)
 	assert(release_rows.size() == 4)
 	for athlete: Footballer in saved_positions:
 		athlete.global_position = saved_positions[athlete]
@@ -801,6 +802,77 @@ func _review_foot_followthrough(
 	presenter.sync_presentation(0.0, mode)
 	assert(material.albedo_texture == sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame))
 	print("FOOTBALL_KEEPER_FOOT_FOLLOWTHROUGH ", TEAMS[keeper.team_id], " ", mode, " ", kind, " frames=", expected, " native_ball=true review_only=true")
+
+
+# Exercise the read-only preparation query against real AI plans and the
+# existing deadline. No candidate pose is installed in this test.
+func _review_preparation_window(game: Node, keeper: Footballer, outlet: Footballer) -> void:
+	var previous: Footballer = game.controlled
+	var saved_time: float = game.match_seconds
+	var saved_outlet: Vector2 = outlet.global_position
+	var key := int(keeper.get_instance_id())
+	if game.controlled == keeper:
+		game._select_player(game.teams[0][1])
+	game.ball.attach_to(keeper)
+	assert(game.controlled != keeper and not keeper.keeper_save_active())
+	keeper.begin_keeper_hold(0.30)
+	assert(game.xi_keeper_distribution_preparation(keeper).is_empty())
+	keeper.begin_keeper_hold(0.10)
+	var physical: Vector2 = game.ball.global_position
+	var action_serial := keeper.action_visual_serial
+	var plan: Dictionary = game.xi_keeper_distribution_preparation(keeper)
+	assert(plan.get("kind") == "ground" and plan.get("phase") == "hold")
+	assert(absf(float(plan["remaining_seconds"]) - 0.10) < 0.0001)
+	assert(game.xi_keeper_distribution_preparation(keeper) == plan)
+	assert(game.ball.carrier == keeper and game.ball.global_position == physical)
+	assert(keeper.action_visual_serial == action_serial and absf(keeper.keeper_hold_seconds - 0.10) < 0.0001)
+	game._update_keeper_ai(keeper, 0.0)
+	assert(game.ball.carrier == keeper)
+	# If the outlet disappears, the advisory preparation disappears too.
+	outlet.global_position = game.match_pitch.get_center()
+	assert(game.xi_keeper_distribution_preparation(keeper).is_empty())
+	keeper.begin_keeper_hold(0.0)
+	game.keeper_distribution_started_at.erase(key)
+	game._update_keeper_ai(keeper, 0.0)
+	assert(game.ball.carrier == keeper and game.keeper_distribution_started_at.has(key))
+	assert(game.xi_keeper_distribution_preparation(keeper).is_empty())
+	game.match_seconds = saved_time + game.KEEPER_DISTRIBUTION_WAIT_SECONDS - 0.10
+	plan = game.xi_keeper_distribution_preparation(keeper)
+	assert(plan.get("kind") == "lifted" and plan.get("phase") == "deadline")
+	assert(absf(float(plan["remaining_seconds"]) - 0.10) < 0.0001)
+	game._update_keeper_ai(keeper, 0.0)
+	assert(game.ball.carrier == keeper)
+	# Set-piece and human control cannot inherit the advisory.
+	game.set_piece_active = true
+	assert(game.xi_keeper_distribution_preparation(keeper).is_empty())
+	game.set_piece_active = false
+	# A new outlet makes the original AI release now, not after a new timer.
+	outlet.global_position = saved_outlet
+	assert(game.xi_keeper_distribution_preparation(keeper).is_empty())
+	game._update_keeper_ai(keeper, 0.0)
+	assert(game.ball.carrier == null and game.ball.keeper_distribution_for(keeper) == "ground")
+	assert(game.xi_keeper_distribution_preparation(keeper).is_empty())
+	# Test genuine deadline expiry through the existing AI decision.
+	outlet.global_position = game.match_pitch.get_center()
+	game.ball.attach_to(keeper)
+	game.keeper_distribution_started_at.erase(key)
+	game._update_keeper_ai(keeper, 0.0)
+	game.match_seconds += game.KEEPER_DISTRIBUTION_WAIT_SECONDS + 0.01
+	assert(game.xi_keeper_distribution_preparation(keeper).is_empty())
+	game._update_keeper_ai(keeper, 0.0)
+	assert(game.ball.carrier == null and game.ball.keeper_distribution_for(keeper) == "lifted")
+	game.ball.attach_to(keeper)
+	keeper.begin_keeper_hold(0.10)
+	outlet.global_position = saved_outlet
+	game._select_player(keeper)
+	assert(game.xi_keeper_distribution_preparation(keeper).is_empty())
+	keeper.begin_keeper_hold(0.0)
+	game.ball.release(Vector2.RIGHT, 0.0)
+	game.keeper_distribution_started_at.erase(key)
+	game.match_seconds = saved_time
+	if previous != null:
+		game._select_player(previous)
+	print("FOOTBALL_KEEPER_PREPARATION_WINDOW_OK team=", keeper.team_id, " hold=true deadline=true immediate=true human_excluded=true")
 
 # Same real human command handlers as input, without asynchronous key events.
 func _review_human_distribution(game: Node, keeper: Footballer, outlet: Footballer) -> void:
