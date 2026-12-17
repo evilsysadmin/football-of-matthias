@@ -96,6 +96,27 @@ func _initialize() -> void:
 		for i in range(3):
 			assert(ChessFootballKeeperDiveR2.grip_offset_px(bridge_meta, i, false) is Vector2)
 		bank[entry["team"]]["bridge"] = {"meta": bridge_meta, "textures": textures}
+	var foot_config: Variant = JSON.parse_string(FileAccess.get_file_as_string(input_dir.path_join("foot-review.json")))
+	assert(foot_config is Dictionary and foot_config.get("enabled") == false and foot_config.get("status") == "candidate_only")
+	assert(foot_config.get("columns") == 4 and foot_config.get("rows") == 1 and foot_config.get("footline") == 130)
+	assert(foot_config.get("ball_baked") == false and foot_config.get("shadow_baked") == false)
+	assert(foot_config.get("entries") is Array and foot_config["entries"].size() == 2)
+	for entry in foot_config["entries"]:
+		assert(entry is Dictionary and entry.get("team") in TEAMS and not bank[entry["team"]].has("foot"))
+		var raw := FileAccess.get_file_as_bytes(input_dir.path_join(String(entry["file"])))
+		var digest := HashingContext.new()
+		assert(raw.size() == int(entry["bytes"]))
+		assert(digest.start(HashingContext.HASH_SHA256) == OK and digest.update(raw) == OK)
+		assert(digest.finish().hex_encode() == entry["sha256"])
+		var sheet := Image.new()
+		assert(sheet.load_webp_from_buffer(raw) == OK and sheet.get_size() == Vector2i(640, 144))
+		var textures: Array[Texture2D] = []
+		for i in range(4):
+			var cell := sheet.get_region(Rect2i(i * CELL.x, 0, CELL.x, CELL.y))
+			var bounds := cell.get_used_rect()
+			assert(bounds.end.y == 130 and bounds.position.x >= 5 and bounds.end.x <= 155)
+			textures.append(ImageTexture.create_from_image(cell))
+		bank[entry["team"]]["foot"] = textures
 	for team_id in range(2):
 		var roll_meta := ChessFootballKeeperDiveR2.review_entry(team_id, "land_roll")
 		assert(not roll_meta.is_empty())
@@ -564,6 +585,7 @@ func _review_authoritative_render(
 		captures += 1
 		assert(montage.save_png(output_dir.path_join("keeper-native-clock-%s-%s.png" % [TEAMS[team_id], suffix])) == OK)
 		print("FOOTBALL_KEEPER_NATIVE_CLOCK_RENDER ", TEAMS[team_id], " ", mode, " poses=15 release=1")
+		await _review_foot_followthrough(game, presenter, keeper, candidate["foot"], mode, suffix, held_crop, release_crop, body_scale, ground_y, output_dir)
 	# Explicitly exercise clearing the tag on action expiry, possession
 	# and unmarked releases. A loose-ball deflection cannot become a
 	# keeper distribution even with a nonzero lift.
@@ -597,6 +619,72 @@ func _review_authoritative_render(
 	return captures
 
 
+
+
+# Review candidate art only after the actual committed release. The ball
+# remains the native free ball; advance its own integrator without inventing
+# collision/restart simulation in this isolated fixture.
+func _review_foot_followthrough(
+	game: Node, presenter: ChessFootball3DPresenter, keeper: Footballer,
+	textures: Array[Texture2D], mode: String, suffix: String,
+	held_crop: Image, legacy_crop: Image, body_scale: float, ground_y: float,
+	output_dir: String
+) -> void:
+	var kind: String = game.ball.keeper_distribution_for(keeper)
+	assert(kind in ["ground", "lifted"] and game.ball.carrier == null)
+	var key := int(keeper.get_instance_id())
+	var sprite: AnimatedSprite3D = presenter.player_sprites[key]
+	var quad: MeshInstance3D = presenter.xi_raster_meshes[key]
+	var panel := quad.mesh as QuadMesh
+	var material := quad.material_override as StandardMaterial3D
+	var proxy: Node3D = presenter.player_nodes[key]
+	var viewport := game.get_viewport() as Viewport
+	var camera := viewport.get_camera_3d()
+	var mirrored: bool = game.ball.velocity.x < 0.0
+	var expected := PackedInt32Array([0, 2, 3]) if kind == "ground" else PackedInt32Array([0, 1, 2, 3])
+	var samples := PackedInt32Array([0, 6, 14]) if kind == "ground" else PackedInt32Array([0, 6, 12, 20])
+	var sheet := Image.create(TILE.x * (expected.size() + 2), TILE.y, false, Image.FORMAT_RGBA8)
+	sheet.blit_rect(held_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i.ZERO)
+	sheet.blit_rect(legacy_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(TILE.x, 0))
+	var slot := 0
+	var serial := keeper.action_visual_serial
+	for tick in range(samples[samples.size() - 1] + 1):
+		if tick > 0:
+			keeper.advance_action_clock(1.0 / 60.0)
+			game.ball.tick_ball(1.0 / 60.0)
+		presenter.sync_presentation(0.0 if tick == 0 else 1.0 / 60.0, mode)
+		assert(game.ball.keeper_distribution_for(keeper) == kind and keeper.action_visual_serial == serial)
+		if tick != samples[slot]:
+			continue
+		var physical: Vector2 = game.ball.global_position
+		var rendered: Vector3 = presenter.ball_node.global_position
+		var shadow: Transform3D = presenter.ball_shadow.global_transform
+		var cast := presenter.ball_node.cast_shadow
+		quad.position = Vector3(0.0, ground_y + (130.0 - 72.0) * sprite.pixel_size * body_scale, quad.position.z)
+		quad.rotation.z = 0.0
+		quad.scale = Vector3(body_scale, body_scale, 1.0)
+		panel.size = Vector2(CELL) * sprite.pixel_size
+		material.albedo_texture = textures[expected[slot]]
+		material.uv1_scale = Vector3(-1.0, 1.0, 1.0) if mirrored else Vector3.ONE
+		material.uv1_offset = Vector3(1.0, 0.0, 0.0) if mirrored else Vector3.ZERO
+		material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED if mode == "tactical" else BaseMaterial3D.BILLBOARD_FIXED_Y
+		material.no_depth_test = false
+		await process_frame
+		await RenderingServer.frame_post_draw
+		assert(game.ball.carrier == null and game.ball.global_position == physical)
+		assert(presenter.ball_node.global_position.is_equal_approx(rendered))
+		assert(presenter.ball_shadow.visible and presenter.ball_shadow.global_transform.is_equal_approx(shadow))
+		assert(presenter.ball_node.cast_shadow == cast and material.albedo_texture == textures[expected[slot]])
+		var crop := _clock_render_crop(viewport, camera, proxy)
+		sheet.blit_rect(crop, Rect2i(Vector2i.ZERO, TILE), Vector2i((slot + 2) * TILE.x, 0))
+		slot += 1
+		if slot == expected.size():
+			break
+	assert(slot == expected.size())
+	assert(sheet.save_png(output_dir.path_join("keeper-foot-followthrough-%s-%s.png" % [TEAMS[keeper.team_id], suffix])) == OK)
+	presenter.sync_presentation(0.0, mode)
+	assert(material.albedo_texture == sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame))
+	print("FOOTBALL_KEEPER_FOOT_FOLLOWTHROUGH ", TEAMS[keeper.team_id], " ", mode, " ", kind, " frames=", expected, " native_ball=true review_only=true")
 
 # Same real human command handlers as input, without asynchronous key events.
 func _review_human_distribution(game: Node, keeper: Footballer, outlet: Footballer) -> void:

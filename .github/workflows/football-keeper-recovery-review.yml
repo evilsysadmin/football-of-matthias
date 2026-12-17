@@ -50,6 +50,7 @@ jobs:
           grep -q 'FOOTBALL_KEEPER_SHADOW_REVIEW_OK pairs=4 body_contact_preserved=true mesh_cast_restored=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
           grep -q 'FOOTBALL_KEEPER_NATIVE_CLOCK_RENDER_OK captures=128 legal_saves=8 release_ai=true review_only=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
           grep -q 'FOOTBALL_KEEPER_HUMAN_DISTRIBUTION_OK ground=1 lifted=1 stale_action_rejected=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          test "$(grep -c '^FOOTBALL_KEEPER_FOOT_FOLLOWTHROUGH ' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 8
           test "$(grep -c '^FOOTBALL_KEEPER_DISTRIBUTION_SEAM {' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 8
           for team in fc_matthias real_enroque; do
             test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-distribution-seam-$team.json"
@@ -62,6 +63,8 @@ jobs:
               test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-distribution-seam-$team-$view.png"
               test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-distribution-seam-$team-$view-ground.png"
               test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-native-clock-$team-$view-ground.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-foot-followthrough-$team-$view.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-foot-followthrough-$team-$view-ground.png"
             done
           done
       - name: Compose equal-duration A/B sequences from native captures
