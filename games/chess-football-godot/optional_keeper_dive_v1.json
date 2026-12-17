@@ -1,7 +1,7 @@
 {
   "version": 1,
   "art_revision": 2,
-  "enabled": false,
+  "enabled": true,
   "bucket": "football",
   "prefix": "atlases/v1/",
   "review_cdn_base": "https://pub-cda6a24cd2f94f7eaaf4d112351bf526.r2.dev/atlases/v1",

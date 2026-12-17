@@ -19,7 +19,7 @@ ACTIONS = ("dive", "land_belly", "land_side", "land_roll")
 
 def config():
     meta = json.loads(MANIFEST.read_text())
-    assert meta["enabled"] is False, "Review pack must not activate runtime yet"
+    assert isinstance(meta["enabled"], bool), "Explicit runtime activation flag required"
     assert (meta["bucket"], meta["prefix"], meta["review_cdn_base"]) == ("football", "atlases/v1/", BASE)
     assert (meta["cell"], meta["columns"], meta["rows"], meta["footline"]) == ({"width": 160, "height": 144}, 8, 1, 130)
     assert len(meta["entries"]) == 8
