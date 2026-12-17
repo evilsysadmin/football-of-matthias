@@ -88,6 +88,8 @@ const KEEPER_SPECTACULAR_MIN_GOALWARD_SPEED := 790.0
 const KEEPER_SPECTACULAR_MIN_DIVE_OFFSET := 32.0
 const KEEPER_HOLD_SECONDS := 0.72
 const KEEPER_DISTRIBUTION_WAIT_SECONDS := 2.20
+# Presentation-only anticipation horizon; never a new gameplay delay.
+const XI_KEEPER_PREPARATION_SECONDS := 0.14
 const KEEPER_DISTRIBUTION_PRESSURE_RADIUS := 185.0
 const KEEPER_SHORT_PASS_MAX_DISTANCE := 430.0
 const KEEPER_SHORT_PASS_MIN_SEPARATION := 128.0
@@ -4343,6 +4345,42 @@ func _keeper_clear_y_bias(player: Footballer) -> float:
 			safest_score = score
 			safest_y = clampf(vertical / 520.0, -0.48, 0.48)
 	return safest_y
+
+# Advisory, read-only snapshot for future authored keeper art. A plan
+# can change before commitment; only ball.keeper_distribution_for proves
+# release. Never latch a target, advance clocks or delay a human command.
+func xi_keeper_distribution_preparation(player: Footballer) -> Dictionary:
+	if (
+		match_team_size != 11 or player == null or player.role != "keeper"
+		or player.sent_off or player == controlled or ball.carrier != player
+		or player.keeper_save_active() or player.xi_collision_down_seconds > 0.0
+		or kickoff_active or set_piece_active or goal_restart_active or pause_menu_open
+		or not _in_penalty_area(1 - player.team_id, player.global_position)
+	):
+		return {}
+	var remaining := player.keeper_hold_seconds
+	if remaining > 0.0:
+		if remaining > XI_KEEPER_PREPARATION_SECONDS + 0.00001:
+			return {}
+		var plan := _keeper_distribution_plan(player, 0.0)
+		var kind := String(plan.get("kind", "hold"))
+		if kind == "hold":
+			return {}
+		return {"kind": "ground" if kind == "short" else "lifted",
+			"phase": "hold", "remaining_seconds": remaining}
+	var key := int(player.get_instance_id())
+	if not keeper_distribution_started_at.has(key):
+		return {}
+	var age := maxf(0.0, match_seconds - float(keeper_distribution_started_at[key]))
+	remaining = KEEPER_DISTRIBUTION_WAIT_SECONDS - age
+	if remaining <= 0.0 or remaining > XI_KEEPER_PREPARATION_SECONDS + 0.00001:
+		return {}
+	# If an outlet appears or pressure triggers a release right now,
+	# the existing AI must act immediately. Do not invent a wind-up.
+	if _keeper_distribution_plan(player, age).get("kind") != "hold":
+		return {}
+	return {"kind": "lifted", "phase": "deadline", "remaining_seconds": remaining}
+
 
 func _keeper_distribution_plan(player: Footballer, distribution_age: float) -> Dictionary:
 	var outlet: Footballer = _keeper_safe_outlet(player)
