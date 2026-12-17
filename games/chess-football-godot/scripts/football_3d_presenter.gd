@@ -2,6 +2,7 @@ class_name ChessFootball3DPresenter
 extends Node3D
 
 const DenseRunBank = preload("res://scripts/football_dense_run_bank.gd")
+const KeeperDistributionArt = preload("res://scripts/football_keeper_distribution_art.gd")
 const WORLD_SCALE := ChessFootballMath.PITCH_WORLD_SCALE
 const GOAL_POST_HEIGHT := 1.50
 # Presentation-only grass runoff beyond the near sideline. The camera now
@@ -1458,6 +1459,27 @@ func _apply_verified_tackle_frames(
 	# phases, action animation time, kick/slide collision or match score.
 	tone_gain_cache.clear()
 
+
+
+# Read-only candidate pose lookup. The live renderer deliberately does
+# not consume this until the complete candidate bank is admitted.
+func keeper_distribution_art_pose(player: Footballer) -> Dictionary:
+	if not is_instance_valid(match_node) or not is_instance_valid(player) or match_node.match_team_size != 11:
+		return {}
+	if player.role != "keeper" or player.sent_off or player.xi_collision_down_seconds > 0.0:
+		return {}
+	if match_node.kickoff_active or match_node.set_piece_active or match_node.goal_restart_active or match_node.pause_menu_open:
+		return {}
+	var ball: FootballBall = match_node.ball
+	if ball == null:
+		return {}
+	if ball.carrier == player:
+		var advisory: Dictionary = match_node.xi_keeper_distribution_preparation(player)
+		return KeeperDistributionArt.preparation_pose(advisory, match_node.XI_KEEPER_PREPARATION_SECONDS, player.keeper_dive_landing)
+	# Committed release always has priority over advisory art. No old
+	# pose can survive a new possession, interrupted action or expiry.
+	var kind := ball.keeper_distribution_for(player)
+	return KeeperDistributionArt.followthrough_pose(kind, player.action_lock_seconds, player.action_visual_duration_seconds)
 
 
 # Optional XI-only dive admission. This does not select a live pose yet.

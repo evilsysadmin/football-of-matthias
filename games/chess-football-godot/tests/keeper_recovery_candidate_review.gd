@@ -179,6 +179,7 @@ func _initialize() -> void:
 			athlete.velocity = Vector2.ZERO
 			athlete.action_lock_seconds = 0.0
 	Trajectory.self_test()
+	_review_distribution_selector_boundaries()
 	var trajectory_rows: Array[Dictionary] = []
 	var captures := 0
 	var roll_captures := 0
@@ -771,8 +772,11 @@ func _review_foot_followthrough(
 			game.ball.tick_ball(1.0 / 60.0)
 		presenter.sync_presentation(0.0 if tick == 0 else 1.0 / 60.0, mode)
 		assert(game.ball.keeper_distribution_for(keeper) == kind and keeper.action_visual_serial == serial)
+		var selected := presenter.keeper_distribution_art_pose(keeper)
+		assert(selected.get("bank") == "foot" and selected.get("ball_mode") == "native" and selected.get("kind") == kind)
 		if tick != samples[slot]:
 			continue
+		assert(selected.get("frame") == expected[slot], "Production selector must follow the reviewed timeline")
 		var physical: Vector2 = game.ball.global_position
 		var rendered: Vector3 = presenter.ball_node.global_position
 		var shadow: Transform3D = presenter.ball_shadow.global_transform
@@ -781,7 +785,7 @@ func _review_foot_followthrough(
 		quad.rotation.z = 0.0
 		quad.scale = Vector3(body_scale, body_scale, 1.0)
 		panel.size = Vector2(CELL) * sprite.pixel_size
-		material.albedo_texture = textures[expected[slot]]
+		material.albedo_texture = textures[int(selected["frame"])]
 		material.uv1_scale = Vector3(-1.0, 1.0, 1.0) if mirrored else Vector3.ONE
 		material.uv1_offset = Vector3(1.0, 0.0, 0.0) if mirrored else Vector3.ZERO
 		material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED if mode == "tactical" else BaseMaterial3D.BILLBOARD_FIXED_Y
@@ -804,6 +808,29 @@ func _review_foot_followthrough(
 	print("FOOTBALL_KEEPER_FOOT_FOLLOWTHROUGH ", TEAMS[keeper.team_id], " ", mode, " ", kind, " frames=", expected, " native_ball=true review_only=true")
 
 
+
+func _review_distribution_selector_boundaries() -> void:
+	var selector = preload("res://scripts/football_keeper_distribution_art.gd")
+	var phases := ["hold", "deadline"]
+	for phase in phases:
+		for slot in range(4):
+			var remaining := 0.14 * (1.0 - (float(slot) + 0.5) / 4.0)
+			var pose: Dictionary = selector.preparation_pose({"kind": "lifted", "phase": phase, "remaining_seconds": remaining}, 0.14, "roll")
+			assert(pose.get("bank") == ("recovery" if slot < 2 else "transition"))
+			var expected_frame := (1 if phase == "hold" else 4) if slot == 0 else (0 if slot == 1 else slot - 2)
+			assert(pose.get("frame") == expected_frame)
+			assert(pose.get("ball_mode") == ("ground" if slot == 3 else "grip"))
+	assert(selector.preparation_pose({}, 0.14, "roll").is_empty())
+	assert(selector.preparation_pose({"kind": "ground", "phase": "hold", "remaining_seconds": 0.0}, 0.14, "roll").is_empty())
+	assert(selector.preparation_pose({"kind": "ground", "phase": "hold", "remaining_seconds": 0.15}, 0.14, "roll").is_empty())
+	assert(selector.followthrough_pose("ground", 0.0, 0.72).is_empty())
+	assert(selector.followthrough_pose("", 0.72, 0.72).is_empty())
+	assert(selector.followthrough_pose("ground", 0.72 - 0.099, 0.72).get("frame") == 0)
+	assert(selector.followthrough_pose("ground", 0.72 - 0.10, 0.72).get("frame") == 2)
+	assert(selector.followthrough_pose("lifted", 0.72 - 0.10, 0.72).get("frame") == 1)
+	assert(selector.followthrough_pose("lifted", 0.72 - 0.20, 0.72).get("frame") == 2)
+	print("FOOTBALL_KEEPER_ART_SELECTOR_OK")
+
 # Exercise the read-only preparation query against real AI plans and the
 # existing deadline. No candidate pose is installed in this test.
 func _review_preparation_window(game: Node, keeper: Footballer, outlet: Footballer) -> void:
@@ -811,12 +838,14 @@ func _review_preparation_window(game: Node, keeper: Footballer, outlet: Football
 	var saved_time: float = game.match_seconds
 	var saved_outlet: Vector2 = outlet.global_position
 	var key := int(keeper.get_instance_id())
+	var presenter: ChessFootball3DPresenter = game.presentation_3d
 	if game.controlled == keeper:
 		game._select_player(game.teams[0][1])
 	game.ball.attach_to(keeper)
 	assert(game.controlled != keeper and not keeper.keeper_save_active())
 	keeper.begin_keeper_hold(0.30)
 	assert(game.xi_keeper_distribution_preparation(keeper).is_empty())
+	assert(presenter.keeper_distribution_art_pose(keeper).is_empty())
 	keeper.begin_keeper_hold(0.10)
 	var physical: Vector2 = game.ball.global_position
 	var action_serial := keeper.action_visual_serial
@@ -824,6 +853,8 @@ func _review_preparation_window(game: Node, keeper: Footballer, outlet: Football
 	assert(plan.get("kind") == "ground" and plan.get("phase") == "hold")
 	assert(absf(float(plan["remaining_seconds"]) - 0.10) < 0.0001)
 	assert(game.xi_keeper_distribution_preparation(keeper) == plan)
+	var selected := presenter.keeper_distribution_art_pose(keeper)
+	assert(selected.get("phase") == "hold" and selected.get("kind") == "ground" and selected.get("bank") == "recovery")
 	assert(game.ball.carrier == keeper and game.ball.global_position == physical)
 	assert(keeper.action_visual_serial == action_serial and absf(keeper.keeper_hold_seconds - 0.10) < 0.0001)
 	game._update_keeper_ai(keeper, 0.0)
@@ -831,6 +862,7 @@ func _review_preparation_window(game: Node, keeper: Footballer, outlet: Football
 	# If the outlet disappears, the advisory preparation disappears too.
 	outlet.global_position = game.match_pitch.get_center()
 	assert(game.xi_keeper_distribution_preparation(keeper).is_empty())
+	assert(presenter.keeper_distribution_art_pose(keeper).is_empty())
 	keeper.begin_keeper_hold(0.0)
 	game.keeper_distribution_started_at.erase(key)
 	game._update_keeper_ai(keeper, 0.0)
@@ -839,12 +871,15 @@ func _review_preparation_window(game: Node, keeper: Footballer, outlet: Football
 	game.match_seconds = saved_time + game.KEEPER_DISTRIBUTION_WAIT_SECONDS - 0.10
 	plan = game.xi_keeper_distribution_preparation(keeper)
 	assert(plan.get("kind") == "lifted" and plan.get("phase") == "deadline")
+	selected = presenter.keeper_distribution_art_pose(keeper)
+	assert(selected.get("bank") == "recovery" and selected.get("frame") == 0 and selected.get("phase") == "deadline")
 	assert(absf(float(plan["remaining_seconds"]) - 0.10) < 0.0001)
 	game._update_keeper_ai(keeper, 0.0)
 	assert(game.ball.carrier == keeper)
 	# Set-piece and human control cannot inherit the advisory.
 	game.set_piece_active = true
 	assert(game.xi_keeper_distribution_preparation(keeper).is_empty())
+	assert(presenter.keeper_distribution_art_pose(keeper).is_empty())
 	game.set_piece_active = false
 	# A new outlet makes the original AI release now, not after a new timer.
 	outlet.global_position = saved_outlet
@@ -852,6 +887,8 @@ func _review_preparation_window(game: Node, keeper: Footballer, outlet: Football
 	game._update_keeper_ai(keeper, 0.0)
 	assert(game.ball.carrier == null and game.ball.keeper_distribution_for(keeper) == "ground")
 	assert(game.xi_keeper_distribution_preparation(keeper).is_empty())
+	assert(presenter.keeper_distribution_art_pose(keeper).get("frame") == 0)
+	assert(presenter.keeper_distribution_art_pose(keeper).get("ball_mode") == "native")
 	# Test genuine deadline expiry through the existing AI decision.
 	outlet.global_position = game.match_pitch.get_center()
 	game.ball.attach_to(keeper)
@@ -866,6 +903,7 @@ func _review_preparation_window(game: Node, keeper: Footballer, outlet: Football
 	outlet.global_position = saved_outlet
 	game._select_player(keeper)
 	assert(game.xi_keeper_distribution_preparation(keeper).is_empty())
+	assert(presenter.keeper_distribution_art_pose(keeper).is_empty())
 	keeper.begin_keeper_hold(0.0)
 	game.ball.release(Vector2.RIGHT, 0.0)
 	game.keeper_distribution_started_at.erase(key)
