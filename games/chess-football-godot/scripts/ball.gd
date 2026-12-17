@@ -12,6 +12,7 @@ var last_touch_team_id: int = -1
 # as a keeper action. Cleared by every subsequent release or possession.
 var keeper_distribution_kind: String = ""
 var keeper_distribution_actor_id: int = 0
+var keeper_distribution_action_serial: int = -1
 # Transient provenance for stadium reactions only. Gameplay ignores these.
 # Any possession or non-shot release clears it, so passes and rebounds cannot
 # masquerade as a close shot at the other goal line.
@@ -55,6 +56,7 @@ var contact_reclaim_block_seconds: float = 0.0
 func attach_to(player: Footballer, preserve_contact: bool = false) -> void:
 	keeper_distribution_kind = ""
 	keeper_distribution_actor_id = 0
+	keeper_distribution_action_serial = -1
 	shot_curve_rate = 0.0
 	last_counted_shot_team = -1
 	last_release_was_shot = false
@@ -86,6 +88,7 @@ func attach_to(player: Footballer, preserve_contact: bool = false) -> void:
 func release(direction: Vector2, power: float, lift_velocity: float = 0.0, is_shot: bool = false, curve_rate: float = 0.0, keeper_distribution: bool = false) -> void:
 	keeper_distribution_kind = ""
 	keeper_distribution_actor_id = 0
+	keeper_distribution_action_serial = -1
 	# Tracking is sound-only and resets on every release, not just touches.
 	last_release_was_shot = is_shot
 	shot_flight_seconds = 0.0
@@ -125,6 +128,7 @@ func release(direction: Vector2, power: float, lift_velocity: float = 0.0, is_sh
 		and is_finite(vertical_velocity)
 	):
 		keeper_distribution_actor_id = int(previous_carrier.get_instance_id())
+		keeper_distribution_action_serial = previous_carrier.action_visual_serial
 		keeper_distribution_kind = "lifted" if vertical_velocity > 0.0 else "ground"
 
 # Read-only query for presentation. The action clock, rather than an
@@ -132,7 +136,7 @@ func release(direction: Vector2, power: float, lift_velocity: float = 0.0, is_sh
 func keeper_distribution_for(player: Footballer) -> String:
 	if player == null or carrier != null or keeper_distribution_actor_id != int(player.get_instance_id()):
 		return ""
-	if player.action_lock_seconds <= 0.0 or player.sent_off:
+	if player.action_lock_seconds <= 0.0 or player.sent_off or player.action_visual_serial != keeper_distribution_action_serial:
 		return ""
 	return keeper_distribution_kind
 

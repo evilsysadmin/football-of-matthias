@@ -567,8 +567,12 @@ func _review_authoritative_render(
 	# Explicitly exercise clearing the tag on action expiry, possession
 	# and unmarked releases. A loose-ball deflection cannot become a
 	# keeper distribution even with a nonzero lift.
+	var release_serial := keeper.action_visual_serial
 	keeper.advance_action_clock(keeper.action_lock_seconds + 0.01)
 	assert(game.ball.keeper_distribution_for(keeper) == "")
+	keeper.play_action("pass", 0.72)
+	assert(keeper.action_visual_serial > release_serial)
+	assert(game.ball.keeper_distribution_for(keeper) == "", "A new action must not revive expired provenance")
 	game.ball.attach_to(keeper)
 	assert(game.ball.keeper_distribution_kind == "" and game.ball.keeper_distribution_actor_id == 0)
 	keeper.play_action("pass", 0.72)
@@ -580,6 +584,8 @@ func _review_authoritative_render(
 	outlet.play_action("pass", 0.72)
 	game.ball.release(Vector2.RIGHT, 100.0, 0.0, false, 0.0, true)
 	assert(game.ball.keeper_distribution_actor_id == 0)
+	if team_id == 0:
+		_review_human_distribution(game, keeper, outlet)
 	assert(release_rows.size() == 4)
 	for athlete: Footballer in saved_positions:
 		athlete.global_position = saved_positions[athlete]
@@ -590,6 +596,42 @@ func _review_authoritative_render(
 	keeper.scouting_keeping = original_skill
 	return captures
 
+
+
+# Same real human command handlers as input, without asynchronous key events.
+func _review_human_distribution(game: Node, keeper: Footballer, outlet: Footballer) -> void:
+	var previous: Footballer = game.controlled
+	var original_style: String = game.xi_shot_style
+	game.ball.attach_to(keeper)
+	game._select_player(keeper)
+	assert(game.controlled == keeper and not keeper.keeper_dive_recovery_active())
+	var origin: Vector2 = game.ball.global_position
+	assert(game._begin_pass_charge(outlet))
+	assert(game.debug_release_charged_pass())
+	assert(game.ball.carrier == null and game.ball.global_position == origin)
+	assert(game.ball.velocity.length() > 0.0 and game.ball.vertical_velocity == 0.0)
+	assert(game.ball.keeper_distribution_for(keeper) == "ground")
+	# Interrupt an active release with a new action without touching the
+	# ball; stale provenance must disappear even before clock expiry.
+	keeper.play_action("pass", 0.72)
+	assert(game.ball.keeper_distribution_for(keeper) == "")
+	game.ball.attach_to(keeper)
+	game._select_player(keeper)
+	origin = game.ball.global_position
+	game.xi_shot_style = "chip"
+	game.debug_force_shot_charge(0.7)
+	game.debug_release_charged_shot()
+	assert(game.ball.carrier == null and game.ball.global_position == origin)
+	assert(game.ball.velocity.length() > 0.0 and game.ball.vertical_velocity > 0.0)
+	assert(game.ball.keeper_distribution_for(keeper) == "lifted")
+	assert(game.ball.last_release_was_shot and game.ball.last_counted_shot_team == 0)
+	game.xi_shot_style = original_style
+	game.ball.attach_to(outlet)
+	assert(game.ball.keeper_distribution_for(keeper) == "")
+	game.ball.release(Vector2.RIGHT, 0.0)
+	if previous != null:
+		game._select_player(previous)
+	print("FOOTBALL_KEEPER_HUMAN_DISTRIBUTION_OK ground=1 lifted=1 stale_action_rejected=true")
 
 func _clock_render_crop(viewport: Viewport, camera: Camera3D, proxy: Node3D) -> Image:
 	var image := viewport.get_texture().get_image()
