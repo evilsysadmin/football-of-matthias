@@ -561,6 +561,8 @@ func _review_live_recovery_bank(game: Node, presenter: ChessFootball3DPresenter,
 			assert(keeper.keeper_dive_landing == "roll")
 			var physical: Vector2 = game.ball.global_position
 			var seen := {}
+			var approach_start := Vector3.ZERO
+			var approach_samples := 0
 			for tick in range(48):
 				if tick > 0:
 					keeper._process(1.0 / 60.0)
@@ -577,8 +579,24 @@ func _review_live_recovery_bank(game: Node, presenter: ChessFootball3DPresenter,
 				assert(material.albedo_texture == sprite.sprite_frames.get_frame_texture(animation, sprite.frame))
 				assert(game.ball.carrier == keeper and game.ball.global_position == physical and keeper.global_position == position)
 				assert(not presenter.ball_shadow.visible and presenter.ball_node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+				if tick == 0:
+					approach_start = presenter._keeper_roll_approach_start
+				var approaching: bool = family == "roll" and sprite.frame < 3
+				var source: Dictionary = presenter._keeper_recovery_sources[team_id][family]
+				var grip := ChessFootballKeeperDiveR2.projected_grip(presenter.camera, quad, source,
+					3 if approaching else sprite.frame, sprite.flip_h, mode == "tactical",
+					presenter.XI_BALL_VISUAL_RADIUS, presenter.XI_KEEPER_GRIP_CLEARANCE)
+				assert(not grip.is_empty())
+				var expected: Vector3 = grip["ball"]
+				if approaching:
+					assert(presenter._keeper_roll_approach_start == approach_start)
+					var phase := 1.0 - keeper.keeper_save_ratio()
+					expected = approach_start.lerp(expected, smoothstep(0.0, 1.0, clampf(phase * 8.0 / 3.0, 0.0, 1.0)))
+					approach_samples += 1
+				assert(presenter.ball_node.position.distance_to(expected) < 0.001, "Live roll contact must follow its authoritative clock")
 				seen["%s:%d" % [family, sprite.frame]] = true
-			assert(seen.size() == 15)
+			assert(seen.size() == 15 and approach_samples == 15)
+			print("FOOTBALL_KEEPER_LIVE_APPROACH_OK team=", team_id, " camera=", mode, " samples=", approach_samples)
 			game.ball.release(Vector2(direction, 0.0), 300.0)
 			presenter.sync_presentation(0.0, mode)
 			assert(presenter.ball_shadow.visible and presenter.ball_node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
