@@ -638,7 +638,7 @@ func _review_live_preparation_bank(game: Node, presenter: ChessFootball3DPresent
 				var physical: Vector2 = game.ball.global_position
 				var serial: int = keeper.action_visual_serial
 				for slot in range(4):
-					var remaining := (1.0 - (float(slot) + 0.5) / 4.0) * game.XI_KEEPER_PREPARATION_SECONDS
+					var remaining: float = (1.0 - (float(slot) + 0.5) / 4.0) * float(game.XI_KEEPER_PREPARATION_SECONDS)
 					if kind == "ground":
 						keeper.begin_keeper_hold(remaining)
 					else:
