@@ -597,6 +597,30 @@ func _review_live_recovery_bank(game: Node, presenter: ChessFootball3DPresenter,
 				seen["%s:%d" % [family, sprite.frame]] = true
 			assert(seen.size() == 15 and approach_samples == 15)
 			print("FOOTBALL_KEEPER_LIVE_APPROACH_OK team=", team_id, " camera=", mode, " samples=", approach_samples)
+			# Holding has ended, but the AI may legally wait for an outlet.
+			# Verify the last recovery texture and ball remain continuous.
+			keeper.velocity = Vector2.ZERO
+			var final_contact: Vector3 = presenter.ball_node.position
+			var final_texture := material.albedo_texture
+			var serial: int = keeper.action_visual_serial
+			keeper._process(0.30)
+			assert(not keeper.keeper_save_active() and not keeper.keeper_hold_active())
+			for sample in range(3):
+				presenter.sync_presentation(0.0, mode)
+				assert(sprite.animation == presenter.KEEPER_RECOVERY_ANIMATION and sprite.frame == 4)
+				assert(material.albedo_texture == final_texture)
+				assert(presenter.ball_node.position.distance_to(final_contact) < 0.001)
+				assert(game.ball.carrier == keeper and game.ball.global_position == physical and keeper.action_visual_serial == serial)
+				assert(not presenter.ball_shadow.visible and presenter.ball_node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+			# Moving must leave the standing pose, even with no new action.
+			keeper.velocity = Vector2(direction * 50.0, 0.0)
+			presenter.sync_presentation(0.0, mode)
+			assert(sprite.animation != presenter.KEEPER_RECOVERY_ANIMATION)
+			keeper.velocity = Vector2.ZERO
+			presenter.sync_presentation(0.0, mode)
+			assert(sprite.animation != presenter.KEEPER_RECOVERY_ANIMATION)
+			assert(game.ball.carrier == keeper and game.ball.global_position == physical)
+			print("FOOTBALL_KEEPER_STANDING_GRIP_OK team=", team_id, " camera=", mode)
 			game.ball.release(Vector2(direction, 0.0), 300.0)
 			presenter.sync_presentation(0.0, mode)
 			assert(presenter.ball_shadow.visible and presenter.ball_node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
