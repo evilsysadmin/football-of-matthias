@@ -7,17 +7,17 @@ runs:
       id: resolver
       shell: bash
       run: echo 'version=11.6.1' >> "$GITHUB_OUTPUT"
-    # No workspace lockfile is committed. Cache downloads only, never node_modules.
+    # Cache downloads only, keyed by the committed workspace lock; never node_modules.
     - name: Restore shared npm downloads
       uses: actions/cache@v4
       with:
         path: ~/.npm
-        key: football-manager-npm-${{ runner.os }}-${{ runner.arch }}-npm${{ steps.resolver.outputs.version }}-${{ hashFiles('package.json', 'frontend/package.json') }}
+        key: football-manager-npm-${{ runner.os }}-${{ runner.arch }}-npm${{ steps.resolver.outputs.version }}-${{ hashFiles('package-lock.json') }}
     - name: Install with pinned npm workspace resolver
       shell: bash
       env:
         NPM_VERSION: ${{ steps.resolver.outputs.version }}
-      run: npx --yes "npm@$NPM_VERSION" install --no-audit --no-fund
+      run: npx --yes "npm@$NPM_VERSION" ci --no-audit --no-fund
     - name: Resolve installed Playwright version
       id: playwright
       shell: bash
