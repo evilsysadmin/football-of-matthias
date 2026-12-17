@@ -7,10 +7,14 @@ const CELL := Vector2i(160, 144)
 
 
 static func active_bank() -> Dictionary:
-	var config: Variant = JSON.parse_string(FileAccess.get_file_as_string(META_PATH))
+	return active_family(META_PATH, "_keeper_foot_distribution_candidate_v1.webp", 4)
+
+
+static func active_family(path: String, suffix: String, columns: int) -> Dictionary:
+	var config: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not config is Dictionary or config.get("enabled") != true or config.get("status") != "active":
 		return {}
-	if config.get("columns") != 4 or config.get("rows") != 1 or config.get("footline") != 130:
+	if config.get("columns") != columns or config.get("rows") != 1 or config.get("footline") != 130:
 		return {}
 	var entries: Variant = config.get("entries")
 	if not entries is Array or entries.size() != 2:
@@ -20,11 +24,11 @@ static func active_bank() -> Dictionary:
 		if not entry is Dictionary or entry.get("team") not in TEAMS:
 			return {}
 		var team_id := TEAMS.find(entry["team"])
-		var name := String(TEAMS[team_id]) + "_keeper_foot_distribution_candidate_v1.webp"
+		var name := String(TEAMS[team_id]) + suffix
 		if bank.has(team_id) or entry.get("file") != name or int(entry.get("bytes", 0)) <= 0:
 			return {}
 		var bounds: Variant = entry.get("frame_bounds")
-		if not bounds is Array or bounds.size() != 4:
+		if not bounds is Array or bounds.size() != columns:
 			return {}
 		for rect in bounds:
 			if not rect is Array or rect.size() != 4:
@@ -32,7 +36,7 @@ static func active_bank() -> Dictionary:
 		var source: Dictionary = entry.duplicate(true)
 		source["url"] = ROOT + name
 		source["cell"] = {"width": 160, "height": 144}
-		source["columns"] = 4
+		source["columns"] = columns
 		source["rows"] = 1
 		if not ChessFootballR2AtlasLoader.valid_metadata(source, ROOT):
 			return {}
@@ -42,16 +46,17 @@ static func active_bank() -> Dictionary:
 
 static func frames_from_verified_image(image: Image, source: Dictionary) -> Array[Texture2D]:
 	var frames: Array[Texture2D] = []
-	if image == null or image.get_size() != Vector2i(640, 144):
+	var columns := int(source.get("columns", 0))
+	if columns not in [3, 4, 8] or image == null or image.get_size() != Vector2i(160 * columns, 144):
 		return frames
 	var bounds: Variant = source.get("frame_bounds")
-	if not bounds is Array or bounds.size() != 4:
+	if not bounds is Array or bounds.size() != columns:
 		return frames
-	for index in range(4):
+	for index in range(columns):
 		var crop := image.get_region(Rect2i(index * CELL.x, 0, CELL.x, CELL.y))
 		var rect := crop.get_used_rect()
 		var expected: Array = bounds[index]
-		if rect.position != Vector2i(int(expected[0]), int(expected[1])) or rect.end != Vector2i(int(expected[2]), int(expected[3])) or rect.end.y != 130:
+		if rect.position != Vector2i(int(expected[0]), int(expected[1])) or rect.end != Vector2i(int(expected[2]), int(expected[3])):
 			return []
 		frames.append(ImageTexture.create_from_image(crop))
 	return frames

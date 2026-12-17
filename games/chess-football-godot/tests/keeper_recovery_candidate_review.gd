@@ -382,6 +382,7 @@ func _initialize() -> void:
 		keeper.global_position = original_pos
 		presenter.sync_presentation(0.0, "broadcast")
 	await _review_native_foot_renderer(game, presenter, bank, output_dir)
+	_review_live_recovery_bank(game, presenter, bank)
 	assert(captures == 40 and game.score == score_before and game.match_seconds == time_before)
 	assert(roll_captures == 40)
 	assert(clock_captures == 128)
@@ -518,6 +519,75 @@ func _review_native_foot_renderer(game: Node, presenter: ChessFootball3DPresente
 		game._select_player(previous)
 	assert(sequences == 8)
 	print("FOOTBALL_KEEPER_NATIVE_FOOT_RENDERER_OK sequences=8 paired=true no_manual_texture=true native_only=true")
+
+
+# The same decoder and paired admission as Web; no manual quad changes.
+func _review_live_recovery_bank(game: Node, presenter: ChessFootball3DPresenter, bank: Dictionary) -> void:
+	game.ball.release(Vector2.RIGHT, 0.0)
+	var positions := {}
+	for club in game.teams:
+		for athlete: Footballer in club:
+			positions[athlete] = athlete.global_position
+	for team_id in range(2):
+		var keeper: Footballer = game.teams[team_id][0]
+		keeper.advance_action_clock(keeper.action_lock_seconds + 1.0)
+		keeper.begin_keeper_hold(0.0)
+		var frames: Array[Texture2D] = []
+		frames.assign(bank[TEAMS[team_id]]["roll"]["textures"])
+		assert(presenter._install_verified_keeper_dive_row(team_id, "land_roll", frames))
+	assert(presenter._load_keeper_recovery_bank(OS.get_environment("FOOTBALL_KEEPER_RECOVERY_REVIEW_DIR"), false))
+	presenter._flush_keeper_recovery_bank()
+	assert(presenter._keeper_recovery_installed)
+	var previous: Footballer = game.controlled
+	game._select_player(game.teams[0][1])
+	for team_id in range(2):
+		var keeper: Footballer = game.teams[team_id][0]
+		var old_skill: int = keeper.scouting_keeping
+		keeper.scouting_keeping = 90
+		var direction := 1.0 if team_id == 0 else -1.0
+		var position: Vector2 = ChessFootballMath.goal_center(1 - team_id, game.match_pitch) + Vector2(direction * 250.0, 0.0)
+		var sprite: AnimatedSprite3D = presenter.player_sprites[keeper.get_instance_id()]
+		var quad: MeshInstance3D = presenter.xi_raster_meshes[keeper.get_instance_id()]
+		var material := quad.material_override as StandardMaterial3D
+		for mode in ["broadcast", "tactical"]:
+			game.ball.release(Vector2.RIGHT, 0.0)
+			keeper.global_position = position
+			var reach: float = game.KEEPER_SAVE_RANGE * keeper.keeper_reflex_multiplier()
+			game.ball.global_position = position + Vector2(0.0, direction * reach * 0.85)
+			game.ball.velocity = Vector2(-650.0 if team_id == 0 else 650.0, 0.0)
+			game.ball.flight_height = 0.0
+			assert(game.debug_try_keeper_save(keeper))
+			assert(keeper.keeper_dive_landing == "roll")
+			var physical: Vector2 = game.ball.global_position
+			var seen := {}
+			for tick in range(48):
+				if tick > 0:
+					keeper._process(1.0 / 60.0)
+				presenter.sync_presentation(8.0 if tick == 0 else 1.0 / 60.0, mode)
+				var pose := CandidateClock.select_pose(keeper.keeper_save_seconds, keeper.keeper_save_total,
+					keeper.keeper_hold_seconds, keeper.keeper_hold_total, "roll", true)
+				var family := String(pose["bank"])
+				var animation := &"keeper_dive_land_roll"
+				if family == "bridge":
+					animation = presenter.KEEPER_BRIDGE_ANIMATION
+				elif family == "recovery":
+					animation = presenter.KEEPER_RECOVERY_ANIMATION
+				assert(sprite.animation == animation and sprite.frame == int(pose["frame"]))
+				assert(material.albedo_texture == sprite.sprite_frames.get_frame_texture(animation, sprite.frame))
+				assert(game.ball.carrier == keeper and game.ball.global_position == physical and keeper.global_position == position)
+				assert(not presenter.ball_shadow.visible and presenter.ball_node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+				seen["%s:%d" % [family, sprite.frame]] = true
+			assert(seen.size() == 15)
+			game.ball.release(Vector2(direction, 0.0), 300.0)
+			presenter.sync_presentation(0.0, mode)
+			assert(presenter.ball_shadow.visible and presenter.ball_node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
+			keeper.begin_keeper_hold(0.0)
+		keeper.scouting_keeping = old_skill
+	for athlete: Footballer in positions:
+		athlete.global_position = positions[athlete]
+	if previous != null:
+		game._select_player(previous)
+	print("FOOTBALL_KEEPER_RECOVERY_LIVE_NATIVE_OK clubs=2 cameras=2 poses=15")
 
 # Advance the real actor countdowns, then draw the selected verified candidate
 # on the existing XI raster. Never install it in the runtime SpriteFrames.
