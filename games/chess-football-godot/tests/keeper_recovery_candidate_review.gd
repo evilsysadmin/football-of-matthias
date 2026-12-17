@@ -6,6 +6,7 @@ const TILE := Vector2i(160, 160)
 const TEAMS := ["fc_matthias", "real_enroque"]
 const HELD_FRAMES := 5
 const Trajectory = preload("res://tests/keeper_recovery_candidate_trajectory.gd")
+const CandidateClock = preload("res://tests/keeper_recovery_candidate_live_clock.gd")
 # Review annotations only. The shared dive manifest remains unchanged.
 const ROLL_FIRST := 3
 const ROLL_COUNT := 5
@@ -140,6 +141,7 @@ func _initialize() -> void:
 	var roll_captures := 0
 	var bridge_captures := 0
 	var shadow_pairs := 0
+	var clock_captures := 0
 	var original_ball_cast := presenter.ball_node.cast_shadow
 	assert(original_ball_cast == GeometryInstance3D.SHADOW_CASTING_SETTING_ON)
 	var bridge_rows: Array[Dictionary] = []
@@ -332,10 +334,13 @@ func _initialize() -> void:
 			assert(bridge_montage.save_png(output_dir.path_join("keeper-bridge-%s-%s.png" % [TEAMS[team_id], view])) == OK)
 		presenter.ball_node.cast_shadow = original_ball_cast
 		game.ball.release(Vector2.RIGHT, 0.0)
+		clock_captures += await _review_authoritative_render(game, presenter, keeper, bank[TEAMS[team_id]], output_dir)
 		keeper.global_position = original_pos
 		presenter.sync_presentation(0.0, "broadcast")
 	assert(captures == 40 and game.score == score_before and game.match_seconds == time_before)
 	assert(roll_captures == 40)
+	assert(clock_captures == 64)
+	print("FOOTBALL_KEEPER_NATIVE_CLOCK_RENDER_OK captures=64 legal_saves=4 release_ai=true review_only=true")
 	assert(shadow_pairs == 4 and presenter.ball_node.cast_shadow == original_ball_cast)
 	print("FOOTBALL_KEEPER_SHADOW_REVIEW_OK pairs=4 body_contact_preserved=true mesh_cast_restored=true")
 	assert(trajectory_rows.size() == 96 and bridge_rows.size() == 96 and bridge_captures == 24)
@@ -352,3 +357,161 @@ func _initialize() -> void:
 	print("FOOTBALL_KEEPER_RECOVERY_REVIEW_OK captures=40 held_only=true disabled=true")
 	print("FOOTBALL_KEEPER_ROLL_SEAM_REVIEW_OK captures=40 save_clock_sampled=true provisional=true")
 	quit(0)
+
+# Advance the real actor countdowns, then draw the selected verified candidate
+# on the existing XI raster. Never install it in the runtime SpriteFrames.
+# Frozen match physics is deliberate: this is an isolated legal save fixture,
+# not a full live match or a measured device FPS benchmark.
+func _review_authoritative_render(
+	game: Node, presenter: ChessFootball3DPresenter, keeper: Footballer,
+	candidate: Dictionary, output_dir: String
+) -> int:
+	var key := int(keeper.get_instance_id())
+	var team_id: int = keeper.team_id
+	var direction := 1.0 if team_id == 0 else -1.0
+	var goal := ChessFootballMath.goal_center(1 - team_id, game.match_pitch)
+	var save_position := goal + Vector2(direction * 250.0, 0.0)
+	var original_skill: int = keeper.scouting_keeping
+	var original_cast := presenter.ball_node.cast_shadow
+	var viewport := game.get_viewport() as Viewport
+	var camera := viewport.get_camera_3d()
+	var sprite: AnimatedSprite3D = presenter.player_sprites[key]
+	var quad: MeshInstance3D = presenter.xi_raster_meshes[key]
+	var panel := quad.mesh as QuadMesh
+	var material := quad.material_override as StandardMaterial3D
+	var rig: Node3D = presenter.keeper_catch_rigs[key]
+	var proxy: Node3D = presenter.player_nodes[key]
+	var body_shadow := proxy.get_node_or_null("ContactShadow") as MeshInstance3D
+	assert(panel != null and material != null and body_shadow != null and camera != null)
+	keeper.scouting_keeping = 90
+	var captures := 0
+	var expected := ["roll:0", "roll:1", "roll:2", "roll:3",
+		"bridge:0", "bridge:1", "bridge:2", "roll:4", "roll:5",
+		"roll:6", "roll:7", "recovery:1", "recovery:2", "recovery:3", "recovery:4"]
+	for mode in ["broadcast", "tactical"]:
+		game.ball.release(Vector2.RIGHT, 0.0)
+		keeper.global_position = save_position
+		var reach: float = game.KEEPER_SAVE_RANGE * keeper.keeper_reflex_multiplier()
+		game.ball.global_position = save_position + Vector2(0.0, direction * reach * 0.85)
+		# debug_focus_presentation uses game.camera_mode, NOT the mode
+		# passed to sync_presentation. Calling it here silently switched
+		# the tactical fixture back to broadcast before its first capture.
+		# Settle the requested camera directly; no mixed-mode samples.
+		presenter.sync_presentation(8.0, mode)
+		presenter.sync_presentation(0.0, mode)
+		var ordinary := sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame)
+		var body_scale: float = sprite.scale.y
+		var ground_y: float = sprite.position.y - (ChessFootballSpriteBank.frame_bottom(ordinary) - 72.0) * sprite.pixel_size * body_scale
+		game.ball.velocity = Vector2(-650.0 if team_id == 0 else 650.0, 0.0)
+		game.ball.flight_height = 0.0
+		assert(game.debug_try_keeper_save(keeper))
+		assert(keeper.keeper_dive_landing == "roll" and game.ball.carrier == keeper)
+		var save_total: float = keeper.keeper_save_total
+		var hold_total: float = keeper.keeper_hold_seconds
+		assert(absf(save_total - 0.66) < 0.001 and absf(hold_total - save_total - 0.14) < 0.001)
+		var physical_ball: Vector2 = game.ball.global_position
+		var physical_height: float = game.ball.flight_height
+		var montage := Image.create(TILE.x * 4, TILE.y * 4, false, Image.FORMAT_RGBA8)
+		var seen: Array[String] = []
+		var crop_hashes := {}
+		for tick in range(52):
+			if tick > 0:
+				keeper._process(1.0 / 60.0)
+			presenter.sync_presentation(0.0 if tick == 0 else 1.0 / 60.0, mode)
+			if tick == 0 and mode == "tactical":
+				assert(absf(camera.fov - 43.0) < 0.01, "Expected settled XI tactical lens")
+				print("FOOTBALL_KEEPER_TACTICAL_NATIVE_LENS team=", team_id, " fov=", camera.fov,
+					" anchor=", camera.unproject_position(proxy.global_position + Vector3(0, 0.8, 0)))
+			var pose := CandidateClock.select_pose(keeper.keeper_save_seconds, save_total,
+				keeper.keeper_hold_seconds, hold_total, keeper.keeper_dive_landing,
+				game.ball.carrier == keeper)
+			assert(not pose.is_empty())
+			var kind := String(pose["bank"])
+			var index := int(pose["frame"])
+			var source: Dictionary = candidate if kind == "recovery" else candidate[kind]
+			var texture: Texture2D = source["textures"][index]
+			var mirrored := keeper.keeper_save_direction < 0.0
+			quad.position = Vector3(0.0, ground_y + (130.0 - 72.0) * sprite.pixel_size * body_scale, quad.position.z)
+			quad.rotation.z = 0.0
+			quad.scale = Vector3(body_scale, body_scale, 1.0)
+			panel.size = Vector2(CELL) * sprite.pixel_size
+			material.albedo_texture = texture
+			material.uv1_scale = Vector3(-1.0, 1.0, 1.0) if mirrored else Vector3.ONE
+			material.uv1_offset = Vector3(1.0, 0.0, 0.0) if mirrored else Vector3.ZERO
+			material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED if mode == "tactical" else BaseMaterial3D.BILLBOARD_FIXED_Y
+			material.no_depth_test = false
+			rig.hide()
+			presenter.ball_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			presenter.ball_shadow.hide()
+			# No annotated grip exists for roll cells 0..2. Keep the
+			# normal presenter's ball position instead of inventing one.
+			if kind != "roll" or index >= 3:
+				var grip := ChessFootballKeeperDiveR2.projected_grip(camera, quad, source["meta"],
+					index, mirrored, mode == "tactical", presenter.XI_BALL_VISUAL_RADIUS, 0.01)
+				assert(not grip.is_empty())
+				presenter.ball_node.global_position = grip["ball"]
+				assert(camera.unproject_position(presenter.ball_node.global_position).distance_to(camera.unproject_position(grip["plane"])) < 0.5)
+			presenter.ball_node.show()
+			assert(game.ball.carrier == keeper and game.ball.global_position == physical_ball)
+			assert(game.ball.flight_height == physical_height and keeper.global_position == save_position)
+			assert(body_shadow.visible and not rig.visible and quad.is_visible_in_tree() and not sprite.is_visible_in_tree())
+			var label := "%s:%d" % [kind, index]
+			if seen.is_empty() or seen.back() != label:
+				var slot := seen.size()
+				seen.append(label)
+				await process_frame
+				await RenderingServer.frame_post_draw
+				assert(material.albedo_texture == texture and game.ball.carrier == keeper)
+				var crop := _clock_render_crop(viewport, camera, proxy)
+				var hash := crop.get_data().hex_encode().sha256_text()
+				assert(not crop_hashes.has(hash), "Repeated clock-rendered pose")
+				crop_hashes[hash] = true
+				montage.blit_rect(crop, Rect2i(Vector2i.ZERO, TILE), Vector2i((slot % 4) * TILE.x, int(slot / 4.0) * TILE.y))
+				captures += 1
+		assert(seen == expected and not keeper.keeper_hold_active())
+		# Use the actual AI distribution decision, with its normal deadline
+		# reached. No fabricated physical release or candidate wind-up.
+		presenter.ball_node.cast_shadow = original_cast
+		game.keeper_distribution_started_at[key] = game.match_seconds - game.KEEPER_DISTRIBUTION_WAIT_SECONDS - 0.01
+		game._update_keeper_ai(keeper, 0.0)
+		assert(game.ball.carrier == null and game.ball.velocity.length() > 0.0)
+		assert(CandidateClock.select_pose(keeper.keeper_save_seconds, save_total,
+			keeper.keeper_hold_seconds, hold_total, keeper.keeper_dive_landing, false).is_empty())
+		presenter.sync_presentation(0.0, mode)
+		assert(presenter.ball_shadow.visible and presenter.ball_node.cast_shadow == original_cast)
+		assert(material.albedo_texture == sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame))
+		await process_frame
+		await RenderingServer.frame_post_draw
+		var release_crop := _clock_render_crop(viewport, camera, proxy)
+		montage.blit_rect(release_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(TILE.x * 3, TILE.y * 3))
+		captures += 1
+		assert(montage.save_png(output_dir.path_join("keeper-native-clock-%s-%s.png" % [TEAMS[team_id], mode])) == OK)
+		print("FOOTBALL_KEEPER_NATIVE_CLOCK_RENDER ", TEAMS[team_id], " ", mode, " poses=15 release=1")
+	keeper.scouting_keeping = original_skill
+	return captures
+
+
+func _clock_render_crop(viewport: Viewport, camera: Camera3D, proxy: Node3D) -> Image:
+	var image := viewport.get_texture().get_image()
+	var world_anchor := proxy.global_position + Vector3(0, 0.8, 0)
+	assert(not camera.is_position_behind(world_anchor))
+	var anchor := camera.unproject_position(world_anchor)
+	var screen := Rect2i(Vector2i.ZERO, image.get_size())
+	# The tactical camera frames the whole pitch; a keeper near either
+	# goal can be visible even when the 160px diagnostic tile exceeds
+	# the viewport. Keep the tile centered, padding only unseen margins.
+	# Require a visible central 48px region rather than hiding a clipped
+	# actor or moving the actual camera to satisfy the screenshot helper.
+	assert(screen.encloses(Rect2i(Vector2i(anchor) - Vector2i(24, 24), Vector2i(48, 48))),
+		"Keeper too close to viewport edge for native review: %s screen=%s" % [anchor, screen])
+	var requested := Rect2i(Vector2i(anchor) - TILE / 2, TILE)
+	var visible := requested.intersection(screen)
+	assert(visible.has_area())
+	var crop := Image.create(TILE.x, TILE.y, false, Image.FORMAT_RGBA8)
+	crop.fill(Color(0.08, 0.08, 0.08, 1.0))
+	var region := image.get_region(visible)
+	region.convert(Image.FORMAT_RGBA8)
+	crop.blit_rect(region, Rect2i(Vector2i.ZERO, visible.size), visible.position - requested.position)
+	if visible != requested:
+		print("FOOTBALL_KEEPER_CLOCK_CROP_PAD anchor=", anchor, " visible=", visible)
+	return crop
