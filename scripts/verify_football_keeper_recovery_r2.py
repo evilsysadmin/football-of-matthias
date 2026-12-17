@@ -102,6 +102,52 @@ def verify_foot_distribution(source):
         print("FOOTBALL_KEEPER_FOOT_R2_VERIFIED", name, e["sha256"], flush=True)
     return verified
 
+def verify_foot_transition(source):
+    meta = json.loads(source.read_text())
+    assert meta["enabled"] is False and meta["status"] == "candidate_only"
+    assert (meta["cell"], meta["columns"], meta["rows"], meta["footline"]) == ({"width": 160, "height": 144}, 2, 1, 130)
+    assert meta["ball_baked"] is False and meta["shadow_baked"] is False
+    assert meta["grip_px"] == [[109.5, 118.5], None]
+    entries = meta["entries"]
+    assert len(entries) == 2 and {e["team"] for e in entries} == set(TEAMS)
+    verified = []
+    alpha = None
+    for e in entries:
+        name = e["file"]
+        assert name == e["team"] + "_keeper_foot_transition_candidate_v1.webp"
+        url = BASE + "/" + name
+        request = Request(url, headers={"Origin": ORIGIN, "User-Agent": "Football-keeper-transition-review/1"})
+        with urlopen(request, timeout=20) as response:
+            assert response.status == 200 and response.geturl() == url
+            assert response.headers.get_content_type() == "image/webp"
+            assert response.headers.get("Access-Control-Allow-Origin") in ("*", ORIGIN)
+            raw = response.read(e["bytes"] + 1)
+        assert len(raw) == e["bytes"] and hashlib.sha256(raw).hexdigest() == e["sha256"]
+        assert raw[:4] == b"RIFF" and raw[8:12] == b"WEBP" and int.from_bytes(raw[4:8], "little") + 8 == len(raw)
+        pos, lossless = 12, False
+        while pos + 8 <= len(raw):
+            chunk, length = raw[pos:pos+4], int.from_bytes(raw[pos+4:pos+8], "little")
+            assert pos + 8 + length <= len(raw) and chunk != b"VP8 "
+            lossless |= chunk == b"VP8L"
+            pos += 8 + length + (length % 2)
+        assert lossless and pos == len(raw)
+        with Image.open(io.BytesIO(raw)) as im:
+            assert im.format == "WEBP" and im.size == (320, 144) and im.mode == "RGBA" and not getattr(im, "is_animated", False)
+            current = im.getchannel("A").tobytes()
+            assert alpha is None or alpha == current
+            alpha = current
+            assert len(e["frame_bounds"]) == 2
+            hashes = set()
+            for i, bounds in enumerate(e["frame_bounds"]):
+                cell = im.crop((i * 160, 0, (i + 1) * 160, 144))
+                assert list(cell.getchannel("A").getbbox()) == bounds
+                assert bounds[3] == 130 and bounds[0] >= 5 and bounds[2] <= 155 and bounds[1] >= 4
+                hashes.add(hashlib.sha256(cell.tobytes()).hexdigest())
+            assert len(hashes) == 2
+        verified.append((name, raw))
+        print("FOOTBALL_KEEPER_TRANSITION_R2_VERIFIED", name, e["sha256"], flush=True)
+    return verified
+
 def main():
     source = Path(__file__).resolve().parents[1] / "games/chess-football-godot/tests/keeper_recovery_candidate.json"
     meta = json.loads(source.read_text())
@@ -140,11 +186,14 @@ def main():
     verified.extend(verify_bridge(bridge_source))
     foot_source = source.with_name("keeper_recovery_candidate_foot_distribution.json")
     verified.extend(verify_foot_distribution(foot_source))
+    transition_source = source.with_name("keeper_recovery_candidate_foot_transition.json")
+    verified.extend(verify_foot_transition(transition_source))
     output = Path(sys.argv[1])
     output.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(source, output / "candidate-review.json")
     shutil.copyfile(bridge_source, output / "bridge-review.json")
     shutil.copyfile(foot_source, output / "foot-review.json")
+    shutil.copyfile(transition_source, output / "foot-transition-review.json")
     for name, raw in verified:
         (output / name).write_bytes(raw)
     print("FOOTBALL_KEEPER_RECOVERY_R2_OK sheets=2 held_anchors=10 disabled=true")

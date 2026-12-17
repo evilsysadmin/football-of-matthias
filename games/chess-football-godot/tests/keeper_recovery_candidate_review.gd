@@ -117,6 +117,28 @@ func _initialize() -> void:
 			assert(bounds.end.y == 130 and bounds.position.x >= 5 and bounds.end.x <= 155)
 			textures.append(ImageTexture.create_from_image(cell))
 		bank[entry["team"]]["foot"] = textures
+	var transition_config: Variant = JSON.parse_string(FileAccess.get_file_as_string(input_dir.path_join("foot-transition-review.json")))
+	assert(transition_config is Dictionary and transition_config.get("enabled") == false and transition_config.get("status") == "candidate_only")
+	assert(transition_config.get("columns") == 2 and transition_config.get("rows") == 1 and transition_config.get("footline") == 130)
+	assert(transition_config.get("ball_baked") == false and transition_config.get("shadow_baked") == false)
+	assert(transition_config.get("entries") is Array and transition_config["entries"].size() == 2)
+	for entry in transition_config["entries"]:
+		assert(entry is Dictionary and entry.get("team") in TEAMS and not bank[entry["team"]].has("transition"))
+		var raw := FileAccess.get_file_as_bytes(input_dir.path_join(String(entry["file"])))
+		var digest := HashingContext.new()
+		assert(raw.size() == int(entry["bytes"]))
+		assert(digest.start(HashingContext.HASH_SHA256) == OK and digest.update(raw) == OK)
+		assert(digest.finish().hex_encode() == entry["sha256"])
+		var sheet := Image.new()
+		assert(sheet.load_webp_from_buffer(raw) == OK and sheet.get_size() == Vector2i(320, 144))
+		var textures: Array[Texture2D] = []
+		for i in range(2):
+			var cell := sheet.get_region(Rect2i(i * CELL.x, 0, CELL.x, CELL.y))
+			assert(cell.get_used_rect().end.y == 130)
+			textures.append(ImageTexture.create_from_image(cell))
+		var anchors: Array = transition_config["grip_px"].duplicate(true)
+		anchors.resize(8)
+		bank[entry["team"]]["transition"] = {"textures": textures, "meta": {"grip_px": anchors}}
 	for team_id in range(2):
 		var roll_meta := ChessFootballKeeperDiveR2.review_entry(team_id, "land_roll")
 		assert(not roll_meta.is_empty())
@@ -462,6 +484,10 @@ func _review_authoritative_render(
 		var montage := Image.create(TILE.x * 4, TILE.y * 4, false, Image.FORMAT_RGBA8)
 		var seen: Array[String] = []
 		var crop_hashes := {}
+		var transition_sheet := Image.create(TILE.x * 5, TILE.y * 2, false, Image.FORMAT_RGBA8)
+		var transition_points: Array[Vector2] = []
+		var baseline_points: Array[Vector2] = []
+		var transition_ticks: Array[int] = []
 		for tick in range(52):
 			if tick > 0:
 				keeper._process(1.0 / 60.0)
@@ -516,6 +542,36 @@ func _review_authoritative_render(
 				crop_hashes[hash] = true
 				montage.blit_rect(crop, Rect2i(Vector2i.ZERO, TILE), Vector2i((slot % 4) * TILE.x, int(slot / 4.0) * TILE.y))
 				captures += 1
+				# Compare the same native recovery slots, not a second or
+				# prolonged hold. The alternative is a review-only pose
+				# substitution while the authoritative carrier remains.
+				if kind == "recovery":
+					var col := index - 1
+					var original_ball: Vector3 = presenter.ball_node.global_position
+					baseline_points.append(camera.unproject_position(original_ball))
+					transition_ticks.append(tick)
+					transition_sheet.blit_rect(crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(col * TILE.x, 0))
+					if index >= 3:
+						var transition: Dictionary = candidate["transition"]
+						material.albedo_texture = transition["textures"][index - 3]
+						if index == 3:
+							var lowered := ChessFootballKeeperDiveR2.projected_grip(camera, quad, transition["meta"], 0, mirrored,
+								mode == "tactical", presenter.XI_BALL_VISUAL_RADIUS, 0.01)
+							assert(not lowered.is_empty())
+							presenter.ball_node.global_position = lowered["ball"]
+						else:
+							# Depicted ball has been set down but still belongs
+							# to the keeper. No second ball or change of origin.
+							presenter.ball_node.global_position = presenter.world_to_stage(physical_ball,
+								presenter.XI_BALL_VISUAL_RADIUS + presenter.BALL_VISUAL_GROUND_CLEARANCE)
+					transition_points.append(camera.unproject_position(presenter.ball_node.global_position))
+					await process_frame
+					await RenderingServer.frame_post_draw
+					assert(game.ball.carrier == keeper and game.ball.global_position == physical_ball and game.ball.flight_height == physical_height)
+					var alternative := _clock_render_crop(viewport, camera, proxy)
+					transition_sheet.blit_rect(alternative, Rect2i(Vector2i.ZERO, TILE), Vector2i(col * TILE.x, TILE.y))
+					material.albedo_texture = texture
+					presenter.ball_node.global_position = original_ball
 		assert(seen == expected and not keeper.keeper_hold_active())
 		# Measure the last held pose at the actual release boundary, not
 		# the earlier first occurrence of recovery:4 in the montage.
@@ -581,6 +637,56 @@ func _review_authoritative_render(
 		pair.blit_rect(release_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(TILE.x, 0))
 		assert(pair.save_png(output_dir.path_join("keeper-distribution-seam-%s-%s.png" % [TEAMS[team_id], suffix])) == OK)
 		print("FOOTBALL_KEEPER_DISTRIBUTION_SEAM ", JSON.stringify(row))
+		assert(transition_points.size() == 4 and baseline_points.size() == 4 and transition_ticks.size() == 4)
+		var base_max := 0.0
+		var candidate_max := 0.0
+		baseline_points.append(free_screen)
+		transition_points.append(free_screen)
+		var base_steps: Array[float] = []
+		var candidate_steps: Array[float] = []
+		for i in range(1, 5):
+			base_steps.append(baseline_points[i - 1].distance_to(baseline_points[i]))
+			candidate_steps.append(transition_points[i - 1].distance_to(transition_points[i]))
+			base_max = maxf(base_max, base_steps.back())
+			candidate_max = maxf(candidate_max, candidate_steps.back())
+		transition_sheet.blit_rect(release_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(4 * TILE.x, 0))
+		# Use the first candidate post-contact pose at the same release
+		# boundary, with the native free ball untouched.
+		var release_texture: Texture2D = material.albedo_texture
+		var release_position := quad.position
+		var release_rotation := quad.rotation
+		var release_scale := quad.scale
+		var release_size := panel.size
+		var release_uv_scale := material.uv1_scale
+		var release_uv_offset := material.uv1_offset
+		var release_billboard := material.billboard_mode
+		quad.position = Vector3(0.0, ground_y + (130.0 - 72.0) * sprite.pixel_size * body_scale, quad.position.z)
+		quad.rotation.z = 0.0
+		quad.scale = Vector3(body_scale, body_scale, 1.0)
+		panel.size = Vector2(CELL) * sprite.pixel_size
+		material.albedo_texture = candidate["foot"][0]
+		material.uv1_scale = Vector3(-1.0, 1.0, 1.0) if release_velocity.x < 0.0 else Vector3.ONE
+		material.uv1_offset = Vector3(1.0, 0.0, 0.0) if release_velocity.x < 0.0 else Vector3.ZERO
+		material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED if mode == "tactical" else BaseMaterial3D.BILLBOARD_FIXED_Y
+		await process_frame
+		await RenderingServer.frame_post_draw
+		assert(game.ball.carrier == null and game.ball.global_position == held_physical and presenter.ball_node.global_position.is_equal_approx(free_world))
+		transition_sheet.blit_rect(_clock_render_crop(viewport, camera, proxy), Rect2i(Vector2i.ZERO, TILE), Vector2i(4 * TILE.x, TILE.y))
+		quad.position = release_position
+		quad.rotation = release_rotation
+		quad.scale = release_scale
+		panel.size = release_size
+		material.albedo_texture = release_texture
+		material.uv1_scale = release_uv_scale
+		material.uv1_offset = release_uv_offset
+		material.billboard_mode = release_billboard
+		assert(transition_sheet.save_png(output_dir.path_join("keeper-foot-transition-%s-%s.png" % [TEAMS[team_id], suffix])) == OK)
+		print("FOOTBALL_KEEPER_FOOT_TRANSITION ", JSON.stringify({"team": TEAMS[team_id], "camera": mode,
+			"kind": release_kind, "budget_ms": (hold_total - save_total) * 1000.0, "sample_ticks": transition_ticks,
+			"baseline_steps_px": base_steps, "candidate_steps_px": candidate_steps,
+			"baseline_max_px": base_max, "candidate_max_px": candidate_max,
+			"candidate_deposit_step_px": candidate_steps[2], "candidate_release_step_px": candidate_steps[3],
+			"review_only": true, "held_ground_target_is_visual_only": true}))
 		montage.blit_rect(release_crop, Rect2i(Vector2i.ZERO, TILE), Vector2i(TILE.x * 3, TILE.y * 3))
 		captures += 1
 		assert(montage.save_png(output_dir.path_join("keeper-native-clock-%s-%s.png" % [TEAMS[team_id], suffix])) == OK)
