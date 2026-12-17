@@ -432,6 +432,7 @@ func _review_authoritative_render(
 		game.ball.flight_height = 0.0
 		assert(game.debug_try_keeper_save(keeper))
 		assert(keeper.keeper_dive_landing == "roll" and game.ball.carrier == keeper)
+		assert(game.ball.keeper_distribution_for(keeper) == "" and game.ball.keeper_distribution_actor_id == 0)
 		var save_total: float = keeper.keeper_save_total
 		var hold_total: float = keeper.keeper_hold_seconds
 		assert(absf(save_total - 0.66) < 0.001 and absf(hold_total - save_total - 0.14) < 0.001)
@@ -521,6 +522,9 @@ func _review_authoritative_render(
 		var release_lift: float = game.ball.vertical_velocity
 		var release_kind := "lifted" if release_lift > 0.0 else "ground"
 		assert(release_kind == intended_kind)
+		assert(game.ball.keeper_distribution_for(keeper) == intended_kind)
+		assert(game.ball.keeper_distribution_for(outlet) == "")
+		assert(game.ball.keeper_distribution_actor_id == key)
 		if release_kind == "ground":
 			assert(release_velocity.normalized().dot((outlet.global_position - save_position).normalized()) > 0.999)
 			assert(absf(release_velocity.length() - game.KEEPER_SHORT_PASS_POWER * keeper.pass_power_multiplier()) < 0.01)
@@ -560,6 +564,22 @@ func _review_authoritative_render(
 		captures += 1
 		assert(montage.save_png(output_dir.path_join("keeper-native-clock-%s-%s.png" % [TEAMS[team_id], suffix])) == OK)
 		print("FOOTBALL_KEEPER_NATIVE_CLOCK_RENDER ", TEAMS[team_id], " ", mode, " poses=15 release=1")
+	# Explicitly exercise clearing the tag on action expiry, possession
+	# and unmarked releases. A loose-ball deflection cannot become a
+	# keeper distribution even with a nonzero lift.
+	keeper.advance_action_clock(keeper.action_lock_seconds + 0.01)
+	assert(game.ball.keeper_distribution_for(keeper) == "")
+	game.ball.attach_to(keeper)
+	assert(game.ball.keeper_distribution_kind == "" and game.ball.keeper_distribution_actor_id == 0)
+	keeper.play_action("pass", 0.72)
+	game.ball.release(Vector2.RIGHT, 100.0, 20.0)
+	assert(game.ball.keeper_distribution_for(keeper) == "" and game.ball.keeper_distribution_actor_id == 0)
+	game.ball.release(Vector2.RIGHT, 100.0, 20.0, false, 0.0, true)
+	assert(game.ball.keeper_distribution_actor_id == 0)
+	game.ball.attach_to(outlet)
+	outlet.play_action("pass", 0.72)
+	game.ball.release(Vector2.RIGHT, 100.0, 0.0, false, 0.0, true)
+	assert(game.ball.keeper_distribution_actor_id == 0)
 	assert(release_rows.size() == 4)
 	for athlete: Footballer in saved_positions:
 		athlete.global_position = saved_positions[athlete]
