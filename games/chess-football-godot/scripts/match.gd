@@ -88,6 +88,8 @@ const KEEPER_SPECTACULAR_MIN_GOALWARD_SPEED := 790.0
 const KEEPER_SPECTACULAR_MIN_DIVE_OFFSET := 32.0
 const KEEPER_HOLD_SECONDS := 0.72
 const KEEPER_DISTRIBUTION_WAIT_SECONDS := 2.20
+# Presentation-only anticipation horizon; never a new gameplay delay.
+const XI_KEEPER_PREPARATION_SECONDS := 0.14
 const KEEPER_DISTRIBUTION_PRESSURE_RADIUS := 185.0
 const KEEPER_SHORT_PASS_MAX_DISTANCE := 430.0
 const KEEPER_SHORT_PASS_MIN_SEPARATION := 128.0
@@ -2296,7 +2298,7 @@ func _release_charged_pass() -> bool:
 	passer.play_action("pass", lerpf(0.58, 0.80, ratio))
 	if audio_fx != null:
 		audio_fx.play_pass()
-	ball.release(release_direction, power * passer.pass_power_multiplier())
+	ball.release(release_direction, power * passer.pass_power_multiplier(), 0.0, false, 0.0, not set_piece_active and not kickoff_active and not goal_restart_active)
 	var is_cutback_pass: bool = (
 		valid_target and match_team_size == 11 and directional
 		and passer.team_id == 0
@@ -2440,7 +2442,7 @@ func _release_charged_shot() -> void:
 	if style == "finesse":
 		curve = _xi_finesse_curve(controlled, target)
 		launch = _xi_finesse_launch_direction(origin, target, minf(power, ball.max_speed), lift, curve)
-	ball.release(launch, power, lift, true, curve)
+	ball.release(launch, power, lift, true, curve, not set_piece_active and not kickoff_active and not goal_restart_active)
 	_show_action_feedback(feedback)
 
 func _update_ai(delta: float) -> void:
@@ -4173,6 +4175,7 @@ func _update_keeper_ai(player: Footballer, delta: float) -> void:
 				ball.release(
 					outlet.global_position - player.global_position,
 					KEEPER_SHORT_PASS_POWER * player.pass_power_multiplier(),
+					0.0, false, 0.0, true,
 				)
 		else:
 			ball.release(
@@ -4181,7 +4184,7 @@ func _update_keeper_ai(player: Footballer, delta: float) -> void:
 					float(plan.get("clear_y", 0.0)),
 				),
 				KEEPER_CLEAR_POWER,
-				KEEPER_CLEAR_LIFT,
+				KEEPER_CLEAR_LIFT, false, 0.0, true,
 			)
 		keeper_distribution_started_at.erase(keeper_key)
 		return
@@ -4342,6 +4345,42 @@ func _keeper_clear_y_bias(player: Footballer) -> float:
 			safest_score = score
 			safest_y = clampf(vertical / 520.0, -0.48, 0.48)
 	return safest_y
+
+# Advisory, read-only snapshot for future authored keeper art. A plan
+# can change before commitment; only ball.keeper_distribution_for proves
+# release. Never latch a target, advance clocks or delay a human command.
+func xi_keeper_distribution_preparation(player: Footballer) -> Dictionary:
+	if (
+		match_team_size != 11 or player == null or player.role != "keeper"
+		or player.sent_off or player == controlled or ball.carrier != player
+		or player.keeper_save_active() or player.xi_collision_down_seconds > 0.0
+		or kickoff_active or set_piece_active or goal_restart_active or pause_menu_open
+		or not _in_penalty_area(1 - player.team_id, player.global_position)
+	):
+		return {}
+	var remaining := player.keeper_hold_seconds
+	if remaining > 0.0:
+		if remaining > XI_KEEPER_PREPARATION_SECONDS + 0.00001:
+			return {}
+		var plan := _keeper_distribution_plan(player, 0.0)
+		var kind := String(plan.get("kind", "hold"))
+		if kind == "hold":
+			return {}
+		return {"kind": "ground" if kind == "short" else "lifted",
+			"phase": "hold", "remaining_seconds": remaining}
+	var key := int(player.get_instance_id())
+	if not keeper_distribution_started_at.has(key):
+		return {}
+	var age := maxf(0.0, match_seconds - float(keeper_distribution_started_at[key]))
+	remaining = KEEPER_DISTRIBUTION_WAIT_SECONDS - age
+	if remaining <= 0.0 or remaining > XI_KEEPER_PREPARATION_SECONDS + 0.00001:
+		return {}
+	# If an outlet appears or pressure triggers a release right now,
+	# the existing AI must act immediately. Do not invent a wind-up.
+	if _keeper_distribution_plan(player, age).get("kind") != "hold":
+		return {}
+	return {"kind": "lifted", "phase": "deadline", "remaining_seconds": remaining}
+
 
 func _keeper_distribution_plan(player: Footballer, distribution_age: float) -> Dictionary:
 	var outlet: Footballer = _keeper_safe_outlet(player)
@@ -4868,9 +4907,9 @@ func _pass_from(player: Footballer, input_direction: Vector2) -> void:
 	var target := _best_pass_target(player, input_direction)
 	if target == null:
 		var fallback := input_direction if input_direction.length_squared() > 0.001 else Vector2.RIGHT
-		ball.release(fallback, 470.0 * player.pass_power_multiplier())
+		ball.release(fallback, 470.0 * player.pass_power_multiplier(), 0.0, false, 0.0, not set_piece_active and not kickoff_active and not goal_restart_active)
 		return
-	ball.release(target.global_position - player.global_position, 540.0 * player.pass_power_multiplier())
+	ball.release(target.global_position - player.global_position, 540.0 * player.pass_power_multiplier(), 0.0, false, 0.0, not set_piece_active and not kickoff_active and not goal_restart_active)
 
 func _human_pass_aim_point(passer: Footballer, receiver: Footballer, power: float) -> Vector2:
 	var destination: Vector2 = receiver.global_position

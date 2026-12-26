@@ -1,0 +1,99 @@
+name: Football · keeper recovery candidate review
+on:
+  pull_request:
+    paths:
+      - 'games/chess-football-godot/tests/keeper_recovery_candidate*'
+      - 'games/chess-football-godot/scripts/football_keeper_foot_r2.gd'
+      - 'games/chess-football-godot/scripts/football_keeper_recovery_clock.gd'
+      - 'games/chess-football-godot/optional_keeper_recovery_v1.json'
+      - 'games/chess-football-godot/optional_keeper_bridge_v1.json'
+      - 'games/chess-football-godot/optional_keeper_transition_v1.json'
+      - 'games/chess-football-godot/optional_keeper_foot_v1.json'
+      - 'scripts/verify_football_keeper_recovery_r2.py'
+      - 'scripts/compose_football_keeper_recovery_review.py'
+      - '.github/workflows/football-keeper-recovery-review.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: keeper-recovery-review-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  recovery-review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Fetch and verify exact R2 candidate bytes, MIME and CORS
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/keeper-review-venv"
+          "$RUNNER_TEMP/keeper-review-venv/bin/python" -m pip install --disable-pip-version-check --no-deps Pillow==12.0.0
+          "$RUNNER_TEMP/keeper-review-venv/bin/python" scripts/verify_football_keeper_recovery_r2.py "$RUNNER_TEMP/keeper-recovery-candidate"
+      - uses: ./.github/actions/install-godot
+      - run: python3 scripts/materialize_canonical.py
+      - name: Import project and render held poses in the actual XI scene
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot="$GITHUB_WORKSPACE/.godot-ci/$GODOT_VERSION/godot"
+          export FOOTBALL_KEEPER_RECOVERY_REVIEW_DIR="$RUNNER_TEMP/keeper-recovery-candidate"
+          export FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR="$RUNNER_TEMP/keeper-recovery-captures"
+          mkdir -p "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR"
+          "$godot" --headless --path games/chess-football-godot --editor --quit 2>&1 | tee "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/import.log"
+          ! grep -Ei 'SCRIPT ERROR|Parse Error|Assertion failed' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/import.log"
+          timeout 150s xvfb-run -a "$godot" --windowed --resolution 1280x720 --path games/chess-football-godot --script res://tests/keeper_recovery_candidate_review.gd 2>&1 | tee "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          ! grep -Ei 'SCRIPT ERROR|Parse Error|Assertion failed' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          grep -q 'FOOTBALL_KEEPER_RECOVERY_REVIEW_OK captures=40 held_only=true disabled=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          grep -q 'FOOTBALL_KEEPER_ROLL_SEAM_REVIEW_OK captures=40 save_clock_sampled=true provisional=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          grep -q 'FOOTBALL_KEEPER_TRAJECTORY_REVIEW_OK rows=96 fps=15/30/60 contact_not_approved=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-trajectory-report.json"
+          grep -q 'FOOTBALL_KEEPER_BRIDGE_REVIEW_OK captures=24 rows=96 disabled=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-bridge-trajectory-report.json"
+          grep -q 'FOOTBALL_KEEPER_SHADOW_REVIEW_OK pairs=4 body_contact_preserved=true mesh_cast_restored=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          grep -q 'FOOTBALL_KEEPER_NATIVE_CLOCK_RENDER_OK captures=128 legal_saves=8 release_ai=true review_only=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          grep -q 'FOOTBALL_KEEPER_HUMAN_DISTRIBUTION_OK ground=1 lifted=1 stale_action_rejected=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          test "$(grep -c '^FOOTBALL_KEEPER_PREPARATION_WINDOW_OK ' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 2
+          grep -q 'FOOTBALL_KEEPER_PREPARATION_LIVE_NATIVE_OK sequences=8 no_delay=true cancellation=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          test "$(grep -c 'FOOTBALL_KEEPER_LIVE_APPROACH_OK team=' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 4
+          test "$(grep -c 'FOOTBALL_KEEPER_STANDING_GRIP_OK team=' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 4
+          test "$(grep -c 'FOOTBALL_KEEPER_CARRY_ORIGIN_OK team=' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 4
+          grep -q 'FOOTBALL_KEEPER_RECOVERY_LIVE_NATIVE_OK clubs=2 cameras=2 poses=15' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          grep -q 'FOOTBALL_KEEPER_NATIVE_FOOT_RENDERER_OK sequences=8 paired=true no_manual_texture=true native_only=true' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log"
+          test "$(grep -c '^FOOTBALL_KEEPER_FOOT_TRANSITION {' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 8
+          test "$(grep -c '^FOOTBALL_KEEPER_FOOT_FOLLOWTHROUGH ' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 8
+          test "$(grep -c '^FOOTBALL_KEEPER_DISTRIBUTION_SEAM {' "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/review.log")" -eq 8
+          for team in fc_matthias real_enroque; do
+            test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-distribution-seam-$team.json"
+            for view in broadcast tactical; do
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-recovery-$team-$view.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-roll-seam-$team-$view.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-bridge-$team-$view.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-ball-shadow-ab-$team-$view.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-native-clock-$team-$view.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-distribution-seam-$team-$view.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-distribution-seam-$team-$view-ground.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-native-clock-$team-$view-ground.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-foot-followthrough-$team-$view.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-foot-followthrough-$team-$view-ground.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-foot-transition-$team-$view.png"
+              test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-foot-transition-$team-$view-ground.png"
+              for kind in ground lifted; do
+                test -s "$FOOTBALL_KEEPER_RECOVERY_CAPTURE_DIR/keeper-foot-native-renderer-$team-$view-$kind.png"
+              done
+            done
+          done
+      - name: Compose equal-duration A/B sequences from native captures
+        run: |
+          "$RUNNER_TEMP/keeper-review-venv/bin/python" scripts/compose_football_keeper_recovery_review.py "$RUNNER_TEMP/keeper-recovery-captures"
+      - name: Publish native review montages, A/B GIFs and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: football-keeper-recovery-candidate-review
+          path: ${{ runner.temp }}/keeper-recovery-captures/
+          if-no-files-found: warn
+          retention-days: 7

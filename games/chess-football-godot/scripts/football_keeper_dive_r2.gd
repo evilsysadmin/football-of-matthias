@@ -16,24 +16,40 @@ static func metadata() -> Dictionary:
 	return parsed if parsed is Dictionary else {}
 
 
+# Candidate metadata is admitted as a complete paired bank, never first-match
+# rows. This is a review-only structural gate, not permission to activate art.
+static func review_bank(config: Dictionary) -> Dictionary:
+	if config.get("bucket") != "football" or config.get("prefix") != "atlases/v1/" or config.get("review_cdn_base") != ROOT.trim_suffix("/"):
+		return {}
+	var entries: Variant = config.get("entries")
+	if not entries is Array or entries.size() != 2 * ACTIONS.size():
+		return {}
+	var bank: Dictionary = {}
+	for entry in entries:
+		if not entry is Dictionary:
+			return {}
+		if entry.get("team") not in ["fc_matthias", "real_enroque"] or entry.get("action") not in ACTIONS:
+			return {}
+		var expected := "%s_keeper_%s_v1.webp" % [entry.get("team"), entry.get("action")]
+		if entry.get("file") != expected or bank.has(expected):
+			return {}
+		var selected: Dictionary = entry.duplicate(true)
+		selected["url"] = ROOT + expected
+		selected["cell"] = {"width": CELL_SIZE.x, "height": CELL_SIZE.y}
+		selected["columns"] = 8
+		selected["rows"] = 1
+		if not ChessFootballR2AtlasLoader.valid_metadata(selected, ROOT):
+			return {}
+		bank[expected] = selected
+	return bank
+
+
 static func review_entry(team_id: int, action: String) -> Dictionary:
 	if team_id not in [0, 1] or action not in ACTIONS:
 		return {}
-	var config := metadata()
-	if config.get("bucket") != "football" or config.get("prefix") != "atlases/v1/" or config.get("review_cdn_base") != ROOT.trim_suffix("/"):
-		return {}
 	var team := "fc_matthias" if team_id == 0 else "real_enroque"
 	var expected := "%s_keeper_%s_v1.webp" % [team, action]
-	for entry in config.get("entries", []):
-		if entry is Dictionary and entry.get("team") == team and entry.get("action") == action and entry.get("file") == expected:
-			var selected: Dictionary = entry.duplicate(true)
-			selected["url"] = ROOT + expected
-			selected["cell"] = {"width": CELL_SIZE.x, "height": CELL_SIZE.y}
-			selected["columns"] = 8
-			selected["rows"] = 1
-			if ChessFootballR2AtlasLoader.valid_metadata(selected, ROOT):
-				return selected
-	return {}
+	return review_bank(metadata()).get(expected, {})
 
 
 static func frames_from_verified_bytes(payload: PackedByteArray, source: Dictionary) -> Array[Texture2D]:
@@ -134,6 +150,29 @@ static func projected_grip(
 	if incidence < 0.01:
 		return {}
 	return {"plane": plane, "normal": normal, "ball": plane - ray * ((radius + clearance) / incidence)}
+
+
+# Review trajectory: interpolate only between annotated pose midpoints.
+# Before contact, expose the first reviewed grip as a destination, not
+# as a fabricated anchor for the preceding anticipation poses. Ease from
+# the captured approach origin over the entire first 3.5 time cells.
+static func projected_roll_grip(
+	view_camera: Camera3D, quad: MeshInstance3D, source: Dictionary,
+	progress: float, mirrored: bool, tactical: bool, radius: float, clearance: float
+) -> Dictionary:
+	if not is_finite(progress) or progress < 0.0 or progress > 1.0:
+		return {}
+	var phase := clampf(progress * 8.0 - 0.5, 3.0, 7.0)
+	var first := floori(phase)
+	var second := mini(first + 1, 7)
+	var a := projected_grip(view_camera, quad, source, first, mirrored, tactical, radius, clearance)
+	var b := projected_grip(view_camera, quad, source, second, mirrored, tactical, radius, clearance)
+	if a.is_empty() or b.is_empty():
+		return {}
+	var from: Vector3 = a["ball"]
+	var to: Vector3 = b["ball"]
+	return {"ball": from.lerp(to, phase - float(first)),
+		"weight": smoothstep(0.0, 1.0, clampf(progress * 8.0 / 3.5, 0.0, 1.0))}
 
 
 # All three landing strips already contain anticipation, takeoff and recovery.

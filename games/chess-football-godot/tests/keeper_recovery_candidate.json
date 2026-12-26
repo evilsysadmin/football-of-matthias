@@ -1,0 +1,199 @@
+{
+  "status": "candidate_only",
+  "enabled": false,
+  "cell": {
+    "width": 160,
+    "height": 144
+  },
+  "columns": 8,
+  "rows": 1,
+  "footline": 130,
+  "grip_review": {
+    "release_frame": null,
+    "notes": "Provisional visual anchors, not approval. Last three frames excluded."
+  },
+  "entries": [
+    {
+      "team": "fc_matthias",
+      "bytes": 62152,
+      "sha256": "637daf22562232c9386481d0d2e58b9736e068b7485082028741c4d9f9609b68",
+      "file": "fc_matthias_keeper_recovery_candidate_v1.webp",
+      "frame_bounds": [
+        [
+          54,
+          61,
+          106,
+          130
+        ],
+        [
+          55,
+          43,
+          104,
+          130
+        ],
+        [
+          56,
+          29,
+          103,
+          130
+        ],
+        [
+          59,
+          19,
+          100,
+          130
+        ],
+        [
+          58,
+          20,
+          101,
+          130
+        ],
+        [
+          51,
+          27,
+          109,
+          130
+        ],
+        [
+          34,
+          30,
+          125,
+          130
+        ],
+        [
+          31,
+          26,
+          129,
+          130
+        ]
+      ],
+      "grip_px": [
+        [
+          96.5,
+          92.5
+        ],
+        [
+          88.5,
+          80.5
+        ],
+        [
+          89.5,
+          66.5
+        ],
+        [
+          91.5,
+          55.5
+        ],
+        [
+          88.5,
+          55.5
+        ],
+        null,
+        null,
+        null
+      ],
+      "lift_px": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "team": "real_enroque",
+      "bytes": 57356,
+      "sha256": "a9dfae3393e3046abc9de27ac28533d04eac6649a8be1a7fde0cb093aa6e2f48",
+      "file": "real_enroque_keeper_recovery_candidate_v1.webp",
+      "frame_bounds": [
+        [
+          54,
+          61,
+          106,
+          130
+        ],
+        [
+          55,
+          43,
+          104,
+          130
+        ],
+        [
+          56,
+          29,
+          103,
+          130
+        ],
+        [
+          59,
+          19,
+          100,
+          130
+        ],
+        [
+          58,
+          20,
+          101,
+          130
+        ],
+        [
+          51,
+          27,
+          109,
+          130
+        ],
+        [
+          34,
+          30,
+          125,
+          130
+        ],
+        [
+          31,
+          26,
+          129,
+          130
+        ]
+      ],
+      "grip_px": [
+        [
+          96.5,
+          92.5
+        ],
+        [
+          88.5,
+          80.5
+        ],
+        [
+          89.5,
+          66.5
+        ],
+        [
+          91.5,
+          55.5
+        ],
+        [
+          88.5,
+          55.5
+        ],
+        null,
+        null,
+        null
+      ],
+      "lift_px": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ]
+}

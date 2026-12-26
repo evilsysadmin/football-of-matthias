@@ -104,6 +104,8 @@ var visual_crossfade_total: float = 0.0
 ## Shared physical plant and Dense presenter recovery window for XI passes.
 const XI_PASS_PLANT_SECONDS := 0.25
 var action_lock_seconds: float = 0.0
+# Monotonic identity for committed visual actions; not a gameplay clock.
+var action_visual_serial: int = 0
 # Visual duration is the original action's requested lock. The 11v11
 # presenter needs it to display every *authored* pass/shot pose even when
 # a quick kick releases before 8 frames at 10 FPS would naturally finish.
@@ -152,6 +154,7 @@ var xi_collision_guard_seconds: float = 0.0
 var xi_collision_push_direction: Vector2 = Vector2.ZERO
 var contact_sway_sign: float = 1.0
 var keeper_hold_seconds: float = 0.0
+var keeper_hold_total: float = 0.0 # Read-only presentation snapshot of the actual hold.
 var keeper_save_seconds: float = 0.0
 var keeper_save_total: float = 0.0
 var keeper_save_direction: float = 1.0
@@ -612,6 +615,7 @@ func play_action(animation_name: String, duration: float = 0.78, shot_style: Str
 		_begin_visual_crossfade(ACTION_CROSSFADE_SECONDS)
 	else:
 		_cancel_visual_crossfade()
+	action_visual_serial += 1
 	action_lock_seconds = maxf(duration, 0.05)
 	action_visual_duration_seconds = action_lock_seconds
 	visual.speed_scale = 1.0
@@ -1023,6 +1027,7 @@ func contact_stun_ratio() -> float:
 
 func begin_keeper_hold(duration: float = 0.72) -> void:
 	keeper_hold_seconds = maxf(duration, 0.0)
+	keeper_hold_total = keeper_hold_seconds
 
 # Deterministic landing quality: high technique converts a demanding save
 # into a faster controlled recovery. No RNG or extra save range here.

@@ -4,8 +4,35 @@ extends SceneTree
 # then select frames during a legal save through the actual presenter. The
 # independent ball stays hidden in candidate pose montages; no ball rule changes.
 const TILE := Vector2i(160, 160)
+const CandidateClock = preload("res://tests/keeper_recovery_candidate_live_clock.gd")
+
+func _assert_complete_review_bank() -> void:
+	var config := ChessFootballKeeperDiveR2.metadata()
+	var bank := ChessFootballKeeperDiveR2.review_bank(config)
+	assert(bank.size() == 8)
+	for team_id in range(2):
+		for action in ChessFootballKeeperDiveR2.ACTIONS:
+			assert(not ChessFootballKeeperDiveR2.review_entry(team_id, action).is_empty())
+	var incomplete := config.duplicate(true)
+	incomplete["entries"].pop_back()
+	assert(ChessFootballKeeperDiveR2.review_bank(incomplete).is_empty())
+	var duplicate := config.duplicate(true)
+	duplicate["entries"][7] = duplicate["entries"][0].duplicate(true)
+	assert(ChessFootballKeeperDiveR2.review_bank(duplicate).is_empty())
+	var wrong_file := config.duplicate(true)
+	wrong_file["entries"][7]["file"] = "wrong.webp"
+	assert(ChessFootballKeeperDiveR2.review_bank(wrong_file).is_empty())
+	var bad_shape := config.duplicate(true)
+	bad_shape["entries"] = {}
+	assert(ChessFootballKeeperDiveR2.review_bank(bad_shape).is_empty())
+	var bad_digest := config.duplicate(true)
+	bad_digest["entries"][7]["sha256"] = "invalid"
+	assert(ChessFootballKeeperDiveR2.review_bank(bad_digest).is_empty())
+
 
 func _initialize() -> void:
+	_assert_complete_review_bank()
+	CandidateClock.self_test()
 	var pack_dir := OS.get_environment("FOOTBALL_KEEPER_DIVE_REVIEW_DIR")
 	var output_dir := OS.get_environment("FOOTBALL_KEEPER_DIVE_CAPTURE_DIR")
 	assert(not pack_dir.is_empty() and not output_dir.is_empty())
@@ -37,6 +64,26 @@ func _initialize() -> void:
 			player._sync_locomotion(false)
 	game.ball.release(Vector2.RIGHT, 0.0)
 	game.ball.global_position = centre
+	# Native fixture exercises the exact Web callback/paired admission path.
+	assert(ChessFootballKeeperDiveR2.metadata().get("enabled") == true)
+	for team_id in range(2):
+		for action in ChessFootballKeeperDiveR2.ACTIONS:
+			var source := ChessFootballKeeperDiveR2.review_entry(team_id, action)
+			var raw := FileAccess.get_file_as_bytes(pack_dir.path_join(String(source["file"])))
+			assert(raw.size() == int(source["bytes"]))
+			var image := ChessFootballR2AtlasLoader.decode_verified_webp(raw, source, ChessFootballKeeperDiveR2.ROOT)
+			assert(image != null)
+			presenter._on_keeper_dive_atlas_ready(image, team_id, action, source)
+			if team_id == 0:
+				presenter._flush_pending_keeper_dive_atlases()
+				assert(not presenter._keeper_dive_r2_installed)
+	game.ball.attach_to(game.teams[0][0])
+	presenter._flush_pending_keeper_dive_atlases()
+	assert(not presenter._keeper_dive_r2_installed)
+	game.ball.release(Vector2.RIGHT, 0.0)
+	game.ball.global_position = centre
+	presenter._flush_pending_keeper_dive_atlases()
+	assert(presenter._keeper_dive_r2_installed and presenter._keeper_dive_r2_pending.is_empty())
 	var captures := 0
 	for team_id in range(2):
 		var keeper: Footballer = game.teams[team_id][0]
@@ -80,19 +127,22 @@ func _initialize() -> void:
 			assert(frames.size() == 8)
 			var animation := ChessFootballKeeperDiveR2.animation_name(action)
 			var bank := sprite.sprite_frames
-			assert(not bank.has_animation(animation))
+			assert(bank.has_animation(animation))
+			var isolated := SpriteFrames.new()
 			var incomplete: Array[Texture2D] = frames.duplicate()
 			incomplete.pop_back()
-			assert(not ChessFootballKeeperDiveR2.install_verified_row(bank, action, incomplete))
-			assert(not bank.has_animation(animation))
+			assert(not ChessFootballKeeperDiveR2.install_verified_row(isolated, action, incomplete))
+			assert(not isolated.has_animation(animation))
 			var wrong_size: Array[Texture2D] = frames.duplicate()
 			wrong_size[0] = ordinary_texture
-			assert(not ChessFootballKeeperDiveR2.install_verified_row(bank, action, wrong_size))
-			assert(not bank.has_animation(animation))
-			assert(not ChessFootballKeeperDiveR2.install_verified_row(bank, "unknown", frames))
+			assert(not ChessFootballKeeperDiveR2.install_verified_row(isolated, action, wrong_size))
+			assert(not isolated.has_animation(animation))
+			assert(not ChessFootballKeeperDiveR2.install_verified_row(isolated, "unknown", frames))
 			assert(not presenter._install_verified_keeper_dive_row(-1, action, frames))
-			assert(presenter._install_verified_keeper_dive_row(team_id, action, frames))
 			assert(not presenter._install_verified_keeper_dive_row(team_id, action, frames))
+			# Match texture bytes rather than independent decoder object IDs.
+			for frame_id in range(8):
+				assert(bank.get_frame_texture(animation, frame_id).get_image().get_data() == frames[frame_id].get_image().get_data())
 			for club in range(2):
 				for athlete: Footballer in game.teams[club]:
 					if athlete.role == "keeper":
@@ -123,7 +173,7 @@ func _initialize() -> void:
 			for frame_id in range(8):
 				sprite.frame = frame_id
 				var candidate: Texture2D = sprite.sprite_frames.get_frame_texture(animation, frame_id)
-				assert(candidate == frames[frame_id])
+				assert(candidate.get_image().get_data() == frames[frame_id].get_image().get_data())
 				panel.size = Vector2(candidate.get_width(), candidate.get_height()) * sprite.pixel_size
 				material.albedo_texture = candidate
 				await process_frame
@@ -354,9 +404,10 @@ func _review_roll_hold(
 		# physical save and no changes to score or possession.
 		keeper.keeper_save_seconds = keeper.keeper_save_total
 	keeper.keeper_save_seconds = 0.0
-	keeper.scouting_keeping = original_skill
 	game.ball.release(Vector2.RIGHT, 0.0)
 	presenter.sync_presentation(0.0, "broadcast")
+	await _review_roll_clock(game, presenter, keeper, sprite, raster, save_position, direction, review_meta, output_dir)
+	keeper.scouting_keeping = original_skill
 	print("FOOTBALL_KEEPER_ROLL_HOLD_CANDIDATE team=%d cameras=2 samples=12 review_only=true" % team_id)
 
 
@@ -373,3 +424,109 @@ func _roll_review_tile(
 	montage.blit_rect(tile, Rect2i(Vector2i.ZERO, TILE), Vector2i(
 		(slot % 3) * TILE.x, int(slot / 3.0) * TILE.y
 	))
+
+
+# Advance the actual actor timer and normal presenter at 60 Hz. No manual
+# assignment of the ball transform or save time once the legal save starts.
+func _review_roll_clock(
+	game: Node, presenter: ChessFootball3DPresenter, keeper: Footballer,
+	sprite: AnimatedSprite3D, raster: MeshInstance3D, save_position: Vector2,
+	direction: float, review_meta: Dictionary, output_dir: String
+) -> void:
+	var key := int(keeper.get_instance_id())
+	var team_id: int = keeper.team_id
+	var viewport := game.get_viewport() as Viewport
+	var camera := viewport.get_camera_3d()
+	var proxy: Node3D = presenter.player_nodes[key]
+	var material := raster.material_override as StandardMaterial3D
+	presenter._keeper_roll_review_grips[key] = review_meta
+	for mode in ["broadcast", "tactical"]:
+		game.ball.release(Vector2.RIGHT, 0.0)
+		keeper.global_position = save_position
+		var reach: float = game.KEEPER_SAVE_RANGE * keeper.keeper_reflex_multiplier()
+		game.ball.global_position = save_position + Vector2(0.0, direction * reach * 0.85)
+		presenter.sync_presentation(8.0, mode)
+		game.ball.velocity = Vector2(-650.0 if team_id == 0 else 650.0, 0.0)
+		game.ball.flight_height = 0.0
+		assert(game.debug_try_keeper_save(keeper))
+		assert(keeper.keeper_dive_landing == "roll" and game.ball.carrier == keeper)
+		var saved_at: Vector2 = game.ball.global_position
+		var saved_height: float = game.ball.flight_height
+		var montage := Image.create(TILE.x * 3, TILE.y * 2, false, Image.FORMAT_RGBA8)
+		# Snapshot the actual legal save's clocks once. The proposed 180 ms
+		# recovery from the staged comparison must fit the real hold margin.
+		var save_total: float = keeper.keeper_save_total
+		var hold_total: float = keeper.keeper_hold_seconds
+		assert(absf(hold_total - save_total - 0.14) < 0.001)
+		var candidate_seen: Array[String] = []
+		var ticks := [0, 18, 23, 29, 39, 51]
+		var seen: Array[int] = []
+		var previous := Vector3.ZERO
+		var max_step := 0.0
+		var max_step_tick := -1
+		var max_screen_step := 0.0
+		var previous_screen := Vector2.ZERO
+		for tick in range(52):
+			if tick > 0:
+				keeper._process(1.0 / 60.0)
+			presenter.sync_presentation(0.0 if tick == 0 else 1.0 / 60.0, mode)
+			var proposed := CandidateClock.select_pose(
+				keeper.keeper_save_seconds, save_total, keeper.keeper_hold_seconds,
+				hold_total, keeper.keeper_dive_landing, game.ball.carrier == keeper
+			)
+			assert(not proposed.is_empty())
+			var pose_key := "%s:%d" % [proposed["bank"], proposed["frame"]]
+			if candidate_seen.is_empty() or candidate_seen.back() != pose_key:
+				candidate_seen.append(pose_key)
+			var displayed: Vector3 = presenter.ball_node.global_position
+			assert(displayed.is_finite())
+			assert(game.ball.carrier == keeper and game.ball.global_position == saved_at)
+			assert(game.ball.flight_height == saved_height and keeper.global_position == save_position)
+			assert(presenter.ball_node.visible and not presenter.ball_shadow.visible)
+			var screen := camera.unproject_position(displayed)
+			if tick > 0:
+				var step := displayed.distance_to(previous)
+				if step > max_step:
+					max_step = step
+					max_step_tick = tick
+				max_screen_step = maxf(max_screen_step, screen.distance_to(previous_screen))
+			previous = displayed
+			previous_screen = screen
+			if keeper.keeper_save_active():
+				assert(sprite.animation == &"keeper_dive_land_roll")
+				if not seen.has(sprite.frame):
+					seen.append(sprite.frame)
+				if 1.0 - keeper.keeper_save_ratio() >= 3.5 / 8.0:
+					var expected := ChessFootballKeeperDiveR2.projected_roll_grip(
+						camera, raster, review_meta, 1.0 - keeper.keeper_save_ratio(),
+						sprite.flip_h, mode == "tactical", presenter.XI_BALL_VISUAL_RADIUS,
+						presenter.XI_KEEPER_GRIP_CLEARANCE
+					)
+					assert(not expected.is_empty() and displayed.distance_to(expected["ball"]) < 0.001)
+					assert(not material.no_depth_test)
+			else:
+				assert(sprite.animation == &"keeper_catch")
+			if tick in ticks:
+				await process_frame
+				await RenderingServer.frame_post_draw
+				_roll_review_tile(viewport, camera, proxy, montage, ticks.find(tick))
+		assert(seen == [0, 1, 2, 3, 4, 5, 6, 7])
+		assert(candidate_seen == ["roll:0", "roll:1", "roll:2", "roll:3",
+			"bridge:0", "bridge:1", "bridge:2", "roll:4", "roll:5",
+			"roll:6", "roll:7", "recovery:1", "recovery:2", "recovery:3", "recovery:4"])
+		assert(not keeper.keeper_hold_active())
+		print("FOOTBALL_KEEPER_CANDIDATE_CLOCK team=%d camera=%s hold_margin=%f poses=%d review_only=true" % [team_id, mode, hold_total - save_total, candidate_seen.size()])
+		assert(sprite.frame == 7)
+		# Export diagnostic evidence before checking the motion budget so a
+		# failed tactical run is inspectable, not silently missing.
+		montage.resize(montage.get_width() * 3, montage.get_height() * 3, Image.INTERPOLATE_NEAREST)
+		assert(montage.save_png(output_dir.path_join("keeper-roll-clock-%d-%s.png" % [team_id, mode])) == OK)
+		print("FOOTBALL_KEEPER_ROLL_CLOCK_DIAGNOSTIC team=%d camera=%s ticks=52 max_step=%f max_step_tick=%d max_screen_step=%f" % [team_id, mode, max_step, max_step_tick, max_screen_step])
+		game.ball.release(Vector2.RIGHT, 0.0)
+		presenter.sync_presentation(0.0, mode)
+		assert(presenter.ball_shadow.visible)
+		assert(CandidateClock.select_pose(keeper.keeper_save_seconds, save_total, keeper.keeper_hold_seconds, hold_total, keeper.keeper_dive_landing, game.ball.carrier == keeper).is_empty())
+		assert(max_step < 0.5,
+			"Excessive held-ball jump: %f tick=%d camera=%s" % [max_step, max_step_tick, mode])
+		print("FOOTBALL_KEEPER_ROLL_CLOCK team=%d camera=%s ticks=52 max_step=%f" % [team_id, mode, max_step])
+	presenter._keeper_roll_review_grips.erase(key)

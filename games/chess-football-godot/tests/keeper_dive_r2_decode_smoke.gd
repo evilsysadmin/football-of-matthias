@@ -5,7 +5,7 @@ func _initialize() -> void:
 	_verify_save_pose_selection()
 	var pack_dir := OS.get_environment("FOOTBALL_KEEPER_DIVE_REVIEW_DIR")
 	assert(not pack_dir.is_empty())
-	assert(ChessFootballKeeperDiveR2.metadata().get("enabled") == false)
+	assert(ChessFootballKeeperDiveR2.metadata().get("enabled") == true)
 	assert(ChessFootballKeeperDiveR2.review_entry(2, "dive").is_empty())
 	assert(ChessFootballKeeperDiveR2.review_entry(0, "catch").is_empty())
 	for team_id in range(2):

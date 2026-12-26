@@ -1,0 +1,108 @@
+{
+  "enabled": false,
+  "status": "candidate_only",
+  "cell": {
+    "width": 160,
+    "height": 144
+  },
+  "columns": 3,
+  "rows": 1,
+  "footline": 130,
+  "insert_between_roll_cells": [
+    3,
+    4
+  ],
+  "entries": [
+    {
+      "team": "fc_matthias",
+      "bytes": 23178,
+      "sha256": "1dd37aff7a8941eb8c9fb9548e1680aacbb6b27e86e0fe002588b26d04263869",
+      "file": "fc_matthias_keeper_roll_bridge_candidate_v2.webp",
+      "grip_px": [
+        [
+          132.34,
+          84.42
+        ],
+        [
+          119.85,
+          96.6
+        ],
+        [
+          107.89,
+          111.79
+        ]
+      ],
+      "lift_px": [
+        9,
+        6,
+        3
+      ],
+      "frame_bounds": [
+        [
+          14,
+          54,
+          141,
+          121
+        ],
+        [
+          28,
+          62,
+          142,
+          124
+        ],
+        [
+          36,
+          81,
+          137,
+          127
+        ]
+      ]
+    },
+    {
+      "team": "real_enroque",
+      "bytes": 22616,
+      "sha256": "e32626fd345d63c92265ef46a75207813a4025022e93c4c9e1bed4308c82eb41",
+      "file": "real_enroque_keeper_roll_bridge_candidate_v2.webp",
+      "grip_px": [
+        [
+          132.34,
+          84.42
+        ],
+        [
+          119.85,
+          96.6
+        ],
+        [
+          107.89,
+          111.79
+        ]
+      ],
+      "lift_px": [
+        9,
+        6,
+        3
+      ],
+      "frame_bounds": [
+        [
+          14,
+          54,
+          141,
+          121
+        ],
+        [
+          28,
+          62,
+          142,
+          124
+        ],
+        [
+          36,
+          81,
+          137,
+          127
+        ]
+      ]
+    }
+  ],
+  "notes": "Provisional review-only landmarks; no runtime admission."
+}
