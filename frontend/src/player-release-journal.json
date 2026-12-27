@@ -1,0 +1,5 @@
+[
+  {"id":"release-notice-details","kind":"new","text":"Consulta las novedades directamente antes de actualizar."},
+  {"id":"keeper-ball-hold","kind":"fix","text":"El portero conserva mejor el balón al moverse y esperar un pase."},
+  {"id":"keeper-pose-variety","kind":"improvement","text":"Nuevas animaciones del portero al prepararse, lanzarse y recuperarse."}
+]

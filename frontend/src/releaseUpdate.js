@@ -27,7 +27,7 @@ export function footballReleaseUrl(base = '/', now = Date.now()) {
   return `${prefix}release.json?ts=${Math.max(0, Number(now) || 0)}`;
 }
 
-export async function fetchPublishedFootballBuild({
+export async function fetchPublishedFootballRelease({
   fetchImpl = globalThis.fetch, base = '/', now = Date.now(), signal,
 } = {}) {
   if (signal?.aborted) return null;
@@ -41,7 +41,9 @@ export async function fetchPublishedFootballBuild({
       signal: controller.signal,
     });
     if (!response?.ok || controller.signal.aborted) return null;
-    return publishedFootballBuild(await response.json());
+    const payload = await response.json();
+    const build = publishedFootballBuild(payload);
+    return build ? { build, receipt: payload.player_notes ?? null } : null;
   } catch {
     // Loss of network or invalid deployment metadata must not disturb play.
     return null;
@@ -49,4 +51,9 @@ export async function fetchPublishedFootballBuild({
     clearTimeout(timeout);
     signal?.removeEventListener?.('abort', abort);
   }
+}
+
+// Compatibility for callers that only need the release identity.
+export async function fetchPublishedFootballBuild(options) {
+  return (await fetchPublishedFootballRelease(options))?.build ?? null;
 }

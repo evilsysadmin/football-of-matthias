@@ -49,6 +49,21 @@ test('session exchange sets only a host-only HttpOnly cookie; protected requests
  assert.equal((await handle(req(),env,options)).status,200);assert.equal(reads,1);
  fixture.revoke();assert.equal((await handle(req(),env,options)).status,401);assert.equal(reads,1);
 });
+test('release notes are private, no-store, and revoked sessions cannot read them',async()=>{
+ const fixture=await identityFixture(),token=await fixture.sign(),options={request:fixture.request,subtle:fixture.subtle};
+ let reads=0;
+ const env={SHADOWOPS_FOOTBALL_SERVICE_CREDENTIAL:fixture.proof,ASSETS:{fetch:()=>{reads++;return Response.json({schema:1});}}};
+ const headers={Cookie:'__Host-football_staging='+token};
+ for(const method of ['GET','HEAD']){
+  assert.equal((await handle(new Request(origin+'/release-notes.json',{method}),env,options)).status,401);
+  assert.equal((await handle(new Request('https://football-staging-aha.pages.dev/release-notes.json',{method,headers}),env,options)).status,404);
+ }
+ assert.equal(reads,0);
+ const response=await handle(new Request(origin+'/release-notes.json',{headers}),env,options);
+ assert.equal(response.status,200);assert.equal(response.headers.get('Cache-Control'),'no-store');assert.equal(reads,1);
+ fixture.revoke();
+ assert.equal((await handle(new Request(origin+'/release-notes.json',{headers}),env,options)).status,401);assert.equal(reads,1);
+});
 test('CSRF, duplicate cookies, missing proof and token-in-query fail closed',async()=>{
  const fixture=await identityFixture(),token=await fixture.sign(),env={SHADOWOPS_FOOTBALL_SERVICE_CREDENTIAL:fixture.proof};
  const options={request:fixture.request,subtle:fixture.subtle};

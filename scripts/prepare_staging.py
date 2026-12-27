@@ -1,5 +1,5 @@
 """Build a fixed immutable runtime manifest without contacting cloud services."""
-import hashlib,json,os,re
+import hashlib,json,os,re,unicodedata
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 GAME=ROOT/'games/chess-football-godot/build/web'
@@ -20,7 +20,17 @@ assert re.fullmatch('[a-f0-9]{40}',sha)
 pointer={'version':1,'release':release,'sourceSha':sha,'index':f'{ORIGIN}/{PREFIX}/releases/{release}/index.html'}
 public=ROOT/'frontend/public';public.mkdir(exist_ok=True)
 (public/'runtime.json').write_text(json.dumps(pointer)+'\n')
-(public/'release.json').write_text(json.dumps({'application':'football-of-matthias','environment':'staging','source_sha':sha,'authentication':{'provider':'shadowops-id','audience':'football','required':True},'runtime':pointer,'files':entries})+'\n')
+journal=json.loads((ROOT/'frontend/src/player-release-journal.json').read_text(encoding='utf-8'))
+assert isinstance(journal,list) and len(journal)<=12
+seen=set()
+for row in journal:
+ assert isinstance(row,dict) and set(row)=={'id','kind','text'} and isinstance(row['id'],str) and re.fullmatch('[a-z0-9][a-z0-9-]{0,63}',row['id']) and row['id'] not in seen and row['kind'] in {'new','improvement','fix'}
+ text=row['text'];assert isinstance(text,str) and 1<=len(text)<=160 and text==text.strip() and not any(x in text for x in ('<','>', '://')) and not any(unicodedata.category(c).startswith('C') for c in text)
+ seen.add(row['id'])
+notes=json.dumps({'schema':1,'source_sha':sha,'entries':journal},ensure_ascii=False,separators=(',',':')).encode('utf-8')
+assert 0<len(notes)<=4096
+(public/'release-notes.json').write_bytes(notes)
+(public/'release.json').write_text(json.dumps({'application':'football-of-matthias','environment':'staging','source_sha':sha,'authentication':{'provider':'shadowops-id','audience':'football','required':True},'runtime':pointer,'files':entries,'player_notes':{'sha256':hashlib.sha256(notes).hexdigest(),'bytes':len(notes)}})+'\n')
 print('FOOTBALL_STAGING_BUILD_READY source_sha='+sha+' runtime='+release)
 
 (public/'_headers').write_text("""/*
@@ -32,6 +42,8 @@ print('FOOTBALL_STAGING_BUILD_READY source_sha='+sha+' runtime='+release)
 /index.html
   Cache-Control: no-store
 /release.json
+  Cache-Control: no-store
+/release-notes.json
   Cache-Control: no-store
 /runtime.json
   Cache-Control: no-store

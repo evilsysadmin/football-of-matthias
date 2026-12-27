@@ -1,4 +1,5 @@
 import {createServer} from 'node:http';
+import {createHash} from 'node:crypto';
 import {readFileSync,existsSync,mkdirSync} from 'node:fs';
 import {resolve,extname,sep} from 'node:path';
 import {chromium} from 'playwright';
@@ -9,6 +10,11 @@ const root=resolve('frontend/dist'),out=resolve('.artifacts/standalone');mkdirSy
 const currentBuild=process.env.FOOTBALL_SOURCE_SHA || '';
 const testVersionNotice=/^[a-f0-9]{40}$/.test(currentBuild) && !/^0+$/.test(currentBuild);
 let publishedBuild=currentBuild;
+const publishedNotes=()=>JSON.stringify({schema:1,source_sha:publishedBuild,entries:[
+ {id:'release-notice-details',kind:'new',text:'Ya instalada'},
+ {id:'next-one',kind:'new',text:'Nueva jornada'}, {id:'next-two',kind:'fix',text:'Guardado mejorado'},
+ {id:'next-three',kind:'improvement',text:'Menú más claro'}, {id:'next-four',kind:'fix',text:'Cuarta novedad'},
+]});
 let cloudMode=false,cloudUnavailable=false,cloudJournal=null,cloudRevision=0;
 const server=createServer(async(req,res)=>{
  const pathname=new URL(req.url,'http://localhost').pathname;
@@ -34,8 +40,10 @@ const server=createServer(async(req,res)=>{
  // Simulate an actual version A -> B deployment on the running local browser.
  if(pathname==='/release.json'&&testVersionNotice){
   res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');
-  res.end(JSON.stringify({application:'football-of-matthias',source_sha:publishedBuild}));return;
+  const notes=publishedNotes();
+  res.end(JSON.stringify({application:'football-of-matthias',source_sha:publishedBuild,player_notes:{sha256:createHash('sha256').update(notes).digest('hex'),bytes:Buffer.byteLength(notes)}}));return;
  }
+ if(pathname==='/release-notes.json'&&testVersionNotice){res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(publishedNotes());return;}
  const path=resolve(root,'.'+pathname);
  if(path!==root&&!path.startsWith(root+sep)){res.writeHead(403);res.end();return;}
  const file=path===root?resolve(root,'index.html'):path;
@@ -111,6 +119,23 @@ try{
     assert.ok(entry&&toast&&entry.y+entry.height<=toast.y,'version banner must not cover game entries');
    }
    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'update banner must not cause horizontal overflow');
+   const detail=notice.getByText('Novedades (4)',{exact:true});
+   await detail.waitFor();
+   const compactToast=await notice.boundingBox();
+   for(const label of [/Partida rápida/,/Modo mánager/]){
+    const entry=await page.getByRole('button',{name:label}).boundingBox();
+    assert.ok(entry&&compactToast&&entry.y+entry.height<=compactToast.y,'compact notes disclosure must not cover choices');
+   }
+   await detail.click();
+   await notice.getByText('Nueva jornada',{exact:true}).waitFor();
+   assert.equal(await notice.getByText('Ya instalada',{exact:true}).count(),0);
+   assert.ok(!(await notice.getByText('Cuarta novedad',{exact:true}).isVisible()));
+   await notice.getByText('Más novedades',{exact:true}).click();
+   assert.ok(await notice.getByText('Cuarta novedad',{exact:true}).isVisible());
+   assert.ok(await notice.getByRole('button',{name:'Actualizar',exact:true}).isVisible());
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'expanded notes must fit viewport');
+   await page.screenshot({path:resolve(out,viewport.width+'-new-version-notes.png')});
+   await detail.click();
    await page.screenshot({path:resolve(out,viewport.width+'-new-version-welcome.png')});
    await page.getByRole('button',{name:'Ahora no'}).click();
    assert.equal(await page.getByTestId('football-release-notice').count(),0);
@@ -169,6 +194,7 @@ try{
    await page.getByTestId('football-release-notice').waitFor();
    assert.equal(await page.getByRole('button',{name:'Actualizar',exact:true}).count(),0,'manager must defer reload');
    assert.ok(await page.getByRole('button',{name:'Después',exact:true}).isVisible());
+   assert.equal(await page.getByText('Novedades (4)',{exact:true}).count(),0,'manager keeps deferred notice compact');
    await page.screenshot({path:resolve(out,viewport.width+'-new-version-manager.png')});
    await page.getByRole('button',{name:'Después'}).click();
   }
