@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
-  fetchPublishedFootballBuild, footballUpdateAvailable, FOOTBALL_BUILD_ID,
+  fetchPublishedFootballRelease, footballUpdateAvailable, FOOTBALL_BUILD_ID,
   RELEASE_CHECK_INTERVAL_MS,
 } from '../releaseUpdate.js';
 import './ReleaseUpdateNotice.css';
+import { fetchPlayerNotes } from '../playerReleaseNotes.mjs';
 
 const DISMISS_PREFIX = 'football-release-dismissed:';
 
@@ -21,6 +22,7 @@ function rememberDismissed(build) {
 // offers the actual refresh button.
 export default function ReleaseUpdateNotice({ deferReload = true }) {
   const [latest, setLatest] = useState(null);
+  const [notes, setNotes] = useState(null);
   const [dismissed, setDismissed] = useState(false);
   const [snoozed, setSnoozed] = useState(false);
 
@@ -35,10 +37,15 @@ export default function ReleaseUpdateNotice({ deferReload = true }) {
       try {
         do {
           rerun = false;
-          const published = await fetchPublishedFootballBuild({ signal: controller.signal });
+          const published = await fetchPublishedFootballRelease({ signal: controller.signal });
           if (active && published) {
-            setLatest(published);
-            setDismissed(wasDismissed(published));
+            setLatest(published.build);
+            setDismissed(wasDismissed(published.build));
+            if (footballUpdateAvailable(published.build)) {
+              const entries = await fetchPlayerNotes(published.receipt, published.build,
+                `/release-notes.json?sha=${published.build}`, controller.signal);
+              if (active && !controller.signal.aborted) setNotes({ build: published.build, entries });
+            }
           }
         } while (active && !controller.signal.aborted && rerun);
       } finally { pending = false; }
@@ -60,6 +67,7 @@ export default function ReleaseUpdateNotice({ deferReload = true }) {
   useEffect(() => { setSnoozed(false); }, [latest]);
   if (!footballUpdateAvailable(latest) || dismissed || (deferReload && snoozed)) return null;
 
+  const fresh = notes?.build === latest ? notes.entries : [];
   const dismiss = () => {
     rememberDismissed(latest);
     setDismissed(true);
@@ -71,6 +79,7 @@ export default function ReleaseUpdateNotice({ deferReload = true }) {
         <span>{deferReload
           ? 'Continúa con tu club. Vuelve al vestuario para actualizar.'
           : 'Hay mejoras nuevas listas para cargar.'}</span>
+        {!deferReload && fresh.length > 0 && <details className="football-release-notice__notes" key={latest}><summary>Novedades ({fresh.length})</summary><ul>{fresh.slice(0,3).map(note => <li key={note.id}>{note.text}</li>)}</ul>{fresh.length>3 && <details><summary>Más novedades</summary><ul>{fresh.slice(3).map(note => <li key={note.id}>{note.text}</li>)}</ul></details>}</details>}
       </div>
       <div className="football-release-notice__actions">
         {deferReload ? (

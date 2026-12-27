@@ -25,6 +25,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Require reviewed player-facing notes or an explicit reason
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git -c credential.helper= fetch --no-tags --depth=1 origin "$BASE_SHA"
+          node scripts/check-player-notes-decision.mjs
       - name: Install shared workspace and Chromium dependencies
         uses: ./.github/actions/install-web-dependencies
       - run: npm --prefix frontend test

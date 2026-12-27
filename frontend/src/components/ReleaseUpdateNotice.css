@@ -58,3 +58,18 @@
   .football-release-notice__actions { gap: .25rem; }
   .football-release-notice__actions button { font-size: 12px; padding: .4rem .5rem; }
 }
+
+.football-release-notice__notes { position: relative; font-size: 12px; min-width: 0; }
+.football-release-notice__notes summary { cursor: pointer; color: #d7e9ae; }
+.football-release-notice__notes[open] { max-width: min(390px, 42vw); max-height: min(28vh, 180px); overflow: auto; overflow-wrap: anywhere; }
+.football-release-notice__notes ul { margin: 4px 0; padding-left: 18px; }
+@media (max-width: 440px) { .football-release-notice__notes[open] { max-width: 43vw; } }
+@media (max-width: 440px) {
+  .football-release-notice__notes summary { font-size: 11px; line-height: 1.1; }
+  .football-release-notice__notes:not([open]) { line-height: 1.1; }
+}
+/* The 360×780 welcome scene leaves only a narrow safe strip below its last
+   entry. Keep the 44px action targets; recover space from padding/margins. */
+@media (max-width: 380px) and (max-height: 800px) {
+  .football-release-notice { bottom: max(.25rem, env(safe-area-inset-bottom)); padding: .3rem .6rem; }
+}
